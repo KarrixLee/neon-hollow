@@ -4,7 +4,7 @@
 
 251 km² of Tokyo and 720,000 buildings from survey data, streamed as virtual geometry and drawn by three.js r188 with ThreeRT's hybrid ray tracing. Stand under the railway bridge at Shibuya, press `G`, and rise until the whole city is in sight: no loading screens, and no levels of detail that switch.
 
-**To see it, build it on your own machine**: neither the survey data nor the baked city is in this repository. [Set up](#setting-up) the engine, fetch the [survey data](#survey-data), [bake](#baking) as much of the city as you want, and [run it](#running-it).
+**To see it, build it on your own machine**: four commands, [below](#building-it). Neither the survey data nor the baked city is in this repository.
 
 ## How it is made
 
@@ -13,7 +13,7 @@ What a survey knows comes in as data: the shape of a building, the way of a stre
 | Step | Program | What comes out |
 |---|---|---|
 | Textures, pictures | `bake/textures.ts`, `bake/signs.ts` | scanned relief at true scale; posters, goods, notices |
-| Parts | `bake/kit.ts` | 206 sculpted parts (windows, pipes, cars, road signs, trees, grass …), each a virtual mesh |
+| Parts | `bake/kit.ts` | 342 sculpted parts (windows, pipes, cars, road signs, trees, grass …), each a virtual mesh |
 | From afar | `bake/afar.ts` | blocks of 128 m, quarters of 512 m and districts of 2 km, over all 251 km². A wall is a few numbers (`bake/wall-code.ts`): its storeys and bays, the kind of windows, what is on the ground floor. The shader (`src/facade.ts`) draws windows, balconies and lit rooms from them. The districts have a file of their own, `whole.bin`: every visit reads its beginning |
 | Life | `bake/net.ts`, `bake/flow.ts`, `bake/screens.ts` | lanes, crossings and pavements; traffic and lamps seen from the air; screens |
 | Cells | `bake/city.ts` | cells of 64 m: walls, ground, rooms, where the parts stand, what rays meet. The middle 50 km² have 12,607 of them; the city of the film and of the website has 400, 1.6 km² from Shibuya to Harajuku |
@@ -31,43 +31,60 @@ The generators are in `bake/city/`:
 
 A cell close by is its own mesh and its parts, down to 4 mm. From some 70 m it is one merged mesh, then its block, its quarter, its district. One stands in for another only when it is as fine on the screen as what it replaces. Rays meet shells of the same things by the same rule, at most 13.5 million triangles at once.
 
-## Setting up
+## Building it
+
+It takes [Node 24](https://nodejs.org) or newer, git and [Rust](https://rustup.rs), on Windows also [MSVC Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++", on a Mac the Xcode Command Line Tools. Light, shadows and reflections are ray traced on a GPU that can do it: NVIDIA RTX, AMD RX 6000 and later, or a Mac with Apple silicon.
 
 ```sh
 git clone https://github.com/threert/TokyoRT && cd TokyoRT
-npm run setup        # the engine (submodule), its packages, car models and fonts, and the client for this machine
-npm run typecheck
+npm run setup     # the engine (a submodule), its packages, car models and fonts, the client for this machine
+npm run data      # survey data of Shibuya and Harajuku, fetched and compiled
+npm run bake      # that area from afar, and 16 cells in full detail at the railway bridge
+npm run play
 ```
 
-`sharp`, `three` and the other packages the engine has too are links to the engine's (`tools/link.sh`): run `sh tools/link.sh` after an `npm install`.
+| On a MacBook Pro with M5 | Time | Fetched | Disk |
+|---|---|---|---|
+| `setup` | 5 min | the engine and its history, 0.2 GB of models | 1.8 GB |
+| `data` | 4 min | 1.9 GB | 1.8 GB |
+| `bake` | 9 min, 14 GB of memory | | 6 GB, and 2 GB of cache that a later bake uses again |
 
-### Survey data
+A Windows laptop with a Core Ultra 9 285H and an RTX 5070 takes 6, 4 and some 20 minutes. The first start there takes over half a minute, while the driver compiles the shaders; later ones take 9 seconds.
 
-None of it is in this repository. It goes to `data/` (about 10 GB for the middle 50 km²). `data/centre` is the raw data of the middle.
+The memory goes with the threads: `THREADS=3 npm run bake` takes less of it and more time. A command that is stopped, or that fails for want of a network, goes on where it was when it is run again.
 
-```sh
-node bake/source/catalog.ts data/cat 38 43 55 62                                       # what PLATEAU has of each square
-node bake/source/land.ts data/centre elevation 35.645 139.683 35.705 139.792           # heights, GSI
-node bake/source/fetch.ts data/centre data/cat 38 43 55 62 bldg,tran,brid,frn,veg      # buildings, roads and bridges, PLATEAU
-mkdir -p data/pbf data/city/raw && curl -o data/pbf/tokyo.osm.pbf https://download.bbbike.org/osm/bbbike/Tokyo/Tokyo.osm.pbf
-node bake/source/extract.ts data/pbf/tokyo.osm.pbf data/centre 35.65 139.6875 35.7 139.7875
-ln -s ../../centre data/city/raw/centre
-CITY_ROOT=$PWD/data/city node --max-old-space-size=22000 engine/tools/city/pipeline/compile.mjs --area=centre
-```
+### More of the city
 
-`bake/source/ring.ts` compiles the squares around the middle, which are only seen from afar.
+`npm run bake -- <area> <part>` adds to what is there. A part is a name, or cells of 64 m from the first to the last, `x0,z0,x1,z1`, counted from Shinjuku station to the east and the south.
 
-### Baking
+| | Cells | Detailed | `city/` | |
+|---|---|---|---|---|
+| `npm run bake` | 16 | 0.07 km² | 6 GB | the bridge at Shibuya, where the program starts |
+| `npm run bake -- shibuya street` | 400 | 1.6 km² | about 27 GB | Shibuya to Harajuku, as in the film |
+| `npm run bake -- shibuya all` | 3,186 | 13 km² | about 180 GB | all of the 12 squares |
 
-```sh
-T=data/city/tiles/centre
-node bake/textures.ts /path/to/polyhaven/tex city && node bake/signs.ts city && node --max-old-space-size=8000 bake/kit.ts city
-node bake/movers.ts city walker.glb                       # traffic, and people from any rigged walker; model-y.glb and sedan.glb are optional
-node bake/afar.ts $T city 1 && node bake/net.ts $T city && node bake/flow.ts $T city 1 && node bake/screens.ts $T city 1
-ONLY="0,50,3,53" node bake/city.ts $T city                # 16 cells: half a minute. Boxes start even and end odd.
-THREADS=12 node bake/city.ts $T city                      # every cell: some hours, about 375 GB
-node bake/world.ts $T city
-```
+5 GB of it is there whatever is baked: the area from afar, the shared parts, the signs. A cell adds 50 to 60 MB and 4 s on the M5: half an hour for `street`, some four hours for `all`.
+
+`npm run data -- centre` fetches the middle 50 km² instead: 10 GB, and 32 GB of memory to compile them. It goes into a city of its own: `npm run bake -- centre street --city=city-centre`, then `npm run play -- city-centre`. `bake/source/ring.ts` compiles the squares around the middle, which make up the 251 km² and are only seen from afar. `tools/areas.ts` has the areas and parts; add your own there.
+
+### What differs from the film
+
+- **DLSS.** The film was recorded on a laptop with an RTX 5070, at 720p, by a client that was built with NVIDIA's SDK. Without it the engine's own upscaler and denoiser do the work, and the picture is softer. How to build with DLSS: [`engine/webgpu/HYBRID.md`](https://github.com/meshy-dev/ThreeRT/blob/main/webgpu/HYBRID.md), then `npm run play -- city --with-dlss`.
+- **People.** Their model is not in this repository, so the streets have cars and nobody on foot. `npm run bake -- shibuya bridge --with=walker.glb` adds whoever you like: one skinned glTF binary with one mesh, one picture and an animation called walk, that faces +z and has bones called `Head`, `neck`, `Spine01`, `Spine02`, `LeftHand`, `RightHand` and `RightForeArm`.
+- **The Tesla.** It may not be passed on for commercial use, so it is not here either. With the file in `models/model-y.glb` ([Sources](#sources)) the next city is baked with it.
+- **The horizon.** From high up the city of the film goes on for 251 km². This one ends where its area does.
+
+### Step by step
+
+`tools/data.ts` and `tools/bake.ts` only call these programs, one after the other, and each can be run by itself: what it does and takes stands in its first lines.
+
+| | |
+|---|---|
+| `bake/source/` | `scans.ts` relief scans, `catalog.ts` and `fetch.ts` PLATEAU, `land.ts` heights and the land to the horizon, `extract.ts` OpenStreetMap, `coast.ts` the sea, `facts.ts` stations and buildings by name |
+| `engine/tools/city/pipeline/compile.mjs` | all of that to tiles of 256 m |
+| `bake/` | the steps of the table above, in its order |
+
+`sharp`, `three` and the other packages the engine has too are links to the engine's: run `node tools/link.ts` after an `npm install`.
 
 ## Judging it
 
@@ -90,7 +107,7 @@ CAMS=tools/eyes.json SET=eyes SIZE=1200x800 BEFORE=old node tools/bench.mjs new 
 ## Running it
 
 ```sh
-npm run play          # city/, or: npm run play -- street
+npm run play          # city/, or: npm run play -- <another directory>
 ```
 
 | Keys | |
