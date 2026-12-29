@@ -79,7 +79,7 @@ function jag(a: THREE.Vector3, b: THREE.Vector3, rough: number, depth: number, c
 
 export class Effects {
   private readonly bolts = new Quads(6000, material(true, "ribbon"), 990); private readonly sparks = new Quads(3000, material(true, "round"), 991); private readonly fireballs = new Quads(700, material(true, "puff", 3), 992);
-  private readonly smoke = new Quads(1500, material(false, "puff", 7), 989); private readonly shards = new Quads(800, material(true, "square"), 993); private readonly rings = new Quads(16, material(true, "ring"), 988);
+  private readonly smoke = new Quads(1500, material(false, "puff", 7), 989); private readonly shards = new Quads(2400, material(true, "ribbon"), 993); private readonly rings = new Quads(16, material(true, "ring"), 988);
   private readonly flames = new Quads(500, flameMaterial(), 994); private readonly scorch = new Quads(64, material(false, "puff", 11), 987);
   // Lights are there from the start, dark: a light that comes and goes would make every material of the city again.
   readonly flash = new THREE.PointLight(0x9fe6ff, 0, 40, 2); readonly blast = new THREE.PointLight(0xff8a3a, 0, 50, 2); private readonly fireLights = [0, 1, 2].map(() => new THREE.PointLight(0xff7a2e, 0, 26, 2));
@@ -124,6 +124,12 @@ export class Effects {
     const { A, B, C, D } = this, R = this.side.copy(this.right).multiplyScalar(s), U = this.seg.copy(this.up).multiplyScalar(s);
     Q.quad(A.copy(p).sub(R).sub(U), B.copy(p).add(R).sub(U), C.copy(p).add(R).add(U), D.copy(p).sub(R).add(U), r, g, b, a);
   }
+  /** A thin band across the picture, `dx`, `dy` from `p` along the eye's right and up. */
+  private slab(p: THREE.Vector3, dx: number, dy: number, w: number, h: number, r: number, g: number, b: number) {
+    const { A, B, C, D } = this, R = this.side.copy(this.right), U = this.seg.copy(this.up), o = this.mid.copy(p).addScaledVector(R, dx).addScaledVector(U, dy); R.multiplyScalar(w); U.multiplyScalar(h);
+    this.shards.quad(A.copy(o).sub(R).sub(U), B.copy(o).add(R).sub(U), C.copy(o).add(R).add(U), D.copy(o).sub(R).add(U), r, g, b, 1);
+  }
+  private readonly mid = new THREE.Vector3();
   private flat(Q: Quads, p: THREE.Vector3, s: number, turn: number, r: number, g: number, b: number, a: number) {
     const c = Math.cos(turn) * s, n = Math.sin(turn) * s, { A, B, C, D } = this; Q.quad(A.set(p.x - c + n, p.y, p.z - n - c), B.set(p.x + c + n, p.y, p.z + n - c), C.set(p.x + c - n, p.y, p.z + n + c), D.set(p.x - c - n, p.y, p.z - n + c), r, g, b, a);
   }
@@ -182,7 +188,9 @@ export class Effects {
         case "flash": this.face(this.sparks, b.p, s, 1.2, 1.6, 2, (1 - k) ** 2 * 0.6); break;
         case "core": this.face(this.fireballs, b.p, s, 3, 2.6, 2, (1 - k) ** 1.5 * 0.9); break;
         case "neon": { const c = NEON[Math.floor(b.hue * NEON.length)]; this.face(this.sparks, b.p, s, c[0], c[1], c[2], 1 - k); break; }
-        case "shard": { if (Math.random() < 0.3) break; const c = NEON[Math.floor(b.hue * NEON.length)], f = (1 - k) * (Math.random() < 0.15 ? 2 : 1); this.face(this.shards, b.p, s, c[0] * f, c[1] * f, c[2] * f, 1); break; }
+        // Torn scan lines of a broken signal, not cards: thin and wide, red apart to one side and cyan to the other; they flicker, and now and then jump sideways.
+        case "shard": { if (Math.random() < 0.35) break; const c = NEON[Math.floor(b.hue * NEON.length)], f = (1 - k) * (Math.random() < 0.15 ? 1.8 : 1), wide = s * (2.5 + 5 * ((b.hue * 7.31) % 1)), tall = s * 0.16, jump = Math.random() < 0.12 ? (Math.random() - 0.5) * wide * 1.5 : 0, apart = tall * 1.6;
+          this.slab(b.p, jump - apart, 0, wide, tall, 1.6 * f, 0.1 * f, 0.15 * f); this.slab(b.p, jump + apart, apart * 0.5, wide, tall, 0.1 * f, 1.1 * f, 1.6 * f); this.slab(b.p, jump, 0, wide * 0.9, tall * 0.7, c[0] * 0.5 * f, c[1] * 0.5 * f, c[2] * 0.5 * f); break; }
         case "fireball": case "trail": {
           // White, then yellow, orange, a deep red as it cools.
           const c = k < 0.12 ? [3.2, 2.5, 1.4] : k < 0.45 ? [2.2, 0.85, 0.14] : [0.9, 0.18, 0.03], w = k < 0.12 ? k / 0.12 : k < 0.45 ? (k - 0.12) / 0.33 : 1, prev = k < 0.12 ? [4, 3.6, 3] : k < 0.45 ? [3.2, 2.5, 1.4] : [2.2, 0.85, 0.14], fade = (1 - k) ** 0.8;
