@@ -6,7 +6,8 @@ import { RAIN } from "../rain.ts";
 import { SKY } from "../sky.ts";
 import { BLUR, GRADE, REFLECT } from "../picture.ts";
 import { world } from "../material.ts";
-import { BRACE, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, SPEAR_THROW } from "./hands.ts";
+import { BRACE, CARD_BACK, CARD_CATCH, CARD_FANNED, CARD_THROW, CARD_TOSS, CARD_TWIRL, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, SPEAR_THROW } from "./hands.ts";
+import { CARD, CARD_FAN, CARD_GRAB, CARD_KEYS, FLOURISH, flourishMarks } from "./cards.ts";
 import { SPELL } from "./fx.ts";
 import type { Town } from "../town.ts";
 
@@ -27,7 +28,7 @@ const GROUPS: [title: string, keys: Key[]][] = [
 /* A new name whenever the defaults change, so that values saved from older ones do not hide them. */ const STORE = "neon.look.4", POSE_STORE = "neon.pose.1";
 
 /* The poses: each field a vector, a list of curls, or a number, written into GRAB and BRACE in place (hands.ts reads them every frame). */
-type Pose = Record<string, THREE.Vector3 | number[] | number>;
+type Pose = { [key: string]: THREE.Vector3 | number[] | number | Pose };
 type Range = [min: number, max: number, step: number];
 /** A pose field: its key, a heading over its sliders (for a number, its label), each slider's range, and each slider's name. */
 type Field = [key: string, label: string, ranges: Range | Range[], names?: string[]];
@@ -35,28 +36,51 @@ const UNIT: Range = [-1, 1, 0.01], CURL: Range = [0, 1.6, 0.01], XYZ = ["x", "y"
 const ROT: Field = ["rot", "Rotation (degrees)", [-180, 180, 1], ["Tilt", "Turn", "Roll"]];
 const FINGERS: Field[] = [["curl", "Fingers", CURL, ["Index curl", "Middle curl", "Ring curl", "Pinky curl"]], ["thumb", "Thumb curl", [0, 1.4, 0.01]], ["across", "Thumb across palm", [-0.5, 1, 0.01]], ["spread", "Finger spread", [-0.3, 0.6, 0.01]]];
 const DIRECTION: Field[] = [["F", "Direction (advanced): fingers point", UNIT, XYZ], ["P", "Direction (advanced): palm faces", UNIT, XYZ]];
-const POSES: [name: "grab" | "push" | "brace" | "spearGrab" | "spearThrow", title: string, pose: Pose, fields: Field[]][] = [
+const AT: Field = ["at", "Wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.15, 0.005], [-0.7, 0, 0.005]], XYZ];
+/** A hand's pose while it has to do with a card: turn, place, fingers. */
+const HAND: Field[] = [ROT, AT, ...FINGERS, ...DIRECTION];
+/** How the card sits in the fingers in one pose (cards.ts's CardPlace, at `key`). */
+const card = (key: string, what = "Card in the fingers"): Field[] => [[`${key}.offset`, `${what}: position (m)`, [-0.1, 0.1, 0.002], ["Right", "Along card", "Toward eye"]], [`${key}.rot`, `${what}: angle (degrees)`, [-180, 180, 1], ["Tilt", "Turn", "Roll"]], [`${key}.size`, `${what}: size`, [0.3, 2, 0.01]]];
+/** A hand pose and a card's place, as one section: the fields of the card are read from and written to the same CardPlace. */
+const withCard = (hand: object, at: object) => new Proxy({} as Pose, {
+  get: (_, k) => (k === "card" ? at : (hand as any)[k]), set: (_, k, x) => { (hand as any)[k] = x; return true; },
+  ownKeys: () => [...Object.keys(hand).filter(k => k !== "card"), "card"], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
+});
+const CARD_SECTION = "card";
+const POSES: [name: string, title: string, pose: Pose, fields: Field[]][] = [
   ["grab", "Spell grip (right hand round the ball)", GRAB as unknown as Pose, [ROT, ["at", "Right wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.1, 0.005], [-0.6, 0, 0.005]], XYZ],
     ["ball", "Ball on the palm", [[0, 1, 0.01], [0, 1, 0.01], [-0.02, 0.08, 0.005]], ["Wrist→palm", "→Fingertips", "Off palm"]],
     ...FINGERS, ["knead", "Fingers moving: amount", [0, 3, 0.01]], ["kneadSpeed", "Fingers moving: speed", [0, 3, 0.01]], ["pull", "Pull round the ball: strength", [0, 3, 0.01]], ["pullSize", "Pull round the ball: size", [0.05, 0.6, 0.01]], ...DIRECTION]],
   ["push", "Release push (right hand after letting go)", PUSH as unknown as Pose, [ROT, ["at", "Right wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.1, 0.005], [-0.6, 0, 0.005]], XYZ], ["hold", "Hold for (seconds)", [0.1, 2, 0.05]], ...FINGERS, ...DIRECTION]],
   ["brace", "Wrist brace (left hand on the right wrist)", BRACE as unknown as Pose, [ROT, ["off", "Left wrist from the right wrist (m)", [-0.2, 0.2, 0.005], XYZ], ...FINGERS, ...DIRECTION]],
   ["spearGrab", "Rain Spear: grip (right hand raised)", SPEAR_GRAB as unknown as Pose, [
-    ["hue", "Rain Spear colour (hue)", [0, 360, 1]], ["shaft", "Spear angle (degrees)", [-180, 180, 1], ["Tilt (+ to wrist)", "Turn (+ to palm)", "Roll (round fist)"]], ["grip", "Grip along the shaft (tail to tip)", [0.05, 0.95, 0.01]], ["length", "Spear length", [0.4, 2, 0.01]], ["thickness", "Spear thickness", [0.4, 2.5, 0.01]],
+    ["shaft", "Spear angle (degrees)", [-180, 180, 1], ["Tilt (+ to wrist)", "Turn (+ to palm)", "Roll (round fist)"]], ["grip", "Grip along the shaft (tail to tip)", [0.05, 0.95, 0.01]], ["length", "Spear length", [0.4, 2, 0.01]], ["thickness", "Spear thickness", [0.4, 2.5, 0.01]], ["hue", "Rain Spear colour (hue)", [0, 360, 1]],
     ROT, ["at", "Right wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.1, 0.005], [-0.6, 0, 0.005]], XYZ],
     ["ball", "Where the shaft sits in the hand", [[0, 1, 0.01], [0, 1, 0.01], [-0.02, 0.08, 0.005]], ["Wrist→palm", "→Fingertips", "Off palm"]],
     ...FINGERS, ["knead", "Fingers moving: amount", [0, 3, 0.01]], ["kneadSpeed", "Fingers moving: speed", [0, 3, 0.01]], ...DIRECTION]],
   ["spearThrow", "Rain Spear: throw (right hand after letting go)", SPEAR_THROW as unknown as Pose, [ROT, ["at", "Right wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.1, 0.005], [-0.6, 0, 0.005]], XYZ], ["hold", "Hold for (seconds)", [0.1, 2, 0.05]], ...FINGERS, ...DIRECTION]],
+  ["cardHold", "Sakura Cards: hold (right hand, two fingers)", CARD_GRAB as unknown as Pose, [...card("card"), ["follow", "Card leans along the fingers", [0, 1, 0.01]], ["lift", "Card past the fingertips (card heights)", [-0.3, 0.8, 0.01]], ...HAND]],
+  ["cardFan", "Sakura Cards: fan (full charge)", withCard(CARD_FANNED, CARD_FAN.card), [...card("card", "Fan in the fingers"), ...HAND]],
+  ["cardFanCards", "Sakura Cards: fan spread", CARD_FAN as unknown as Pose, [["angle", "Degrees between cards", [0, 30, 0.5]]]],
+  ["cardThrow", "Sakura Cards: throw (follow-through)", withCard(CARD_THROW, CARD_KEYS.throw), [["hold", "Hold for (seconds)", [0.05, 2, 0.05]], ...card("card", "Where the card leaves from"), ...HAND]],
+  ["cardToss", "Sakura Cards flourish: right toss (wind-up)", withCard(CARD_TOSS, CARD_KEYS.toss), [...card("card"), ...HAND]],
+  ["cardCatch", "Sakura Cards flourish: left catch", withCard(CARD_CATCH, CARD_KEYS.catch), [...card("card"), ...HAND]],
+  ["cardTwirl", "Sakura Cards flourish: left twirl", withCard(CARD_TWIRL, CARD_KEYS.twirl), [...card("card"), ...HAND]],
+  ["cardBack", "Sakura Cards flourish: right catch back", withCard(CARD_BACK, CARD_KEYS.back), [...card("card"), ...HAND]],
+  ["cardFlourish", "Sakura Cards flourish: timing and playback", FLOURISH as unknown as Pose, [
+    ["windup", "Right hand winds up (s)", [0.05, 1.5, 0.01]], ["toss", "Card flies to the left (s)", [0.1, 1.5, 0.01]], ["catch", "Left hand settles (s)", [0, 1.5, 0.01]], ["twirl", "Twirl and fingertip spin (s)", [0.3, 5, 0.05]], ["back", "Card flies back (s)", [0.1, 1.5, 0.01]],
+    ["arc", "Toss arc height (m)", [0, 0.25, 0.005]], ["turns", "Thumb twirl: turns", [0, 5, 1]], ["spin", "Fingertip spin: turns a second", [0, 15, 0.5]], ["min", "Seconds between flourishes: least", [1, 30, 0.5]], ["max", "Seconds between flourishes: most", [1, 60, 0.5]]]],
 ];
 const AXES = ["x", "y", "z"] as const;
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
-const plain = (p: Pose) => Object.fromEntries(Object.entries(p).map(([k, x]) => [k, x instanceof THREE.Vector3 ? [r3(x.x), r3(x.y), r3(x.z)] : Array.isArray(x) ? x.map(r3) : r3(x)]));
+const plain = (p: Pose): any => Object.fromEntries(Object.entries(p).map(([k, x]) => [k, x instanceof THREE.Vector3 ? [r3(x.x), r3(x.y), r3(x.z)] : Array.isArray(x) ? x.map(r3) : typeof x === "object" ? plain(x) : r3(x)]));
 function write(p: Pose, saved: any) {
   if (!saved || typeof saved !== "object") return;
   for (const [k, x] of Object.entries(p)) {
     const s = saved[k];
     if (x instanceof THREE.Vector3) { if (Array.isArray(s) && s.length === 3 && s.every(Number.isFinite)) x.fromArray(s); }
     else if (Array.isArray(x)) { if (Array.isArray(s)) s.forEach((c: unknown, i: number) => { if (i < x.length && Number.isFinite(c)) x[i] = c as number; }); }
+    else if (typeof x === "object") write(x, s);
     else if (Number.isFinite(s)) p[k] = s;
   }
 }
@@ -95,19 +119,27 @@ export function tune(town: Town) {
     for (const k of keys) slider(box, RANGES[k][0], RANGES[k].slice(1) as Range, () => look[k], x => { look[k] = x; apply(); show(); });
   });
   // Holding the hands in one state while they are tuned: the pause menu steps aside so they can be seen.
-  const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state) => { PREVIEW.state = state; const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", b.dataset.state === state); };
+  const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state, shown?: HTMLButtonElement) => { PREVIEW.state = state; if (!state) CARD.scrub = -1; const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", shown ? b === shown : !state && b.dataset.state === ""); };
+  /** The scrub slider's value, and where in the flourish each of its poses is seen. */
+  let scrub = 0; const at = (name: string) => { const m = flourishMarks(); return name === "cardToss" ? m.toss * 0.98 : name === "cardCatch" ? (m.catch + m.twirl) / 2 : name === "cardTwirl" ? m.twirl + (m.back - m.twirl) * 0.65 : m.back + (1 - m.back) * 0.84; };
   for (const [pname, title, pose, fields] of POSES) {
     const box = section(title);
     const row = document.createElement("div"); row.className = "preview"; row.append(Object.assign(document.createElement("i"), { textContent: "Hold the hands:" }));
-    for (const [label, state] of [["Off", ""], ["Charging", "charge"], ["Release", "push"]] as const) { const b = button(label, () => { /* A section shows its own spell. */ if (state) SPELL.current = pname.startsWith("spear") ? 1 : 0; hold(state); }); b.dataset.state = state; holds.push(b); row.append(b); }
+    const cards = pname.startsWith(CARD_SECTION), flourish = ["cardToss", "cardCatch", "cardTwirl", "cardBack"].includes(pname);
+    const states: [string, typeof PREVIEW.state][] = !cards ? [["Off", ""], ["Charging", "charge"], ["Release", "push"]] : flourish ? [["Off", ""], ["Show this moment", "hold"]] : pname === "cardFlourish" ? [["Off", ""], ["Play flourish", "hold"]] : pname === "cardHold" ? [["Off", ""], ["Holding", "hold"]] : pname === "cardThrow" ? [["Off", ""], ["Release", "push"]] : [["Off", ""], ["Fan", "charge"]];
+    for (const [label, state] of states) {
+      const b = button(label, () => { /* A section shows its own spell. */ if (state) SPELL.current = cards ? 2 : pname.startsWith("spear") ? 1 : 0; CARD.scrub = flourish && state ? at(pname) : -1; if (pname === "cardFlourish" && state) CARD.play = true; hold(state, b); });
+      b.dataset.state = state; holds.push(b); row.append(b);
+    }
     box.append(row); hold("");
+    if (pname === "cardFlourish") slider(box, "Scrub the flourish (start to end)", [0, 1, 0.005], () => scrub, v => { scrub = v; SPELL.current = 2; CARD.scrub = v; hold("hold"); });
     for (const [key, label, ranges, names] of fields) {
-      const x = pose[key], at = (i: number) => (Array.isArray(ranges[0]) ? (ranges as Range[])[i] : ranges as Range);
+      const path = key.split("."), prop = path.pop()!, obj = path.reduce((o, k) => o[k] as Pose, pose), x = obj[prop], range = (i: number) => (Array.isArray(ranges[0]) ? (ranges as Range[])[i] : ranges as Range);
       if (x === undefined) continue;
-      if (typeof x === "number") { slider(box, label, at(0), () => pose[key] as number, v => { pose[key] = v; savePose(); }); continue; }
+      if (typeof x === "number") { slider(box, label, range(0), () => obj[prop] as number, v => { obj[prop] = v; savePose(); }); continue; }
       const group = document.createElement("div"); group.className = "group"; group.append(Object.assign(document.createElement("i"), { textContent: label })); box.append(group);
-      if (x instanceof THREE.Vector3) AXES.forEach((a, i) => slider(group, names?.[i] ?? a, at(i), () => x[a], v => { x[a] = v; savePose(); }, true));
-      else x.forEach((_, i) => slider(group, names?.[i] ?? String(i), at(i), () => x[i], v => { x[i] = v; savePose(); }, true));
+      if (x instanceof THREE.Vector3) AXES.forEach((a, i) => slider(group, names?.[i] ?? a, range(i), () => x[a], v => { x[a] = v; savePose(); }, true));
+      else (x as number[]).forEach((_, i) => slider(group, names?.[i] ?? String(i), range(i), () => (x as number[])[i], v => { (x as number[])[i] = v; savePose(); }, true));
     }
     box.append(button("Copy pose", b => copied(b, poseJSON())));
   }

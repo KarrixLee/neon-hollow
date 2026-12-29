@@ -5,7 +5,7 @@
 //   serve  out/neon on http://127.0.0.1:8080 with patch's game host headers, and byte ranges (206) as the city's stream needs.
 import { spawnSync } from "node:child_process"; import { createReadStream, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"; import { createServer } from "node:http"; import { createRequire } from "node:module"; import { extname, join, normalize, relative } from "node:path"; import { brotliDecompressSync } from "node:zlib";
 // The release's city: city-arena, baked with  KEEP=-2,5,1,8 npm run bake -- shibuya arena --city=city-arena  (NEON_CITY to choose another).
-const root = join(import.meta.dirname, ".."), out = join(root, "out/neon"), city = join(root, process.env.NEON_CITY ?? "city-arena"), LIMIT = 2 * 1024 ** 3;
+const root = join(import.meta.dirname, ".."), /* NEON_OUT serves (or builds) another folder: a frozen copy to play while work goes on. */ out = join(root, process.env.NEON_OUT ?? "out/neon"), city = join(root, process.env.NEON_CITY ?? "city-arena"), LIMIT = 2 * 1024 ** 3;
 const { build } = createRequire(join(root, "engine/package.json"))("esbuild") as { build(o: object): Promise<{ metafile: { outputs: Record<string, { entryPoint?: string }> } }> };
 
 async function make() {

@@ -73,9 +73,9 @@ export async function brutes(town: Town): Promise<System> {
     // Seams where the heat shows through: coarse blocks that come and go.
     const lump: N = floor(positionLocal.mul(17)), heat: N = step(0.9, hash(lump.x.add(lump.y.mul(73)).add(lump.z.mul(311)).add(floor(t.mul(7)).mul(17.3)).add(2048)));
     const flick: N = hash(floor(t.mul(15)).add(seed.mul(57))).mul(0.3).add(0.8);
-    const ember: N = (vec3 as N)(1.0, 0.2, 0.006), white: N = (vec3 as N)(1.0, 0.72, 0.38);
-    const edge: N = mix(ember, white, pow(rim, 4)).mul(rim).mul(charge.mul(1.3).add(1.35)).mul(scan.mul(0.5).add(0.65));
-    skin.colorNode = (vec3 as N)(0.028, 0.008, 0.002).add(edge).add(white.mul(pow(grain, 12)).mul(1.5)).add(ember.mul(heat).mul(charge.mul(0.9).add(0.38)))
+    const ember: N = (vec3 as N)(0.6, 0.055, 0.001), white: N = (vec3 as N)(1.0, 0.56, 0.24);
+    const edge: N = mix(ember, white, pow(rim, 6).mul(0.8)).mul(rim).mul(charge.mul(0.9).add(1.05)).mul(scan.mul(0.5).add(0.65));
+    skin.colorNode = (vec3 as N)(0.022, 0.004, 0.001).add(edge).add(white.mul(pow(grain, 16)).mul(1.3)).add(ember.mul(heat).mul(charge.mul(0.9).add(0.42)))
       .add(ember.mul(roll).mul(0.5)).add(white.mul(flash).mul(1.6)).add(white.mul(step(0.86, hash(floor(y.mul(30)).add(floor(t.mul(30)).mul(13.1))))).mul(rush.add(gone.mul(0.6)))).mul(flick);
     const body: N = float(0.66).add(grain.mul(0.18)).sub(scan.oneMinus().mul(0.14)).add(rim.mul(0.4)).add(heat.mul(0.25));
     const block: N = floor(positionLocal.mul(13)), kept: N = step(gone, hash(block.x.add(block.y.mul(61)).add(block.z.mul(269)).add(2048)));
@@ -92,7 +92,7 @@ export async function brutes(town: Town): Promise<System> {
     echo.positionNode = positionLocal.add((vec3 as N)(hash(band).sub(0.5).mul(imAge.mul(0.7).add(0.08)).mul(step(0.4, hash(band.add(3)))), 0, 0));
     const facing: N = abs(dot(normalize(normalView), normalize(positionView.negate()))), rim: N = pow(float(1).sub(facing).clamp(0, 1), 1.5);
     const lines: N = smoothstep(0.3, 0.7, fract(positionWorld.y.mul(22).add(t.mul(3))));
-    echo.colorNode = mix((vec3 as N)(1.0, 0.45, 0.08), (vec3 as N)(0.8, 0.06, 0.0), imAge).mul(rim.mul(1.4).add(0.16)).mul(lines.mul(0.8).add(0.35));
+    echo.colorNode = mix((vec3 as N)(0.8, 0.22, 0.02), (vec3 as N)(0.5, 0.025, 0.0), imAge).mul(rim.mul(1.4).add(0.16)).mul(lines.mul(0.8).add(0.35));
     echo.opacityNode = imFade.mul(step(imAge.mul(0.7), hash(band.add(7)))).mul(smoothstep(-0.05, 0.5, positionLocal.y).mul(0.8).add(0.2)).clamp(0, 1);
   }
 
@@ -103,7 +103,7 @@ export async function brutes(town: Town): Promise<System> {
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
     m.colorNode = (vec3 as N)(r, g, b); m.opacityNode = (pow(facingNode().clamp(0, 1), power) as N).mul(levelNode); return m;
   };
-  const tubeMat = glowing(3.2, 1.05, 0.12, 0.4), haloMat = glowing(1.1, 0.22, 0.004, 2.2), eyeMat = glowing(6, 3.2, 1.1, 0.5);
+  const tubeMat = glowing(2.5, 0.52, 0.025, 0.4), haloMat = glowing(0.8, 0.11, 0.001, 2.2), eyeMat = glowing(6, 3.2, 1.1, 0.5);
   // The pole itself: dark steel, its edges lit by the tube wound round it.
   const steelMat = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide });
   {
@@ -111,7 +111,7 @@ export async function brutes(town: Town): Promise<System> {
     steelMat.colorNode = (vec3 as N)(0.035, 0.035, 0.042).add((vec3 as N)(0.05, 0.02, 0.008).mul(rust)).add((vec3 as N)(0.9, 0.22, 0.01).mul(rim).mul(levelNode));
   }
   const trailMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
-  { const a: N = attribute("a", "float"); trailMat.colorNode = mix((vec3 as N)(0.9, 0.13, 0.0), (vec3 as N)(2.4, 1.2, 0.35), pow(a, 3)); trailMat.opacityNode = a.clamp(0, 1); }
+  { const a: N = attribute("a", "float"); trailMat.colorNode = mix((vec3 as N)(0.6, 0.06, 0.0), (vec3 as N)(1.7, 0.6, 0.1), pow(a, 3)); trailMat.opacityNode = a.clamp(0, 1); }
   const ringMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }); ringMat.colorNode = (vec3 as N)(2.6, 0.8, 0.07); ringMat.opacityNode = levelNode;
   const extra = (m: THREE.Mesh, order: number) => { m.onBeforeRender = () => {}; m.castShadow = m.receiveShadow = false; m.userData.threeRTTraced = false; m.renderOrder = order; return m; };
 
@@ -347,7 +347,7 @@ export async function brutes(town: Town): Promise<System> {
     toward(d, s, p[UA], p[UE] - dying * 0.6); aim(g, right.upper, right.lower, d);
     toward(d, s, p[LA], p[LE] - dying * 0.6); aim(g, right.lower, right.hand, d);
     // The empty hand: held wide, swinging against the walk, thrown out ahead as the blow is gathered.
-    const reach = g.state === "windup" || g.state === "swing" ? 1 : 0;
+    const reach = g.state === "windup" ? 1 : g.state === "swing" ? 0.4 : 0;
     toward(d, left.side, 1.3 - reach * 0.9, -1.0 + reach * 0.75 + 0.2 * g.jolt - swing * 0.15 - dying * 0.3); aim(g, left.upper, left.lower, d);
     toward(d, left.side, 0.4 - reach * 0.2, -0.75 + reach * 0.9 - dying * 0.6); aim(g, left.lower, left.hand, d);
     const eye = camera.position, pitch = -Math.atan2(eye.y - (g.at.y + 1.5 * TALL), Math.max(1, Math.hypot(eye.x - g.at.x, eye.z - g.at.z)));
@@ -386,7 +386,7 @@ export async function brutes(town: Town): Promise<System> {
       const j = (g.newest - i + TRAIL) % TRAIL, o = j * 6, k = 1 - (clock - g.born[j]) / 0.2, at = i * 6;
       if (k > 0) { for (let n = 0; n < 6; n++) g.trailPos[at + n] = g.points[o + n]; px = g.points[o + 3]; py = g.points[o + 4]; pz = g.points[o + 5]; have = true; }
       else { if (!have) { px = g.tip.x; py = g.tip.y; pz = g.tip.z; } g.trailPos[at] = g.trailPos[at + 3] = px; g.trailPos[at + 1] = g.trailPos[at + 4] = py; g.trailPos[at + 2] = g.trailPos[at + 5] = pz; }
-      const alpha = k > 0 ? k * k * (1 - i / TRAIL) : 0; g.trailAlpha[i * 2] = alpha * 0.15; g.trailAlpha[i * 2 + 1] = alpha * 0.85;
+      const alpha = k > 0 ? k * k * (1 - i / TRAIL) : 0; g.trailAlpha[i * 2] = alpha * 0.08; g.trailAlpha[i * 2 + 1] = alpha * 0.6;
     }
     g.trail.geometry.attributes.position.needsUpdate = true; g.trail.geometry.attributes.a.needsUpdate = true;
   };

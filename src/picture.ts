@@ -34,7 +34,7 @@ export const WARP = { at: uniform(new THREE.Vector2(0.7, 0.25)), haze: uniform(0
 function drops(cells: number, speed: number, seed: number): { bend: any; mask: any; rim: any; dark: any; light: any } {
   const q: any = uv().mul(vec2(screenSize.x.div(screenSize.y), 1)).mul(cells), col: any = floor(q.x), own: any = hash(col.add(seed)), moving: any = step(0.55, own), t: any = time;
   const s: any = vec2(q.x, q.y.add(8000).sub(t.mul(own.mul(speed)).add(sin(t.mul(2.3).add(col)).mul(0.08 * speed)).mul(moving))), id: any = floor(s), f: any = fract(s).sub(0.5), n: any = id.x.mul(8191).add(id.y).mul(3).add(seed);
-  const h0: any = hash(n), h1: any = hash(n.add(1)), here: any = step(h0.add(0.001), WARP.wet.mul(speed ? 0.34 : 0.22)), r: any = mix(float(0.1), float(0.36), h1.mul(h1).mul(h1));
+  const h0: any = hash(n), h1: any = hash(n.add(1)), here: any = step(h0.add(0.001), WARP.wet.mul(speed ? 0.2 : 0.16)), r: any = mix(float(0.1), float(0.36), h1.mul(h1).mul(h1));
   const mid: any = vec2(hash(n.add(2)).sub(0.5), fract(h1.mul(7.3)).sub(0.5)).mul(r.mul(-2).add(1)), away: any = f.sub(mid), flat: any = away.div(r), /* Heavier at the bottom, never quite round. */ d: any = vec2(flat.x.mul(float(1.12).sub(flat.y.mul(0.28))), flat.y.mul(0.86).add(flat.x.mul(flat.x).mul(flat.y).mul(0.2))), len: any = d.length(), mask: any = smoothstep(1, 0.82, len).mul(here);
   const up: any = away.y.negate(), trail: any = smoothstep(r.mul(0.45), r.mul(0.1), away.x.abs()).mul(step(0, up)).mul(smoothstep(0.6, 0, up)).mul(here).mul(speed ? moving : float(0)).mul(mask.oneMinus());
   // A drop is a small lens: what is behind it comes through upside down and a little larger.
@@ -45,7 +45,7 @@ function drops(cells: number, speed: number, seed: number): { bend: any; mask: a
 let wetNodes: any;
 function lens(): { offset: any; mask: any; apart: any; dark: any; light: any; edge: any } {
   if (wetNodes) return wetNodes;
-  const aspect: any = screenSize.x.div(screenSize.y), big = drops(6, 0.7, 17), small = drops(17, 0, 91), free: any = big.mask.oneMinus(), mask: any = big.mask.add(small.mask.mul(free));
+  const aspect: any = screenSize.x.div(screenSize.y), big = drops(12, 0.9, 17), small = drops(30, 0, 91), free: any = big.mask.oneMinus(), mask: any = big.mask.add(small.mask.mul(free));
   const edge: any = smoothstep(0.34, 0.98, uv().sub(0.5).mul(vec2(aspect, 1)).length()).mul(WARP.wet), at: any = uvec2(screenCoordinate.xy.div(2)), seed: any = at.y.mul(4099).add(at.x);
   const frost: any = vec2(hash(seed), hash(seed.add(7777777))).sub(0.5).mul(0.0045).mul(edge).mul(mask.oneMinus());
   return wetNodes = { offset: big.bend.add(small.bend.mul(free)).div(vec2(aspect, 1)).add(frost), mask, apart: big.rim.add(small.rim.mul(free)).mul(0.005), dark: big.dark.add(small.dark.mul(free)), light: big.light.add(small.light.mul(free)), edge };

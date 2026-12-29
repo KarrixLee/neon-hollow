@@ -29,7 +29,7 @@ const place = (roll = 0): CardPlace => ({ offset: v3(), rot: v3(0, 0, roll), siz
 export const CARD_GRAB = { ball: v3(0.72, 0.6, 0.02), at: v3(0.15, -0.13, -0.38), F: v3(-0.2, 0.95, -0.25), P: v3(-0.55, 0.05, -0.83), curl: [0.04, 0.02, 1.15, 1.2], spread: -0.05, thumb: 0.55, across: 0.3, rot: v3(), knead: 0, kneadSpeed: 1, pull: 0, pullSize: 0.25, follow: 0.3, lift: 0.34, card: place(12) };
 /** The card at each other moment: fanned (`angle` degrees between neighbours), and at the flourish's four keys. */
 export const CARD_FAN = { angle: 13, card: place() };
-export const CARD_KEYS = { toss: place(), catch: place(), twirl: place(), back: place() };
+export const CARD_KEYS = { toss: place(), catch: place(), twirl: place(), back: place(), throw: place() };
 /** The flourish: how long each part lasts (seconds: the right hand winds up, the card flies over, settles in the left, is twirled
  *  and spun, flies back), how high the tosses arc (m), how many turns the thumb twirl makes and how many turns a second the
  *  fingertip spin, and the least and most seconds between two. */
@@ -222,7 +222,7 @@ export async function sakuraCards(town: Town): Promise<System> {
 
   // The cards: five in the hand (drawn over everything near, the fingers' light over them), sixteen to throw.
   const base = face(false), lit = face(true), shape = cardShape();
-  const uHeld = uniform(1.5);
+  const uHeld = uniform(1.1);
   const heldMaterial = cardMaterial(base, lit, false, uHeld as N), flyMaterial = cardMaterial(base, lit, true, float(2.4));
   const held = Array.from({ length: 5 }, (_, i) => { const m = plain(new THREE.Mesh(shape, heldMaterial), 990 + i); m.scale.setScalar(1e-4); scene.add(m); return m; });
   const shots: Shot[] = Array.from({ length: 16 }, () => {
@@ -234,12 +234,12 @@ export async function sakuraCards(town: Town): Promise<System> {
   // Real petals: soft pink, paler at the base, a fine vein of light down the middle.
   const petals = pool(petalShape(), PETALS, d => {
     const u: N = uv(), vein: N = exp(u.x.sub(0.5).mul(16).pow(2).negate()).mul(float(1).sub(u.y));
-    const color: N = mix((vec3 as N)(1.0, 0.62, 0.74), (vec3 as N)(1.0, 0.13, 0.4), smoothstep(0.1, 0.95, u.y)).mul(d.w.add(0.75)).add((vec3 as N)(0.5, 0.35, 0.4).mul(vein));
+    const color: N = mix((vec3 as N)(0.85, 0.45, 0.58), (vec3 as N)(0.9, 0.08, 0.32), smoothstep(0.1, 0.95, u.y)).mul(d.w.add(0.65)).add((vec3 as N)(0.3, 0.2, 0.25).mul(vein));
     return { color, opacity: d.x };
   }, 993, false);
   // Digital petals: the same outline cut into pixels, with scanlines; pixels drop out as it dissolves.
   const bits = pool(new THREE.PlaneGeometry(1, 1), BITS, d => {
-    const u: N = uv(), GRID = 9, cell: N = floor(u.mul(GRID)), q: N = cell.add(0.5).div(GRID), inCell: N = fract(u.mul(GRID));
+    const u: N = uv(), GRID = 7, cell: N = floor(u.mul(GRID)), q: N = cell.add(0.5).div(GRID), inCell: N = fract(u.mul(GRID));
     const x: N = abs(q.x.sub(0.5)), y: N = q.y;
     const half: N = sin(y.mul(0.86).add(0.04).mul(Math.PI)).max(0).pow(0.8).mul(0.47).mul(smoothstep(-0.15, 0.55, y));
     const inside: N = step(x, half).mul(step(y, float(0.99).sub(max(float(0), float(0.2).sub(x)))));
@@ -247,7 +247,7 @@ export async function sakuraCards(town: Town): Promise<System> {
     const kept: N = step(d.y, h), gap: N = step(0.09, inCell.x).mul(step(0.09, inCell.y));
     const flick: N = step(0.1, fract(sin(floor((time as N).mul(13)).add(d.z.mul(91.7))).mul(43758.5453))).mul(0.6).add(0.4);
     const scan: N = sin(u.y.mul(GRID * TAU * 0.5).sub((time as N).mul(9))).mul(0.18).add(0.86);
-    const color: N = mix((vec3 as N)(1.0, 0.5, 0.72), (vec3 as N)(1.0, 0.06, 0.36), smoothstep(0.15, 0.85, y.add(h.mul(0.35)).sub(0.12))).mul(h.mul(0.8).add(0.75)).mul(d.w.mul(2.2).add(1.15)).add((vec3 as N)(0.9, 0.8, 0.85).mul(d.w.mul(d.w)));
+    const color: N = mix((vec3 as N)(1.0, 0.5, 0.72), (vec3 as N)(1.0, 0.06, 0.36), smoothstep(0.15, 0.85, y.add(h.mul(0.35)).sub(0.12))).mul(h.mul(0.7).add(0.85)).mul(d.w.mul(1.8).add(1.25)).add((vec3 as N)(0.9, 0.8, 0.85).mul(d.w.mul(d.w)));
     return { color: color.mul(scan).mul(flick), opacity: inside.mul(kept).mul(gap).mul(d.x) };
   }, 1001);
   const dust = pool(new THREE.PlaneGeometry(1, 1), DUST, d => ({ color: mix((vec3 as N)(1.6, 0.14, 0.62), (vec3 as N)(1.7, 1.1, 1.2), step(0.82, d.z)), opacity: d.x }), 1002);
@@ -297,22 +297,25 @@ export async function sakuraCards(town: Town): Promise<System> {
   function slash(at: THREE.Vector3, size: number, roll: number, delay: number) { const f = slashList[slashes.take()]; f.on = true; f.p.copy(at); f.age = 0; f.life = 0.3; f.size = size; f.roll = roll; f.most = 1; f.delay = delay; }
 
   /** The burst into petals of light: out very fast, stopped hard, left to hang in a slow vortex, and to dust. */
+  let lastBurst = -9; const lastAt = v3();
   function burst(at: THREE.Vector3, power: number, big: number) {
-    const n = Math.round((60 + 100 * power) * big);
+    // Cards of one fan going off together on one mark make one blossoming, not five on top of each other.
+    const again = real - lastBurst < 0.25 && lastAt.distanceTo(at) < 1.5; if (again) big *= 0.3; else lastAt.copy(at); lastBurst = real;
+    const n = Math.round((56 + 84 * power) * big);
     for (let i = 0; i < n; i++) {
       const p = bitList[bits.take()]; p.on = true; p.c.copy(at); p.age = 0; p.seed = Math.random();
       // All ways, a little flattened; a few stragglers close in, the rest out to a shell. With drag 12 a speed of 12 goes a metre.
       p.b.set(rand(-1, 1), rand(-0.75, 0.9), rand(-1, 1)).normalize().multiplyScalar(rand(8, 15) * (i % 5 ? 1 : rand(0.25, 0.6)) * (0.75 + 0.35 * power));
       p.o.copy(p.b).multiplyScalar(0.006);
       p.e.set(rand(-0.8, 0.8), rand(-0.8, 0.8), rand(0, TAU)); p.w.set(rand(-1.6, 1.6), rand(-1.6, 1.6), rand(-1.2, 1.2));
-      p.life = rand(1.7, 2.8); p.size = rand(0.045, 0.1) * (0.85 + 0.3 * power) * (i % 9 ? 1 : 1.6); p.swirl = rand(0.55, 1.15);
+      p.life = rand(1.7, 2.8); p.size = rand(0.095, 0.17) * (0.85 + 0.3 * power) * (i % 9 ? 1 : 1.6); p.swirl = rand(0.55, 1.15);
     }
     for (let i = 0; i < n; i++) { const s = speck(at.x, at.y, at.z, rand(0.005, 0.014), rand(0.5, 1.5)); s.v.set(rand(-1, 1), rand(-0.7, 1), rand(-1, 1)).normalize().multiplyScalar(rand(2, 9)); }
-    puff(at, Math.round(14 + 22 * power), 10, 0.04);
-    flower(at, 0.55 + 0.75 * power, 0.55, 1); flower(at, 0.3 + 0.4 * power, 0.9, 0.55);
+    puff(at, Math.round((10 + 16 * power) * big), 10, 0.04);
+    if (!again) { flower(at, 0.55 + 0.75 * power, 0.55, 1); flower(at, 0.3 + 0.4 * power, 0.9, 0.55); }
     const roll = rand(0, TAU);
-    for (let i = 0; i < 2 + Math.round(power * 2); i++) slash(at, 1.1 + 1.1 * power * rand(0.7, 1.2), roll + i * rand(0.7, 1.3), i * 0.045);
-    light.position.copy(at); light.position.y += 0.4; glowing = Math.max(glowing, 30 + 70 * power);
+    if (!again) for (let i = 0; i < 2 + Math.round(power * 2); i++) slash(at, 1.1 + 1.1 * power * rand(0.7, 1.2), roll + i * rand(0.7, 1.3), i * 0.045);
+    light.position.copy(at); light.position.y += 0.4; glowing = Math.max(glowing, 10 + 22 * power);
   }
 
   // ------------------------------------------------------------ aiming and throwing
@@ -331,7 +334,7 @@ export async function sakuraCards(town: Town): Promise<System> {
     return out.copy(eye).addScaledVector(fwd, RANGE);
   }
   function throwCards(power: number) {
-    const n = fanCount(power), found = marks(n > 1 ? 0.3 : 0.09), goal = ahead(v3());
+    const n = fanCount(power), found = marks(n > 1 ? 0.45 : 0.09), goal = ahead(v3());
     camera.getWorldQuaternion(camQ); camX.set(1, 0, 0).applyQuaternion(camQ); camY.set(0, 1, 0).applyQuaternion(camQ); camera.getWorldDirection(fwd);
     // The middle of the fan first gets the nearest to the line of sight.
     const order = [...Array(n).keys()].sort((x, y) => Math.abs(x - (n - 1) / 2) - Math.abs(y - (n - 1) / 2));
@@ -340,6 +343,7 @@ export async function sakuraCards(town: Town): Promise<System> {
       s.state = "fly"; s.age = 0; s.gone = 0; s.power = power; s.spin = rand(0, TAU); s.shed = 0; s.broke = 2; s.ground = false; s.lead = rank === 0;
       s.target = found.length ? found[rank % found.length] : undefined;
       s.p.copy(held[i].scale.x > 0.5 ? held[i].position : FX.palm);
+      if (held[i].scale.x > 0.5) adjust(s.p, cardQ.copy(held[i].quaternion), CARD_KEYS.throw, 1);
       s.goal.copy(s.target ? s.target.at : goal);
       // Spread: they leave wide of each other and curve in (or keep their spread, where there is nothing to curve to).
       if (!s.target) s.goal.addScaledVector(camX, side * 0.1 * Math.max(4, s.goal.distanceTo(s.p)));
@@ -405,7 +409,7 @@ export async function sakuraCards(town: Town): Promise<System> {
   // ------------------------------------------------------------ the card in the hand
 
   const rightAt = v3(), rightUp = v3(), rightN = v3(), leftAt = v3(), leftUp = v3(), leftN = v3(), lastP = v3(), snapP = v3(), homeP = v3(), axis = v3(), holdP = v3();
-  const lastQ = new THREE.Quaternion(), snapQ = new THREE.Quaternion(), homeQ = new THREE.Quaternion(), leftQ = new THREE.Quaternion(), flatQ = new THREE.Quaternion(), holdQ = new THREE.Quaternion();
+  const cardQ = new THREE.Quaternion(), lastQ = new THREE.Quaternion(), snapQ = new THREE.Quaternion(), homeQ = new THREE.Quaternion(), leftQ = new THREE.Quaternion(), flatQ = new THREE.Quaternion(), holdQ = new THREE.Quaternion();
   /** The turn that stands a card with its long side along `up` and its face to `n`. */
   function stand(up: THREE.Vector3, n: THREE.Vector3, out: THREE.Quaternion) {
     a.copy(up).normalize(); b.copy(n).addScaledVector(a, -n.dot(a)).normalize(); c.crossVectors(a, b); return out.setFromRotationMatrix(basis.makeBasis(c, a, b));
@@ -521,6 +525,7 @@ export async function sakuraCards(town: Town): Promise<System> {
       d_.copy(rightUp).applyAxisAngle(rightN, -spread[i]); stand(d_, rightN, h.quaternion);
       h.position.copy(rightAt).addScaledVector(d_, H * CARD_GRAB.lift).addScaledVector(rightN, i * 0.0016);
       adjust(h.position, h.quaternion, grab, 1 - fanness); adjust(h.position, h.quaternion, fan, fanness);
+      if (PREVIEW.state === "push") adjust(h.position, h.quaternion, CARD_KEYS.throw, 1);
       h.scale.setScalar((grab.size + (fan.size - grab.size) * fanness) * sizeNow);
       if (charge >= 1) { h.position.x += Math.sin(real * 47 + i * 2) * 0.0005; h.position.y += Math.sin(real * 53 + i) * 0.0005; }
     }
@@ -559,7 +564,7 @@ export async function sakuraCards(town: Town): Promise<System> {
       const want = SPELL.current !== ME ? 0 : charge > 0 ? 0.55 + 0.4 * charge : 0.35;
       tint += (want - tint) * (1 - Math.exp(-passed * 9));
       if (tint > 0.01 && (SPELL.current === ME || TINT.amount < tint)) { TINT.amount = tint; TINT.a.copy(pink).multiplyScalar(0.8); TINT.b.copy(rose); }
-      uHeld.value = 1.3 + 1.5 * charge + (charge >= 1 ? 0.35 * Math.sin(real * 14) : 0);
+      uHeld.value = 1.05 + 0.7 * charge + (charge >= 1 ? 0.2 * Math.sin(real * 14) : 0);
 
       for (const s of shots) if (s.state && dt > 0) fly(s, dt);
       hand(rd, charge, preview);

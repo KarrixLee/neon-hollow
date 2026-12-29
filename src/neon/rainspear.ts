@@ -351,7 +351,7 @@ export async function rainSpear(town: Town): Promise<System> {
 
   let level = 0, rainClock = 0, dripClock = 0, full = false, clock = 0, wet = 0, tint = 0, slowing = false, before = performance.now();
   return {
-    update(dt: number, _g: Game) { const t0_ = performance.now();
+    update(dt: number, _g: Game) {
       // Real time, for what is on the screen; `dt` is the world's, which the spell itself slows.
       const now = performance.now(), real = Math.min(0.1, (now - before) / 1000); before = now;
       clock += dt; camera.getWorldQuaternion(camQ); palette(SPEAR_GRAB.hue); light.color.copy(GLOW);
@@ -499,7 +499,7 @@ export async function rainSpear(town: Town): Promise<System> {
         const k = r.age / r.life, s = r.size * (1 - (1 - k) ** 3) + 0.05;
         ripples.mesh.setMatrixAt(i, matrix.compose(r.p, quat.identity(), scale.set(s, 1, s))); ripples.fade.array[i] = r.most * (1 - k) ** 1.5;
       }
-      for (const m of [drops, mist, ripples, hoops, spikes, columns, glints]) { m.mesh.instanceMatrix.needsUpdate = true; m.fade.needsUpdate = true; } ((globalThis as any).SPEAR_MS ??= []).push(performance.now() - t0_);
+      for (const m of [drops, mist, ripples, hoops, spikes, columns, glints]) { m.mesh.instanceMatrix.needsUpdate = true; m.fade.needsUpdate = true; }
     },
   };
 }

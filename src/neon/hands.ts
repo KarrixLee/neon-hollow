@@ -7,6 +7,7 @@ import { abs, dot, float, floor, fract, hash as hash0, mix, normalView, normaliz
 import type { Game, System } from "./game.ts";
 import { FX, SPELL } from "./fx.ts";
 import { WARP } from "../picture.ts";
+import { CARD, CARD_GRAB, CARD_LEFT, flourishMarks } from "./cards.ts";
 
 type N = any;
 const hash = hash0 as (x: N) => N;
@@ -84,19 +85,39 @@ export const GRAB = { /** Where the ball sits: from the wrist to the palm (x), o
 export const PUSH = { at: v(0.12, -0.15, -0.44), F: v(-0.08, 0.95, -0.25), P: v(-0.15, 0, -1), curl: [-0.08, -0.08, -0.08, -0.08], spread: 0.15, thumb: 0.25, across: 0.1, rot: v(0, 0, 0), hold: 0.6 };
 export const BRACE = { off: v(-0.035, -0.045, -0.055), F: v(1, 0.43, 0.01), P: v(0.38, -1, 0.1), curl: [1, 1.05, 1.1, 1.15], spread: -0.03, thumb: 1.28, across: 0.27, rot: v(0, 0, 0) };
 /** Rain Spear: the right hand raised beside the head, closed round the shaft as round a javelin's (fields as GRAB's). */
-export const SPEAR_GRAB = { ball: v(0.72, 0.2, 0.028), at: v(0.19, -0.105, -0.37), F: v(-0.22, 0.93, 0.28), P: v(-0.96, -0.2, -0.12), curl: [1.05, 1.15, 1.22, 1.3], spread: -0.02, thumb: 0.75, across: 0.55, rot: v(0, 0, 0), knead: 0.15, kneadSpeed: 1, pull: 0, pullSize: 0.25, /** The spear in the fist: degrees from running through it (tip out by the little finger): tilt (+ toward the wrist), turn (+ toward the palm side), roll (round the fist's own line). */ shaft: v(3, 20, 0), /** How far from its tail the hand holds it (0 to 1), and its length and thickness (1 as made). */ grip: 0.4, length: 1, thickness: 1, /** The spell's colour: a hue, degrees (232 is a deep ultramarine). */ hue: 232 };
+export const SPEAR_GRAB = { ball: v(0.72, 0.2, 0.028), at: v(0.19, 0.05, -0.37), F: v(-0.22, 0.93, 0.28), P: v(-0.96, -0.2, -0.12), curl: [1.05, 1.15, 1.22, 1.3], spread: -0.02, thumb: 0.75, across: 0.55, rot: v(0, 0, 0), knead: 0.15, kneadSpeed: 1, pull: 0, pullSize: 0.25, /** The spear in the fist: degrees from running through it (tip out by the little finger): tilt (+ toward the wrist), turn (+ toward the palm side), roll (round the fist's own line). */ shaft: v(3, 20, 0), /** How far from its tail the hand holds it (0 to 1), and its length and thickness (1 as made). */ grip: 0.4, length: 1, thickness: 1, /** The spell's colour: a hue, degrees (232 is a deep ultramarine). */ hue: 232 };
 /** The right hand's frame in the world, filled every frame: where the fingers point, where the palm faces, and across the fist (palm x fingers: out by the little finger). */
 export const RIGHT = { along: new THREE.Vector3(), palm: new THREE.Vector3(), side: new THREE.Vector3() };
 /** A spell that colours the hands: they go to `a` and `b` by `amount` (0: their look's own). */
 export const TINT = { a: new THREE.Color(), b: new THREE.Color(), amount: 0 };
 /** Its release: the arm whips forward and down, the hand open, and holds there a moment (fields as PUSH's). */
 export const SPEAR_THROW = { at: v(0.12, -0.14, -0.48), F: v(-0.22, 0.25, -0.95), P: v(-0.35, -0.93, -0.12), curl: [0.12, 0.18, 0.26, 0.34], spread: 0.1, thumb: 0.2, across: 0.2, rot: v(0, 0, 0), hold: 0.4 };
-const SPELL_NAMES = ["Lightning Arc", "Rain Spear"];
+/** Sakura Cards (the grip between two fingers is CARD_GRAB, in cards.ts): the hand while a fan is gathered, the follow-through of the throw, and the flourish's four keys. */
+export const CARD_FANNED = { at: v(0.12, -0.13, -0.39), F: v(-0.25, 0.93, -0.27), P: v(-0.4, 0.1, -0.9), curl: [0.14, 0.1, 0.95, 1.08], spread: 0.04, thumb: 0.72, across: 0.45, rot: v(0, 0, 0) };
+export const CARD_THROW = { at: v(0.07, -0.1, -0.5), F: v(-0.15, 0.3, -0.95), P: v(-0.35, -0.92, -0.15), curl: [-0.06, -0.04, 1.1, 1.2], spread: 0.08, thumb: 0.4, across: 0.3, rot: v(0, 0, 0), hold: 0.3 };
+/** The right hand winding up to pass the card (wrist cocked in), and open to take it back. */
+export const CARD_TOSS = { at: v(0.17, -0.14, -0.36), F: v(-0.8, 0.55, -0.22), P: v(-0.4, -0.4, -0.82), curl: [0.12, 0.1, 1.1, 1.2], spread: -0.02, thumb: 0.55, across: 0.3, rot: v(0, 0, 0) };
+export const CARD_BACK = { at: v(0.13, -0.13, -0.39), F: v(-0.5, 0.82, -0.28), P: v(-0.68, 0.05, -0.73), curl: [0, 0, 1.1, 1.2], spread: 0.16, thumb: 0.5, across: 0.25, rot: v(0, 0, 0) };
+/** The left hand catching it between two fingers, and twirling it. */
+export const CARD_CATCH = { at: v(-0.11, -0.14, -0.39), F: v(0.45, 0.85, -0.28), P: v(0.66, -0.05, -0.75), curl: [0.08, 0.14, 0.9, 1.02], spread: 0.1, thumb: 0.45, across: 0.3, rot: v(0, 0, 0) };
+export const CARD_TWIRL = { at: v(-0.11, -0.155, -0.37), F: v(0.25, 0.92, -0.3), P: v(0.45, 0.35, -0.82), curl: [0.02, 0.45, 0.95, 1.08], spread: 0.08, thumb: 0.35, across: 0.25, rot: v(0, 0, 0) };
+type CardPose = { at: THREE.Vector3; F: THREE.Vector3; P: THREE.Vector3; rot: THREE.Vector3; curl: number[]; spread: number; thumb: number; across: number };
+/** Where a hand is in the flourish at `k`: from one pose to the next (undefined: whatever it would otherwise do), `x` of the way. */
+function cardKey(right: boolean, k: number): { a?: CardPose; b?: CardPose; x: number } {
+  const m = flourishMarks(), end = m.back + (1 - m.back) * 0.85;
+  const keys: [number, CardPose | undefined][] = right
+    ? [[0, undefined], [m.toss, CARD_TOSS], [m.toss + (m.catch - m.toss) * 0.6, CARD_BACK], [m.catch, CARD_GRAB], [m.back, CARD_GRAB], [end, CARD_BACK], [1, undefined]]
+    : [[0, undefined], [m.toss + (m.catch - m.toss) * 0.5, CARD_CATCH], [m.twirl, CARD_CATCH], [m.twirl + (m.back - m.twirl) * 0.2, CARD_TWIRL], [m.twirl + (m.back - m.twirl) * 0.85, CARD_TWIRL], [m.back, CARD_CATCH], [m.back + (1 - m.back) * 0.4, CARD_CATCH], [1, undefined]];
+  let i = 0; while (i < keys.length - 2 && k >= keys[i + 1][0]) i++;
+  const [from, a] = keys[i], [to, b] = keys[i + 1];
+  return { a, b, x: smooth(clamp01((k - from) / (to - from || 1))) };
+}
+const SPELL_NAMES = ["Lightning Arc", "Rain Spear", "Sakura Cards"];
 const euler = new THREE.Euler(), turned = (d: THREE.Vector3, r: THREE.Vector3) => d.clone().applyEuler(euler.set(r.x * DEG, r.y * DEG, r.z * DEG)), DEG = Math.PI / 180;
 /** A knife hand: fingers straight and together, the last joints barely bent. */ const KNIFE = [-0.04, -0.04, -0.02, 0.02];
 /** The gait's numbers: steps a second walking and sprinting, how far a hand swings (m), how high a sprinting hand chops, how quickly a hand follows (1/s). */
 /** For tuning the poses: holds the hands in one state ("charge": fully gathered, "push": the release), on their own clock, so it works while the game is paused. "" for none. */
-export const PREVIEW = { state: "" as "" | "charge" | "push" };
+export const PREVIEW = { state: "" as "" | "charge" | "push" | "hold" };
 export const GAIT = { walkSteps: 2.2, runSteps: 3.1, walkSwing: 0.03, runSwing: 0.1, runRise: 0.13, follow: 22 };
 /** Which way the picture counts up: y from the bottom (true) or from the top (false, as measured: the pull sat at the ball's mirror height). */ const WARP_UP = false;
 /** Seconds to gather a spell fully. */ const CHARGE = 0.9;
@@ -119,11 +140,12 @@ export async function hands(scene: THREE.Scene): Promise<System> {
   // The look's name shows for a moment when it changes.
   const label = document.createElement("div"); label.id = "look"; label.hidden = true; document.body.append(label); let hide = 0;
   let game: Game | undefined, cast = -9, clock = 0, holding = false, charge = 0, held = 0, fov0: number | undefined; const cup = new THREE.Vector3(), m3v = new THREE.Vector3(), rightAt = new THREE.Vector3(); let lastPower = 0, previewAt = 0, castSpell = 0;
+  /** The flourish as the hands have it: how far through, and how much of it shows (it lets go over a moment when cut short). */ let flourishAt = 0, flourishing = 0;
   // Casting time: holding gathers the spell (full in CHARGE seconds); letting go casts it, as strong as it was gathered.
   const press = () => { if (game && !game.paused && clock - cast > 0.3) holding = true; };
   const release = () => { if (!holding) return; holding = false; const power = charge; lastPower = power; castSpell = SPELL.current; held = 0; charge = 0; FX.charge = 0; cast = clock; for (const f of FX.casts) f(power); };
   const fire = (power = 0) => { press(); if (holding) { charge = power; release(); } };
-  /* For testing. */ (globalThis as any).NEON_CAST = fire; (globalThis as any).NEON_HOLD = (on: boolean) => on ? press() : release(); (globalThis as any).NEON_HANDS = { get clock() { return clock; }, get cast() { return cast; }, warp: WARP, GRAB, BRACE, PUSH, SPEAR_GRAB, SPEAR_THROW, PREVIEW, SPELL };
+  /* For testing. */ (globalThis as any).NEON_CAST = fire; (globalThis as any).NEON_HOLD = (on: boolean) => on ? press() : release(); (globalThis as any).NEON_HANDS = { get clock() { return clock; }, get cast() { return cast; }, warp: WARP, GRAB, BRACE, PUSH, SPEAR_GRAB, SPEAR_THROW, CARD_GRAB, CARD_FANNED, CARD_THROW, CARD_TOSS, CARD_BACK, CARD_CATCH, CARD_TWIRL, PREVIEW, SPELL };
   addEventListener("mousedown", e => { if (e.button === 0 && document.pointerLockElement) press(); });
   addEventListener("mouseup", e => { if (e.button === 0) release(); });
   addEventListener("keydown", e => {
@@ -137,17 +159,18 @@ export async function hands(scene: THREE.Scene): Promise<System> {
     if (!game || game.paused || holding || FX.charge > 0) return; const next = ((n % SPELL.count) + SPELL.count) % SPELL.count; if (next === SPELL.current) return;
     SPELL.current = next; announce(`Spell · ${SPELL_NAMES[next] ?? next + 1}`);
   };
-  addEventListener("keydown", e => { const n = ["Digit1", "Digit2"].indexOf(e.code); if (n >= 0 && n < SPELL.count && !e.repeat) choose(n); });
+  addEventListener("keydown", e => { const n = ["Digit1", "Digit2", "Digit3"].indexOf(e.code); if (n >= 0 && n < SPELL.count && !e.repeat) choose(n); });
   let wheeled = 0, bumpers = 0;
   addEventListener("wheel", e => { if (!e.deltaY || performance.now() - wheeled < 160) return; wheeled = performance.now(); choose(SPELL.current + Math.sign(e.deltaY)); }, { passive: true });
   let trigger = false, heading = NaN, tilt = 0; const sway = new THREE.Vector2(), last = new THREE.Vector3();
   // The gait: smoothed speed, the phase of the stride, how much in the air, and the dip of a landing (a spring).
   let speed = 0, phase = 0, air = 0, rise = 0, dip = 0, dipV = 0, swayV = new THREE.Vector2(), kick = 0, kickV = 0, wasRunning = 0; const lagR = { at: new THREE.Vector3(), curl: [] as number[], ready: false }, lagL = { at: new THREE.Vector3(), curl: [] as number[], ready: false };
+  /** How far the right hand has taken up the card's grip, 0 to 1. */ let dealing = 0;
 
   return {
     /* Real time: a spell that slows the world does not slow the hands that gather it. */ live: true,
     update(dt: number, g: Game) {
-      if (PREVIEW.state) { const now = performance.now() / 1000; dt = Math.min(0.05, now - (previewAt || now)); previewAt = now; if (PREVIEW.state === "charge") { charge = 1; cast = -9; } else { charge = 0; cast = clock + dt - 0.45; lastPower = 1; } } else if (previewAt) { previewAt = 0; charge = 0; cast = -9; }
+      if (PREVIEW.state) { const now = performance.now() / 1000; dt = Math.min(0.05, now - (previewAt || now)); previewAt = now; if (PREVIEW.state === "charge") { charge = 1; cast = -9; } else if (PREVIEW.state === "push") { charge = 0; cast = clock + dt - 0.2; lastPower = 1; } else { charge = 0; cast = -9; } } else if (previewAt) { previewAt = 0; charge = 0; cast = -9; }
       game = g; clock += dt; const t = clock; g.camera.updateMatrixWorld();
       const pad = navigator.getGamepads?.().find(p => p?.mapping === "standard"), rt = (pad?.buttons[7]?.value ?? 0) > 0.5; if (rt && !trigger) press(); if (!rt && trigger) release(); trigger = rt; const bump = (pad?.buttons[5]?.pressed ? 1 : 0) - (pad?.buttons[4]?.pressed ? 1 : 0); if (bump && !bumpers) choose(SPELL.current + bump); bumpers = bump; if (g.paused && holding) { holding = false; charge = 0; FX.charge = 0; }
       if (holding) { charge = Math.min(1, charge + dt / CHARGE); FX.charge = charge; }
@@ -169,8 +192,11 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       // Stopping from a sprint: the hands swing on forward a moment, and come back.
       if (wasRunning - running > dt * 1.5) kickV -= 0.9 * (wasRunning - running) / Math.max(dt, 1e-3) * dt; wasRunning = running; kickV += (-kick * 120 - kickV * 13) * dt; kick += kickV * dt;
       // The spear has its own grip and throw; which release is shown is the one that was cast, even if the spell is changed during it.
-      const spear = SPELL.current === 1, thrown = PREVIEW.state ? spear : castSpell === 1, grab = spear ? SPEAR_GRAB : GRAB, out = thrown ? SPEAR_THROW : PUSH;
-      const cs = t - cast; let pulse = cs < 0 ? 0 : cs < 0.09 ? smooth(cs / 0.09) : cs < 0.6 ? 1 - smooth((cs - 0.09) / 0.51) : 0, H = thrown ? SPEAR_THROW.hold + 0.1 * lastPower : Math.max(PUSH.hold + 0.2 * lastPower, FX.flying > 0 ? cs + 0.2 : 0), push = cs < 0 ? 0 : cs < 0.09 ? smooth(cs / 0.09) : cs < H ? 1 : cs < H + 0.45 ? 1 - smooth((cs - H) / 0.45) : 0; if (PREVIEW.state === "push") { push = 1; pulse = 0; } const ch = smooth(charge), tremble = ch * ch; /** The left hand holds the right wrist: while it gathers, and through the push. */ const brace = Math.max(spear ? 0 : ch, thrown ? 0 : push); shared.flash.value = Math.max(pulse * 0.35, ch * (0.2 + 0.1 * Math.sin(t * 31)));
+      const spear = SPELL.current === 1, cards = SPELL.current === 2, as = PREVIEW.state ? SPELL.current : castSpell, thrown = as === 1, dealt = as === 2, grab = spear ? SPEAR_GRAB : cards ? CARD_GRAB : GRAB, out = thrown ? SPEAR_THROW : dealt ? CARD_THROW : PUSH;
+      // The card's hold is a pose of its own, taken as soon as the spell is; its flourish goes over that.
+      if (CARD.flourish > 0) { flourishAt = CARD.flourish; flourishing = 1; } else flourishing = Math.max(0, flourishing - dt / 0.12);
+      dealing += ((cards ? 1 : 0) - dealing) * (1 - Math.exp(-dt * 12));
+      const cs = t - cast; let pulse = cs < 0 ? 0 : cs < 0.09 ? smooth(cs / 0.09) : cs < 0.6 ? 1 - smooth((cs - 0.09) / 0.51) : 0, H = thrown ? SPEAR_THROW.hold + 0.1 * lastPower : dealt ? CARD_THROW.hold + 0.1 * lastPower : Math.max(PUSH.hold + 0.2 * lastPower, FX.flying > 0 ? cs + 0.2 : 0), push = cs < 0 ? 0 : cs < 0.09 ? smooth(cs / 0.09) : cs < H ? 1 : cs < H + 0.45 ? 1 - smooth((cs - H) / 0.45) : 0; if (PREVIEW.state === "push") { push = 1; pulse = 0; } const ch = smooth(charge), tremble = ch * ch; /** The left hand holds the right wrist: while it gathers, and through the push. */ const brace = Math.max(spear || cards ? 0 : ch, thrown || dealt ? 0 : push); shared.flash.value = Math.max(pulse * 0.35, ch * (0.2 + 0.1 * Math.sin(t * 31)));
       const still = 1 - moving, breathe = Math.sin(t * 1.4) * 0.004 * still, idle = Math.sin(t * 2.1) * 0.05 * still;
       for (const side of [1, -1]) {
         const h = side > 0 ? R : L, rest = side > 0 ? REST_R : REST_L, at = rest.at.clone(), F = rest.F.clone(), P = rest.P.clone();
@@ -188,8 +214,13 @@ export async function hands(scene: THREE.Scene): Promise<System> {
         }
         // Jumping: see above; landing dips them.
         /* In the air the hands go down and loosen, the more so from a sprint. */ at.add(v(side * 0.015 * air, -(0.03 + 0.11 * running) * air + dip, 0.02 * air * running)); curl = curl.map(c => c * (1 - 0.3 * air)); spread += 0.08 * air;
+        // Sakura Cards: the right hand holds its card up wherever the gait takes it.
+        /** Goes `w` of the way to a pose. */
+        const toward = (p: CardPose, w: number) => { at.lerp(p.at, w); F.lerp(turned(p.F, p.rot), w); P.lerp(turned(p.P, p.rot), w); curl = curl.map((c, i) => c + (p.curl[i] - c) * w); spread += (p.spread - spread) * w; thumb += (p.thumb - thumb) * w; across += (p.across - across) * w; };
+        if (side > 0 && dealing > 0.01) { const gait = v(across8, breathe - bounce * 0.007 * moving + dip - 0.05 * running * air, kick - side * swing * 0.012 * moving); toward(CARD_GRAB, dealing); at.addScaledVector(gait, dealing); }
         // Gathering (right hand): drawn back, palm turned forward, fingers bent into a claw that trembles more as the charge grows. The left comes up a little.
-        if (side > 0 && ch > 0) {
+        if (side > 0 && cards && ch > 0) { toward(CARD_FANNED, ch); at.add(v(Math.sin(t * 47), Math.sin(t * 53 + 1), 0).multiplyScalar(0.002 * tremble)); }
+        if (side > 0 && !cards && ch > 0) {
           at.lerp(grab.at, ch).add(v(Math.sin(t * 47), Math.sin(t * 53 + 1), 0).multiplyScalar(0.003 * tremble));
           F.lerp(turned(grab.F, grab.rot), ch); P.lerp(turned(grab.P, grab.rot), ch);
           // Each finger flexes on its own slow rhythm round the ball, as fingers knead something they hold; a fine tremble on top when it is full.
@@ -199,6 +230,12 @@ export async function hands(scene: THREE.Scene): Promise<System> {
         if (side < 0 && brace > 0) {
           const k = smooth(brace), r = rightAt, s = HANDS.size.value as number, o = BRACE.off; at.lerp(v(r.x / HANDS.apart + o.x * s, r.y + o.y * s, r.z / HANDS.reach + o.z * s), k);
           F.lerp(turned(BRACE.F, BRACE.rot), k); P.lerp(turned(BRACE.P, BRACE.rot), k); curl = curl.map((c, i) => c + (BRACE.curl[i] - c) * k); spread += (BRACE.spread - spread) * k; thumb += (BRACE.thumb - thumb) * k; across += (BRACE.across - across) * k;
+        }
+        if (flourishing > 0 && cards) {
+          const { a, b, x } = cardKey(side > 0, flourishAt), w = flourishing;
+          if (a && b) { toward(a, w); toward(b, x * w); } else if (a) toward(a, (1 - x) * w); else if (b) toward(b, x * w);
+          // The fingers work the card as it turns.
+          if (side < 0) { const m = flourishMarks(); if (flourishAt > m.twirl && flourishAt < m.back) curl = curl.map((c, i) => c + Math.sin((flourishAt - m.twirl) / (m.back - m.twirl) * 19 + i * 1.7) * (i < 2 ? 0.1 : 0.04) * w); }
         }
         // The cast (right hand): a palm strike that the gait gives way to.
         if (side > 0 && push > 0) { at.lerp(out.at, push).add(v(Math.sin(t * 43), Math.sin(t * 51), 0).multiplyScalar(0.004 * pulse)); F.lerp(turned(out.F, out.rot), push); P.lerp(turned(out.P, out.rot), push); curl = curl.map((c, i) => c + (out.curl[i] - c) * push); spread += (out.spread - spread) * push; thumb += (out.thumb - thumb) * push; across += (out.across - across) * push; }
@@ -212,14 +249,15 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       for (const h of [L, R]) { h.own.wrist.value.copy(h.wristRest).applyMatrix4(h.group.matrixWorld); h.own.along.value.copy(h.f).transformDirection(h.group.matrixWorld); h.own.side.value.copy(h.across).transformDirection(h.group.matrixWorld); }
       RIGHT.along.copy(R.f).transformDirection(R.group.matrixWorld); RIGHT.palm.copy(R.p).transformDirection(R.group.matrixWorld); RIGHT.side.crossVectors(RIGHT.palm, RIGHT.along).normalize();
       { const l = LOOKS[HANDS.look]; (shared.a.value as THREE.Color).set(l.a).lerp(TINT.a, TINT.amount); (shared.b.value as THREE.Color).set(l.b).lerp(TINT.b, TINT.amount); }
-      held = holding || PREVIEW.state === "charge" ? Math.max(held, ch) : held * Math.exp(-dt * 7); const show = held > 0.02 && !spear && !(thrown && push > 0); orb.visible = sparks.visible = show;
+      held = holding || PREVIEW.state === "charge" ? Math.max(held, ch) : held * Math.exp(-dt * 7); const show = held > 0.02 && !spear && !cards && !((thrown || dealt) && push > 0); orb.visible = sparks.visible = show;
       { const size = HANDS.size.value as number, palm = v3.copy(R.palmRest).applyMatrix4(R.group.matrixWorld), tips = cup.set(0, 0, 0); for (const b of R.tips) tips.add(b.getWorldPosition(m3v)); tips.divideScalar(R.tips.length);
-        const normal = m3v.copy(R.p).transformDirection(R.group.matrixWorld); orb.position.copy(R.wristRest).applyMatrix4(R.group.matrixWorld).lerp(palm, grab.ball.x).lerp(tips, grab.ball.y).addScaledVector(normal, (grab.ball.z + (spear ? 0 : pulse * 0.3)) * size); view.worldToLocal(orb.position); }
+        const normal = m3v.copy(R.p).transformDirection(R.group.matrixWorld); orb.position.copy(R.wristRest).applyMatrix4(R.group.matrixWorld).lerp(palm, grab.ball.x).lerp(tips, grab.ball.y).addScaledVector(normal, (grab.ball.z + (spear || cards ? 0 : pulse * 0.3)) * size); view.worldToLocal(orb.position); }
       orb.scale.setScalar((0.25 + 0.75 * held) * (1 + 0.15 * Math.sin(t * (9 + 20 * ch))) * (1 + ch * 1.2) * (charge >= 1 ? 1 + 0.12 * Math.sin(t * 31.4) : 1) * (cs >= 0 && cs < 0.07 ? 0.55 : 1) * (1 + pulse * 1.5) * (HANDS.size.value as number)); orb.updateMatrix();
       for (let i = 0; i < S; i++) { const [a0, bb, r0, sp] = seeds[i], u = a0 + t * sp * (1 + 3 * ch), r = r0 * (1 - 0.45 * ch) * held * (HANDS.size.value as number); m4.makeTranslation(orb.position.x + Math.cos(u) * r * Math.sin(bb + t), orb.position.y + Math.sin(u * 1.3) * r, orb.position.z + Math.sin(u) * r * Math.cos(bb)); sparks.setMatrixAt(i, m4); }
       sparks.instanceMatrix.needsUpdate = true; view.updateMatrixWorld(true);
       // The air round the hand bends while it casts, and a ring runs out from it as it lets go; the colours part.
       orb.getWorldPosition(FX.palm); R.tips.forEach((b, i) => b.getWorldPosition(FX.tips[i]));
+      L.tips.forEach((b, i) => b.getWorldPosition(CARD_LEFT.tips[i])); CARD_LEFT.seen = true;
       // The view closes in a little as it gathers, and kicks back out as it lets go.
       { const cam = g.camera as THREE.PerspectiveCamera; fov0 ??= cam.fov; const want = fov0 - 3 * ch + 2.2 * pulse; if (Math.abs(cam.fov - want) > 1e-3) { cam.fov = want; cam.updateProjectionMatrix(); } WARP.focus.value = ch; } const seen = FX.palm.clone().project(g.camera), ring = cs >= 0 && cs < 0.55 ? (1 - cs / 0.55) ** 2 : 0;
       (WARP.at.value as THREE.Vector2).set((seen.x + 1) / 2, WARP_UP ? (seen.y + 1) / 2 : (1 - seen.y) / 2); WARP.haze.value = ch * 0.15 + pulse * 0.7 + ring * 0.35; WARP.suck.value = ch * grab.pull * (charge >= 1 ? 1 + 0.15 * Math.sin(t * 31.4) : 1); WARP.suckSize.value = grab.pullSize; { const cam = g.camera as THREE.PerspectiveCamera, deep = Math.max(0.05, -orb.position.z); WARP.ballR.value = orb.visible ? 0.011 * orb.scale.x / (deep * 2 * Math.tan(cam.fov * DEG / 2)) : 0; }; WARP.ring.value = ring; WARP.radius.value = Math.max(0, cs) * 1.5; WARP.split.value = ch * 0.55 + pulse * 0.6 + ring * 0.4;
