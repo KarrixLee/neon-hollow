@@ -5,9 +5,12 @@ import { Pace } from "../pace.ts";
 import { Town } from "../town.ts";
 import { Walls } from "../walls.ts";
 import { ARENA } from "./arena.ts";
-import { FX } from "./fx.ts";
+import { FX, HURT, hurt } from "./fx.ts";
+import { WARP } from "../picture.ts";
 import { hands } from "./hands.ts";
 import { lightning } from "./lightning.ts";
+import { ghosts } from "./ghosts.ts";
+import { rainSpear } from "./rainspear.ts";
 import { tune } from "./tune.ts";
 
 /** Something of the game that runs every frame: spells, ghosts, effects. */
@@ -35,6 +38,8 @@ const town = await Town.load(options, what => { if (note) note.textContent = `Lo
 const { camera, net, city } = town, canvas = town.renderer.domElement, looks = tune(town);
 /* The hands come a moment after the city; till then there are none. */ hands(town.scene).then(s => systems.unshift(s), e => console.warn("no hands:", e));
 /* Lightning Arc, the first spell. */ lightning(town).then(s => systems.push(s), e => console.warn("no lightning:", e));
+/* Rain Spear, the second spell. */ rainSpear(town).then(s => systems.push(s), e => console.warn("no rain spear:", e));
+/* The ghosts. */ ghosts(town).then(s => systems.push(s), e => console.warn("no ghosts:", e));
 
 // The steps the frame rate may take, from sharpest to coarsest; a lower quality on patch begins further down.
 // Less detail first, which costs nothing to change; fewer pixels only after that, as a change of size stops the picture for most of a second.
@@ -77,6 +82,12 @@ function around() { for (const c of city.shells(at, 48)) if (!walls.has(c.key)) 
 
 // Pausing: Esc, losing the pointer lock, or leaving the window. Resume takes the pointer again.
 const menu = $("#pause"), sensitivity = Number(localStorage.getItem("neon.sensitivity") ?? 1);
+/** Being hurt fades over about a second and a half; the picture is told how much, and from which side of it. */
+const seen = new THREE.Vector3();
+function feel(dt: number) {
+  HURT.amount = Math.max(0, HURT.amount - dt * (0.45 + HURT.amount * 0.4)); HURT.age += dt; WARP.hurt.value = HURT.amount; WARP.hurtAge.value = HURT.age;
+  if (HURT.amount > 0) { seen.copy(HURT.from); camera.worldToLocal(seen); const x = seen.x, y = -seen.y, n = Math.hypot(x, y) || 1; (WARP.hurtDir.value as THREE.Vector2).set(x / n, y / n); }
+}
 function pause(on: boolean) { game.paused = on; menu?.toggleAttribute("hidden", !on); if (on) down.clear(); }
 async function play() { try { await canvas.requestPointerLock(); pause(false); } catch { /* the browser said no; stay paused */ } }
 document.addEventListener("pointerlockchange", () => { if (document.pointerLockElement !== canvas && ready) pause(true); });
@@ -100,7 +111,7 @@ town.renderer.setAnimationLoop((time: number) => {
   if (start && !startPressed && ready) pause(!game.paused); startPressed = start; if (game.paused && ready && pad?.buttons[0]?.pressed) pause(false);
   const live = ready && !game.paused ? dt : 0;
   /* A hit stops the world (not the eye) for a moment. */ const world = FX.stop > 0 ? live * 0.07 : live; FX.stop = Math.max(0, FX.stop - live);
-  move(live); around(); for (const s of systems) s.update(world, game); town.frame(dt, ready ? 2.5 : 30);
+  move(live); around(); for (const s of systems) s.update(world, game); feel(live); town.frame(dt, ready ? 2.5 : 30);
   if (!ready && f > 8 && (town.there || now - opened > 90000)) {
     ready = true; town.complete(); $("#wait")?.setAttribute("hidden", ""); pause(true); console.log(`ready after ${((now - opened) / 1000).toFixed(1)} s`);
     void (town.renderer.backend as any).device?.queue?.onSubmittedWorkDone?.();
@@ -109,4 +120,5 @@ town.renderer.setAnimationLoop((time: number) => {
   FX.busy = Math.max(0, FX.busy - dt); if (ready) { if (FX.busy <= 0) pace.frame(took); sum += took; count++; }
   if (ready && now - since > 500 && stats && !stats.hasAttribute("hidden")) { const r = town.report; stats.textContent = `${(1000 * count / sum).toFixed(0)} fps · ${(sum / count).toFixed(1)} ms\n${(r.triangles / 1e6).toFixed(1)} M triangles · streaming ${r.waiting + r.missing + r.behind}`; since = now; sum = count = 0; }
 });
+(globalThis as any).NEON_HURT = (x: number, y: number, z: number, s = 0.5) => hurt(new THREE.Vector3(x, y, z), s);
 (globalThis as any).NEON = Object.assign(game, { fx: FX, /** For testing: turn to face a place, and go to one. */ face: (x: number, y: number, z: number) => { heading = Math.atan2(z - at.z, x - at.x); tilt = Math.atan2(y - at.y, Math.hypot(x - at.x, z - at.z)); }, go: (x: number, z: number) => { at.set(x, floor(x, z) + 1.64, z); vel.set(0, 0, 0); } });

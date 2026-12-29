@@ -1,0 +1,8 @@
+The ghosts' bodies, from patch's asset library. CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).
+Changed here: textures, UVs, eyebrows, eyelashes and glasses removed; the meshes joined into one.
+
+office.glb: Middle-aged slim East Asian man in a suit and tie by Patch, made with MPFB from CC0 MakeHuman parts by MakeHuman team, spamrakuen and MargaretToigo (https://github.com/makehumancommunity/mpfb2/tree/d0a32e57a7f915cb2f2b95410e2117648c7bbb7e), CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/). Changed by Patch: skin under clothes removed, game-engine skeleton, re-packed GLB, credit added to the file.
+
+woman.glb: Middle-aged East Asian woman in a blouse and pencil skirt by Patch, made with MPFB from CC0 MakeHuman parts by MakeHuman team, MargaretToigo and spamrakuen (https://github.com/makehumancommunity/mpfb2/tree/d0a32e57a7f915cb2f2b95410e2117648c7bbb7e), CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/). Changed by Patch: skin under clothes removed, game-engine skeleton, re-packed GLB, credit added to the file.
+
+man.glb: Slim East Asian man in a striped shirt and jeans by Patch, made with MPFB from CC0 MakeHuman parts by MakeHuman team (https://github.com/makehumancommunity/mpfb2/tree/d0a32e57a7f915cb2f2b95410e2117648c7bbb7e), CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/). Changed by Patch: skin under clothes removed, game-engine skeleton, re-packed GLB, credit added to the file.

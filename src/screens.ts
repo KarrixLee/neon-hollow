@@ -1,7 +1,7 @@
 // Big screens whose pictures change, and lit boards on walls and roofs: what makes the busy places of Tokyo bright.
 // Rays meet them as they are, so that they light the streets, and wet ground shows them again.
 import * as THREE from "three/webgpu";
-import { Fn, If, abs, attribute, dFdx, dFdy, floor, fract, mix, select, smoothstep, step, texture, uv, varying, vec2, vec3 } from "three/tsl";
+import { Fn, If, abs, attribute, dFdx, dFdy, floor, fract, hash, mix, select, smoothstep, step, texture, uv, varying, vec2, vec3 } from "three/tsl";
 import { CALM } from "../bake/layers.ts";
 import { world } from "./material.ts";
 
@@ -9,6 +9,13 @@ type N = any;
 /** Metres of a square whose boards are one mesh. All of them are always there, so there should be few. */
 const SQUARE = 8192, PICTURES = 36, PERIOD = 7, LOTS = 4096;
 type Row = [x: number, y: number, z: number, nx: number, nz: number, w: number, h: number, kind: number, seed: number];
+/** Where a board's face is, for whatever wants to hit it: its middle, the way it faces, the way to its right, its size, its kind (0 a screen, 1 a board on a wall, 2 on a roof), and which four vertices of which mesh are its face. */
+export type Board = { at: THREE.Vector3; normal: THREE.Vector3; right: THREE.Vector3; w: number; h: number; kind: number; mesh?: THREE.Mesh; first: number; broken: boolean };
+/** A board's face is broken: dark but for torn bands of the picture that flicker, and now and then a flash of all of it. */
+export function breakBoard(b: Board) {
+  if (b.broken || !b.mesh) return; b.broken = true; const a = b.mesh.geometry.attributes.board as THREE.BufferAttribute;
+  for (let i = 0; i < 4; i++) a.setW(b.first + i, 2); a.needsUpdate = true;
+}
 
 /** Colour (or light) of a board at a place on it. `at`: its number, its kind, width by height, 1 on its face. */
 function picture(signs: THREE.DataArrayTexture, at: N, st: N, dx: N, dy: N): N {
@@ -22,17 +29,22 @@ export async function screens(base: string, signs: THREE.DataArrayTexture): Prom
   const r = await fetch(`${base}/screens.json`).catch(() => undefined); if (!r?.ok) return undefined; const rows = await r.json() as Row[], group = new THREE.Group(), squares = new Map<string, Row[]>();
   for (const q of rows) { const k = `${Math.floor(q[0] / SQUARE)}_${Math.floor(q[2] / SQUARE)}`, l = squares.get(k); if (l) l.push(q); else squares.set(k, [q]); }
   const m = new THREE.MeshStandardNodeMaterial(), at: N = varying(attribute("board", "vec4"), "vBoard"), face: N = at.w.greaterThan(0.5);
-  const shown: N = (Fn as N)(() => { const st: N = uv(), dx: N = dFdx(st), dy: N = dFdy(st), c: N = vec3(0.045, 0.047, 0.05).toVar(); If(face, () => { c.assign(picture(signs, at, st, dx, dy)); }); return c; })().toVar(), screen: N = step(at.y, 0.5);
+  const broken: N = at.w.greaterThan(1.5), shown: N = (Fn as N)(() => { const st: N = uv(), dx: N = dFdx(st), dy: N = dFdy(st), c: N = vec3(0.045, 0.047, 0.05).toVar(); If(face, () => { c.assign(picture(signs, at, st, dx, dy)); });
+    // Broken: a few bands of rows still lit, slipped sideways and changing a dozen times a second; the rest dead; a flash of the whole now and then.
+    If(broken, () => { const tick: N = floor((world.time as N).mul(12)), row: N = floor(st.y.mul(24)), band: N = step(0.82, hash(row.add(tick.mul(7.3)).add(at.x.mul(97)))), flash: N = step(0.965, hash(tick.add(at.x.mul(131)))), torn: N = picture(signs, at, vec2(fract(st.x.add(hash(row.add(tick)).sub(0.5).mul(0.3))), st.y), dx, dy);
+      c.assign(torn.mul(band.mul(0.8).add(flash.mul(0.6))).mul(vec3(1.2, 0.8, 1.1)).add(vec3(0.01, 0.012, 0.014))); });
+    return c; })().toVar(), screen: N = step(at.y, 0.5);
   // A screen shines by day as well; boards have lamps before them by night, brighter at the top.
   const lit: N = mix((world.night as N).mul((uv() as N).y.mul(0.7).add(0.55)).mul(1.15).add(0.02), mix(0.5, 3, world.night), screen);
   m.colorNode = shown.mul(mix(1, 0.06, screen.mul(at.w))); m.roughnessNode = mix(0.6, 0.35, at.w); m.metalness = 0; m.emissiveNode = select(face, shown.mul(lit).mul(world.lamps).mul(world.boards), vec3(0));
+  const boards: Board[] = [];
   for (const list of squares.values()) {
-    const p: number[] = [], n: number[] = [], t: number[] = [], b: number[] = [], idx: number[] = [], quad = (c: number[][], normal: number[], mark: number[]) => { const o = p.length / 3; c.forEach((v, i) => { p.push(...v); n.push(...normal); t.push(...[[0, 0], [1, 0], [1, 1], [0, 1]][i]); b.push(...mark); }); idx.push(o, o + 1, o + 2, o, o + 2, o + 3); };
+    const mine: Board[] = [], p: number[] = [], n: number[] = [], t: number[] = [], b: number[] = [], idx: number[] = [], quad = (c: number[][], normal: number[], mark: number[]) => { const o = p.length / 3; c.forEach((v, i) => { p.push(...v); n.push(...normal); t.push(...[[0, 0], [1, 0], [1, 1], [0, 1]][i]); b.push(...mark); }); idx.push(o, o + 1, o + 2, o, o + 2, o + 3); };
     for (const [x, y, z, nx, nz, w, h, kind, seed] of list) {
       // To the right of whoever looks at it.
       const rx = nz, rz = -nx, deep = kind === 0 ? 0.55 : 0.32, gap = kind === 2 ? 0 : 0.12, P = (u: number, v: number, d: number) => [x + rx * u + nx * d, y + v, z + rz * u + nz * d], lot = Math.round(seed * LOTS) / LOTS, mark = [lot, kind, w / h, 1], dull = [lot, kind, 1, 0], e = kind === 0 ? 0.22 : 0.1;
       const box = (u0: number, u1: number, v0: number, v1: number, d0: number, d1: number, back = false) => { quad([P(u0, v0, d1), P(u1, v0, d1), P(u1, v1, d1), P(u0, v1, d1)], [nx, 0, nz], dull); quad([P(u1, v0, d1), P(u1, v0, d0), P(u1, v1, d0), P(u1, v1, d1)], [rx, 0, rz], dull); quad([P(u0, v0, d0), P(u0, v0, d1), P(u0, v1, d1), P(u0, v1, d0)], [-rx, 0, -rz], dull); quad([P(u0, v1, d1), P(u1, v1, d1), P(u1, v1, d0), P(u0, v1, d0)], [0, 1, 0], dull); quad([P(u0, v0, d0), P(u1, v0, d0), P(u1, v0, d1), P(u0, v0, d1)], [0, -1, 0], dull); if (back) quad([P(u1, v0, d0), P(u0, v0, d0), P(u0, v1, d0), P(u1, v1, d0)], [-nx, 0, -nz], dull); };
-      const W = w / 2, H = h / 2; box(-W - e, W + e, -H - e, H + e, gap, gap + deep, kind === 2); quad([P(-W, -H, gap + deep + 0.02), P(W, -H, gap + deep + 0.02), P(W, H, gap + deep + 0.02), P(-W, H, gap + deep + 0.02)], [nx, 0, nz], mark);
+      const W = w / 2, H = h / 2; box(-W - e, W + e, -H - e, H + e, gap, gap + deep, kind === 2); mine.push({ at: new THREE.Vector3(...P(0, 0, gap + deep + 0.02)), normal: new THREE.Vector3(nx, 0, nz), right: new THREE.Vector3(rx, 0, rz), w, h, kind, first: p.length / 3, broken: false }); quad([P(-W, -H, gap + deep + 0.02), P(W, -H, gap + deep + 0.02), P(W, H, gap + deep + 0.02), P(-W, H, gap + deep + 0.02)], [nx, 0, nz], mark);
       // On a roof it stands on posts, with braces behind.
       if (kind === 2) for (let u = -W + 0.5; u <= W - 0.4; u += (w - 1) / Math.max(1, Math.round(w / 3))) { box(u - 0.08, u + 0.08, -H - 1.8, -H, 0.05, 0.21, true); const a = P(u - 0.06, H * 0.5, 0), c = P(u + 0.06, H * 0.5, 0), d = P(u + 0.06, -H - 1.7, -2.2), f = P(u - 0.06, -H - 1.7, -2.2); quad([a, c, d, f], [-nx * 0.8, 0.6, -nz * 0.8], dull); quad([f, d, c, a], [nx * 0.8, -0.6, nz * 0.8], dull); }
       // Lamps on arms over a board.
@@ -41,6 +53,8 @@ export async function screens(base: string, signs: THREE.DataArrayTexture): Prom
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(n, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(t, 2)); g.setAttribute("board", new THREE.Float32BufferAttribute(b, 4)); g.setIndex(idx); g.computeBoundingSphere(); const mesh = new THREE.Mesh(g, m); mesh.matrixAutoUpdate = false; mesh.castShadow = mesh.receiveShadow = true; mesh.userData.threeRTMeshlets = false; group.add(mesh);
     // Drawn once wherever it is: ten megabytes for the first board that comes into view would be a long frame on the way.
     mesh.frustumCulled = false; mesh.onAfterRender = () => { mesh.frustumCulled = true; };
+    for (const b of mine) { b.mesh = mesh; boards.push(b); }
   }
+  group.userData.boards = boards;
   void abs; group.name = "screens"; return group;
 }

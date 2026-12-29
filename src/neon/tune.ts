@@ -6,7 +6,8 @@ import { RAIN } from "../rain.ts";
 import { SKY } from "../sky.ts";
 import { BLUR, GRADE, REFLECT } from "../picture.ts";
 import { world } from "../material.ts";
-import { BRACE, GRAB, HANDS, PREVIEW, PUSH } from "./hands.ts";
+import { BRACE, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, SPEAR_THROW } from "./hands.ts";
+import { SPELL } from "./fx.ts";
 import type { Town } from "../town.ts";
 
 /** Our own night: darker than TokyoRT's photographic one, with rain that shows mostly where light catches it. */
@@ -34,12 +35,16 @@ const UNIT: Range = [-1, 1, 0.01], CURL: Range = [0, 1.6, 0.01], XYZ = ["x", "y"
 const ROT: Field = ["rot", "Rotation (degrees)", [-180, 180, 1], ["Tilt", "Turn", "Roll"]];
 const FINGERS: Field[] = [["curl", "Fingers", CURL, ["Index curl", "Middle curl", "Ring curl", "Pinky curl"]], ["thumb", "Thumb curl", [0, 1.4, 0.01]], ["across", "Thumb across palm", [-0.5, 1, 0.01]], ["spread", "Finger spread", [-0.3, 0.6, 0.01]]];
 const DIRECTION: Field[] = [["F", "Direction (advanced): fingers point", UNIT, XYZ], ["P", "Direction (advanced): palm faces", UNIT, XYZ]];
-const POSES: [name: "grab" | "push" | "brace", title: string, pose: Pose, fields: Field[]][] = [
+const POSES: [name: "grab" | "push" | "brace" | "spearGrab" | "spearThrow", title: string, pose: Pose, fields: Field[]][] = [
   ["grab", "Spell grip (right hand round the ball)", GRAB as unknown as Pose, [ROT, ["at", "Right wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.1, 0.005], [-0.6, 0, 0.005]], XYZ],
     ["ball", "Ball on the palm", [[0, 1, 0.01], [0, 1, 0.01], [-0.02, 0.08, 0.005]], ["Wrist→palm", "→Fingertips", "Off palm"]],
     ...FINGERS, ["knead", "Fingers moving: amount", [0, 3, 0.01]], ["kneadSpeed", "Fingers moving: speed", [0, 3, 0.01]], ["pull", "Pull round the ball: strength", [0, 3, 0.01]], ["pullSize", "Pull round the ball: size", [0.05, 0.6, 0.01]], ...DIRECTION]],
   ["push", "Release push (right hand after letting go)", PUSH as unknown as Pose, [ROT, ["at", "Right wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.1, 0.005], [-0.6, 0, 0.005]], XYZ], ["hold", "Hold for (seconds)", [0.1, 2, 0.05]], ...FINGERS, ...DIRECTION]],
   ["brace", "Wrist brace (left hand on the right wrist)", BRACE as unknown as Pose, [ROT, ["off", "Left wrist from the right wrist (m)", [-0.2, 0.2, 0.005], XYZ], ...FINGERS, ...DIRECTION]],
+  ["spearGrab", "Rain Spear: grip (right hand raised)", SPEAR_GRAB as unknown as Pose, [ROT, ["at", "Right wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.1, 0.005], [-0.6, 0, 0.005]], XYZ],
+    ["ball", "Where the shaft sits in the hand", [[0, 1, 0.01], [0, 1, 0.01], [-0.02, 0.08, 0.005]], ["Wrist→palm", "→Fingertips", "Off palm"]],
+    ...FINGERS, ["knead", "Fingers moving: amount", [0, 3, 0.01]], ["kneadSpeed", "Fingers moving: speed", [0, 3, 0.01]], ...DIRECTION]],
+  ["spearThrow", "Rain Spear: throw (right hand after letting go)", SPEAR_THROW as unknown as Pose, [ROT, ["at", "Right wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.1, 0.005], [-0.6, 0, 0.005]], XYZ], ["hold", "Hold for (seconds)", [0.1, 2, 0.05]], ...FINGERS, ...DIRECTION]],
 ];
 const AXES = ["x", "y", "z"] as const;
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
@@ -89,10 +94,10 @@ export function tune(town: Town) {
   });
   // Holding the hands in one state while they are tuned: the pause menu steps aside so they can be seen.
   const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state) => { PREVIEW.state = state; const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", b.dataset.state === state); };
-  for (const [, title, pose, fields] of POSES) {
+  for (const [pname, title, pose, fields] of POSES) {
     const box = section(title);
     const row = document.createElement("div"); row.className = "preview"; row.append(Object.assign(document.createElement("i"), { textContent: "Hold the hands:" }));
-    for (const [label, state] of [["Off", ""], ["Charging", "charge"], ["Release", "push"]] as const) { const b = button(label, () => hold(state)); b.dataset.state = state; holds.push(b); row.append(b); }
+    for (const [label, state] of [["Off", ""], ["Charging", "charge"], ["Release", "push"]] as const) { const b = button(label, () => { /* A section shows its own spell. */ if (state) SPELL.current = pname.startsWith("spear") ? 1 : 0; hold(state); }); b.dataset.state = state; holds.push(b); row.append(b); }
     box.append(row); hold("");
     for (const [key, label, ranges, names] of fields) {
       const x = pose[key], at = (i: number) => (Array.isArray(ranges[0]) ? (ranges as Range[])[i] : ranges as Range);

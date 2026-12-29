@@ -5,8 +5,9 @@
 import * as THREE from "three/webgpu";
 import { attribute, float, floor, fract, hash as hash0, mix, positionLocal, sin, smoothstep, time, uniform, vec3 } from "three/tsl";
 import type { Town } from "../town.ts";
+import { breakBoard, type Board } from "../screens.ts";
 import { Effects, noise, rand } from "./effects.ts";
-import { FX, hit } from "./fx.ts";
+import { FX, SPELL, TARGETS, hit, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { boom, crackle, hum, ready, warm, zap } from "./sound.ts";
 
@@ -66,17 +67,39 @@ export async function lightning(town: Town): Promise<System> {
   const turnOf = (o: Thing) => new THREE.Matrix4().extractRotation(o.matrix);
 
   /** What the hand points at: the breakable thing nearest the line of sight, or the street. */
-  function aim(): { thing?: Thing; point: THREE.Vector3 } {
-    const eye = camera.position, dir = camera.getWorldDirection(new THREE.Vector3()); let best: Thing | undefined, score = Infinity;
+  function register() {
+    const eye = camera.position;
     for (const c of city.find("", eye.x, eye.z, 48)) {
       const k = kindOf(c.piece); if (!k) continue; const at = new THREE.Vector3().setFromMatrixPosition(c.matrix); if (things.some(t => t.at.distanceToSquared(at) < 0.04 && t.name === c.piece)) continue;
       things.push({ name: c.piece, style: k.style, middle: k.middle, reach: k.reach, at, matrix: c.matrix, tint: c.tint, glow: { value: 0 }, burn: { value: 0 }, heat: { value: 0 }, hp: k.hp, bounce: 0, bounceV: 0, rock: 0, rockV: 0, shove: new THREE.Vector3(), shoveV: new THREE.Vector3(), tip: new THREE.Vector3(1, 0, 0), shake: 0, dead: false, chunks: [], fountain: 0 });
+    }
+  }
+  /** The nearest screen or board face the line of sight meets, within 90 m, and how far. */
+  function boardOnSight(eye: THREE.Vector3, dir: THREE.Vector3): { board: Board; t: number } | undefined {
+    const boards = (town.scene.getObjectByName("screens")?.userData.boards ?? []) as Board[]; let out: { board: Board; t: number } | undefined;
+    for (const b of boards) {
+      if (b.broken) continue; const denom = dir.dot(b.normal); if (denom > -0.05) continue; const t = b.at.clone().sub(eye).dot(b.normal) / denom; if (t <= 0 || t > 90 || (out && t > out.t)) continue;
+      const p = eye.clone().addScaledVector(dir, t).sub(b.at); if (Math.abs(p.dot(b.right)) < b.w / 2 && Math.abs(p.y) < b.h / 2) out = { board: b, t };
+    }
+    return out;
+  }
+  function aim(): { thing?: Thing; target?: Target; board?: Board; point: THREE.Vector3 } {
+    register(); const eye = camera.position, dir = camera.getWorldDirection(new THREE.Vector3()); let best: Thing | undefined, score = Infinity;
+    const seen = boardOnSight(eye, dir), onBoard = seen && { board: seen.board, point: eye.clone().addScaledVector(dir, seen.t) };
+    // A ghost (or anything else in TARGETS) is aimed at as a car is, and before one if it is as near the line.
+    let mark: Target | undefined;
+    for (const t of TARGETS) {
+      if (!t.alive) continue; const to = t.at.clone().sub(eye), d = to.length(); if (d > 48 || to.dot(dir) < 0) continue;
+      const off = to.clone().sub(dir.clone().multiplyScalar(to.dot(dir))).length(); if (off > t.reach + d * 0.05) continue;
+      const s = off / (t.reach + d * 0.05) + d * 0.012 - 0.1; if (s < score) { score = s; mark = t; }
     }
     for (const o of things) {
       if (o.dead) continue; const centre = o.at.clone().setY(o.at.y + o.middle), to = centre.clone().sub(eye), d = to.length(); if (d > 48 || to.dot(dir) < 0) continue;
       const off = to.clone().sub(dir.clone().multiplyScalar(to.dot(dir))).length(); if (off > o.reach + d * 0.05) continue;
       const s = off / (o.reach + d * 0.05) + d * 0.012; if (s < score) { score = s; best = o; }
     }
+    if (mark && !best && !(onBoard && seen!.t < mark.at.distanceTo(eye) - 1)) return { target: mark, point: mark.at.clone() };
+    if (onBoard && (!best || seen!.t < best.at.distanceTo(eye) - 2)) return onBoard;
     if (best) { const big = best.style === "car"; return { thing: best, point: best.at.clone().add(new THREE.Vector3(rand(-0.4, 0.4) * (big ? 1 : 0.3), best.middle * (big ? rand(1.2, 1.6) : 1), rand(-0.4, 0.4) * (big ? 1 : 0.3)).applyMatrix4(turnOf(best))) }; }
     for (let s = 1; s < 40; s += 0.5) { const p = eye.clone().addScaledVector(dir, s); if (p.y <= net.height(p.x, p.z) + 0.05) return { point: p }; }
     return { point: eye.clone().addScaledVector(dir, 40) };
@@ -163,17 +186,32 @@ export async function lightning(town: Town): Promise<System> {
   const glowOf = (k: number) => { const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }); m.colorNode = vec3(0.55, 0.9, 1.3).mul(k); return m; };
   const ball = new THREE.Group(), core = plain(new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), glowOf(6))), halo = plain(new THREE.Mesh(new THREE.SphereGeometry(2.4, 16, 12), glowOf(0.35)));
   ball.add(core, halo); ball.scale.setScalar(1e-4); scene.add(ball); /* left in sight, tiny, so that it is ready when first thrown */
-  const shots: { from: THREE.Vector3; to: THREE.Vector3; thing?: Thing; power: number; age: number; time: number; arcAt: number }[] = [];
+  const shots: { from: THREE.Vector3; to: THREE.Vector3; thing?: Thing; target?: Target; board?: Board; power: number; age: number; time: number; arcAt: number }[] = [];
   // Letting go: the ball leaves the hand for where it is aimed, fast and faster, a thread of lightning back to the hand; there it bursts.
-  FX.casts.push(power => { warm(); FX.shake = Math.min(1, FX.shake + 0.08 + 0.22 * power); if (power > 0.5) FX.stop = Math.max(FX.stop, 0.03 + 0.03 * power);
-    const { thing, point } = aim(), from = FX.palm.clone(), time = Math.max(0.18, from.distanceTo(point) / (22 + 18 * power)); crackle(4);
-    shots.push({ from, to: point.clone(), thing, power, age: 0, time, arcAt: 0 }); FX.flying = time;
+  FX.casts.push(power => { if (SPELL.current !== 0) return; warm(); FX.shake = Math.min(1, FX.shake + 0.08 + 0.22 * power); if (power > 0.5) FX.stop = Math.max(FX.stop, 0.03 + 0.03 * power);
+    const { thing, target, board, point } = aim(), from = FX.palm.clone(), time = Math.min(0.55, Math.max(0.18, from.distanceTo(point) / (22 + 18 * power))); crackle(4);
+    shots.push({ from, to: point.clone(), thing, target, board, power, age: 0, time, arcAt: 0 }); FX.flying = time;
   });
-  const burst = (thing: Thing | undefined, point: THREE.Vector3, power: number) => {
-    const eye = camera.position; zap(eye.distanceTo(point), power);
-    const R = 1.2 + 2.3 * power, around = things.map(o => ({ o, d: o.at.clone().setY(o.at.y + o.middle).distanceTo(point) - o.reach * 0.5 })).filter(({ o, d }) => o !== thing && !o.dead && d < R).sort((a, b) => a.d - b.d);
+  /** Strikes everything breakable within R of point (but except), the nearest first, in a ripple outward. */
+  const breakAround = (point: THREE.Vector3, R: number, power: number, except?: Thing) => {
+    const eye = camera.position, around = things.map(o => ({ o, d: o.at.clone().setY(o.at.y + o.middle).distanceTo(point) - o.reach * 0.5 })).filter(({ o, d }) => o !== except && !o.dead && d < R).sort((a, b) => a.d - b.d);
     around.forEach(({ o, d }, i) => { const damage = Math.max(1, Math.round((1 - Math.max(0, d) / R) * (1 + 2 * power))); soon.push({ at: clock + 0.02 + i * 0.03 + Math.max(0, d) * 0.03, f: () => strike(o, o.at.clone().setY(o.at.y + o.middle), damage, power * 0.6, false) }); });
     if (around.length) hit(eye, point, 0.15 + 0.1 * Math.min(4, around.length), 0, 15);
+  };
+  FX.breakAt = (point, radius, power) => { register(); breakAround(point, radius, power); };
+  const knocks = new Map<Board, number>();
+  const smash = (b: Board, point: THREE.Vector3, power: number) => {
+    const eye = camera.position, far = eye.distanceTo(point), was = knocks.get(b) ?? 0, now = was + 0.5 + 0.5 * power; knocks.set(b, now); zap(far, power);
+    fx.flash.position.copy(point).addScaledVector(b.normal, 1.5); fx.flash.intensity = 900 * (1 + power); fx.spray(point, 40 + 40 * power, "spark", 8, 2); fx.spray(point, 1, "flash", 0); fx.glitchAt(point, 0.3 + 0.3 * power);
+    if (now < 1) { const a = b.mesh?.geometry.attributes.board as THREE.BufferAttribute | undefined; if (a) { for (let i = 0; i < 4; i++) a.setW(b.first + i, 2); a.needsUpdate = true; soon.push({ at: clock + 0.35, f: () => { if (b.broken) return; for (let i = 0; i < 4; i++) a.setW(b.first + i, 1); a.needsUpdate = true; } }); } hit(eye, point, 0.2, 0.02, 30); return; }
+    breakBoard(b); hit(eye, point, 0.45, 0.06, 30); void boom(far + 15); fx.spray(point, 60, "shard", 9, Math.min(b.w, 6)); fx.spray(point, 30, "neon", 8, Math.min(b.w, 6));
+    // Sparks and bits of glass keep falling from its bottom edge for a while.
+    for (let k = 1; k <= 8; k++) soon.push({ at: clock + k * 0.18, f: () => { const at = b.at.clone().addScaledVector(b.right, rand(-0.45, 0.45) * b.w).setY(b.at.y - b.h / 2); fx.spray(at, 12, "spark", 2, 0.4); if (k % 2) fx.spray(at, 6, "shard", 1.5, 0.5); } });
+  };
+  const burst = (thing: Thing | undefined, point: THREE.Vector3, power: number, target?: Target) => {
+    const eye = camera.position; if (target?.alive && target.at.distanceTo(point) < target.reach + 1.5) { point = target.at.clone(); target.struck(power, point, eye.clone()); } zap(eye.distanceTo(point), power);
+    for (const t of TARGETS) if (t !== target && t.alive) { const d = t.at.distanceTo(point) - t.reach; if (d < 1.2 + 2.3 * power) t.struck(power * 0.5 * (1 - Math.max(0, d) / (1.2 + 2.3 * power)), t.at.clone(), eye.clone()); }
+    breakAround(point, 1.2 + 2.3 * power, power, thing);
     fx.bolt(FX.palm, point, { calm: 3, width: 0.06 * (1 + power * 1.2), branches: 4 + Math.round(power * 5), life: 0.24 + power * 0.14 }); fx.flash.position.copy(point).y += 1.6; fx.flash.intensity = 420 * (1 + power * 0.7);
     if (power > 0.6) fx.bolt(FX.palm, point, { calm: 3, width: 0.03, branches: 2, life: 0.3, delay: 0.04 });
     if (thing) strike(thing, point, 1 + Math.round(power * 2), power); else { hit(eye, point, 0.15 + power * 0.25, 0.03 + power * 0.05); fx.spray(point, 30 + power * 50, "spark", 6 + power * 4, 1); fx.spray(point, 1, "flash", 0); fx.glitchAt(point, 0.1 + power * 0.25); if (power > 0.6) fx.ring(point.clone().setY(net.height(point.x, point.z) + 0.06), 3, 0.35); }
@@ -195,18 +233,18 @@ export async function lightning(town: Town): Promise<System> {
         ball.scale.setScalar(r * (1 + 0.15 * Math.sin(clock * 60))); fx.flash.position.copy(at); fx.flash.intensity = Math.max(fx.flash.intensity, 40 + 60 * s.power);
         if (clock > s.arcAt) { s.arcAt = clock + 0.05; fx.bolt(FX.palm, at, { calm: 1, width: 0.012 + 0.012 * s.power, branches: 1, life: 0.07 }); }
         if (Math.random() < dt * 40) fx.spray(at, 1, "spark", 1.5, 0.4);
-        if (k >= 1) { shots.splice(i, 1); ball.scale.setScalar(1e-4); ball.position.copy(FX.palm); burst(s.thing, s.to, s.power); } else FX.flying = Math.max(FX.flying, s.time - s.age);
+        if (k >= 1) { shots.splice(i, 1); ball.scale.setScalar(1e-4); ball.position.copy(FX.palm); if (s.board) smash(s.board, s.to, s.power); else burst(s.thing, s.to, s.power, s.target); } else FX.flying = Math.max(FX.flying, s.time - s.age);
       }
       if (!shots.length) ball.position.copy(FX.palm);
       // Arcs, more of them the fuller it is (from six a second to nearly thirty): round the palm, between the fingertips, from a fingertip to the charge, and near the end from the street into the hand.
-      const C = FX.charge; fx.gather(FX.palm, C);
+      const C = SPELL.current === 0 ? FX.charge : 0; fx.gather(FX.palm, C);
       if (C > 0.1 && clock > crackleAt) {
         crackleAt = clock + 1 / (6 + 22 * C); 
         if (Math.random() < 0.25) crackle(16 - 10 * C);
       }
       // The steps of a charge: a pulse at half, and at full a burst, a chime and a flash.
       if (C >= 0.5 && step < 1) { step = 1; fx.burst(0.5); ready(0.5); } if (C >= 1 && step < 2) { step = 2; fx.burst(1); ready(1); fx.flash.intensity = 60; FX.shake = Math.min(1, FX.shake + 0.08); } if (C <= 0) step = 0;
-      hum(FX.charge);
+      hum(C);
       for (const o of things) {
         if (!o.mesh) continue; o.glow.value = Math.max(0, (o.glow.value as number) - dt * 3.5);
         if (!o.dead) {

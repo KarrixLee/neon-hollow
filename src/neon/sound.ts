@@ -68,3 +68,36 @@ export async function boom(distance: number) {
 }
 /** Starts loading what will be wanted, so the first explosion is not late. */
 export function warm() { void sample("explosion-low"); void sample("explosion-crunch"); }
+
+// --- Rain Spear ---
+/** Noise through a filter whose pitch and loudness go from one value to another: what water in a hurry sounds like. */
+function rush(at: number, long: number, type: BiquadFilterType, from: number, to: number, peak: number, attack = 0.01, q = 0.8) {
+  if (!ctx || !out || !noise) return;
+  const s = ctx.createBufferSource(); s.buffer = noise; const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(from, at); f.frequency.exponentialRampToValueAtTime(to, at + long);
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(peak, at + attack); g.gain.exponentialRampToValueAtTime(0.0001, at + long);
+  s.connect(f).connect(g).connect(out); s.start(at, Math.random()); s.stop(at + long + 0.02);
+}
+/** A drop's ring: a short sine that rises. */
+function plink(at: number, pitch: number, peak: number) {
+  if (!ctx || !out) return; const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(pitch, at); o.frequency.exponentialRampToValueAtTime(pitch * 2.2, at + 0.07);
+  g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), at + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.09); o.connect(g).connect(out); o.start(at); o.stop(at + 0.1);
+}
+/** Water drawn in while the spear gathers: a hiss that rises with the charge; 0 stops it. */
+let hissing: { src: AudioBufferSourceNode; band: BiquadFilterNode; gain: GainNode } | undefined, dripped = 0;
+export function spearHiss(level: number) {
+  if (level <= 0) { if (hissing && ctx) { hissing.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.04); hissing.src.stop(ctx.currentTime + 0.3); hissing = undefined; } return; }
+  const c = audio(); if (!c || !out || !noise) return;
+  if (!hissing) { const src = c.createBufferSource(); src.buffer = noise; src.loop = true; const band = c.createBiquadFilter(); band.type = "bandpass"; band.Q.value = 1.4; const gain = c.createGain(); gain.gain.value = 0; src.connect(band).connect(gain).connect(out); src.start(); hissing = { src, band, gain }; }
+  const t = c.currentTime; hissing.band.frequency.setTargetAtTime(500 + level * 3200 + Math.sin(t * 19) * 180, t, 0.03); hissing.gain.gain.setTargetAtTime(0.08 + level * 0.32, t, 0.05);
+  if (t > dripped) { dripped = t + 0.14 - level * 0.09 + Math.random() * 0.05; plink(t, 700 + Math.random() * 900 + level * 600, 0.03 + level * 0.05); }
+}
+/** The spear is full. */
+export function spearReady() { const c = audio(); if (!c) return; const t = c.currentTime; plink(t, 900, 0.18); plink(t + 0.07, 1350, 0.14); plink(t + 0.14, 1800, 0.1); }
+/** The throw: a sharp wet whoosh. */
+export function spearThrow(power = 0) { const c = audio(); if (!c) return; const t = c.currentTime; rush(t, 0.35 + 0.15 * power, "bandpass", 3800, 450, 0.7 + 0.6 * power, 0.03, 1.2); rush(t, 0.12, "highpass", 2500, 5000, 0.35); }
+/** A splash, `distance` metres off. */
+export function splash(distance: number, power = 0) {
+  const c = audio(); if (!c) return; const t = c.currentTime + Math.min(0.2, distance / 340), k = 0.35 + far(distance);
+  rush(t, 0.5 + 0.5 * power, "lowpass", 2600, 300, (0.6 + 0.8 * power) * k); rush(t + 0.02, 0.7 + 0.4 * power, "highpass", 3500, 1800, (0.2 + 0.25 * power) * k, 0.06);
+  for (let i = 0; i < 4 + Math.round(8 * power); i++) plink(t + 0.08 + Math.random() * (0.4 + 0.4 * power), 600 + Math.random() * 1400, 0.07 * k * Math.random());
+}
