@@ -9,6 +9,11 @@ export const FX = {
   quake: 0,
   /** The eye's kick as something heavy is thrown: `power` 0 to 1, `age` seconds since (game.ts plays it: up and back, and a wider view). */
   recoil: { power: 0, age: 9 },
+  /** A jerk of the eye (radians: pitch up, yaw left) and a punch of its field of view (degrees), each `age` seconds old; game.ts applies them and they die away. */
+  kick: { pitch: 0, yaw: 0, age: 9 },
+  punch: { fov: 0, age: 9 },
+  /** Called just before the picture is taken, with the eye where it will be taken from. */
+  frame: [] as (() => void)[],
   /** Seconds left in which the world (not the eye) all but stops: a hit lands with weight. */
   stop: 0,
   /** Where the charge in the right hand is, in the world. */

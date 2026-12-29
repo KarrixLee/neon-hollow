@@ -6,8 +6,8 @@ import { RAIN } from "../rain.ts";
 import { SKY } from "../sky.ts";
 import { BLUR, GRADE, REFLECT } from "../picture.ts";
 import { world } from "../material.ts";
-import { STUDIO, BRACE, CARD_BACK, CARD_CATCH, CARD_FANNED, CARD_THROW, CARD_TOSS, CARD_TWIRL, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, SPEAR_THROW } from "./hands.ts";
-import { BURST, CARD, CARD_FAN, CARD_GRAB, CARD_KEYS, FLOURISH, flourishMarks } from "./cards.ts";
+import { STUDIO, BRACE, CARD_BACK, CARD_CATCH, CARD_CHEST, CARD_COCK, CARD_FOLLOW, CARD_SWEEP, CARD_FANNED, CARD_THROW, CARD_TOSS, CARD_TWIRL, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, SPEAR_THROW } from "./hands.ts";
+import { BURST, CARD, CARD_FAN, CARD_GRAB, CARD_KEYS, CARD_MOTION, FLOURISH, flourishMarks, throwRelease, throwSeconds } from "./cards.ts";
 import { SPELL } from "./fx.ts";
 import type { Town } from "../town.ts";
 
@@ -62,7 +62,16 @@ const POSES: [name: string, title: string, pose: Pose, fields: Field[]][] = [
   ["cardHold", "Sakura Cards: hold (right hand, two fingers)", CARD_GRAB as unknown as Pose, [...card("card"), ["follow", "Card leans along the fingers", [0, 1, 0.01]], ["lift", "Card past the fingertips (card heights)", [-0.3, 0.8, 0.01]], ...HAND]],
   ["cardFan", "Sakura Cards: fan (full charge)", withCard(CARD_FANNED, CARD_FAN.card), [...card("card", "Fan in the fingers"), ...HAND]],
   ["cardFanCards", "Sakura Cards: fan spread", CARD_FAN as unknown as Pose, [["angle", "Degrees between cards", [0, 30, 0.5]]]],
-  ["cardThrow", "Sakura Cards: throw (follow-through)", withCard(CARD_THROW, CARD_KEYS.throw), [["hold", "Hold for (seconds)", [0.05, 2, 0.05]], ...card("card", "Where the card leaves from"), ...HAND]],
+  ["cardCock", "Sakura Cards: throw A, flick (wind-up)", withCard(CARD_COCK, CARD_KEYS.cock), [...card("card", "Card cocked back"), ...HAND]],
+  ["cardThrow", "Sakura Cards: throw A, flick (release)", withCard(CARD_THROW, CARD_KEYS.throw), [...card("card", "Where the card leaves from"), ...HAND]],
+  ["cardFollow", "Sakura Cards: throw A, flick (follow-through)", CARD_FOLLOW as unknown as Pose, HAND],
+  ["cardChest", "Sakura Cards: throw B, sweep (set at the chest)", withCard(CARD_CHEST, CARD_KEYS.chest), [...card("card", "Card held flat"), ...HAND]],
+  ["cardSweep", "Sakura Cards: throw B, sweep (end: release and follow-through)", withCard(CARD_SWEEP, CARD_KEYS.sweep), [...card("card", "Where the card leaves from"), ...HAND]],
+  ["cardMotion", "Sakura Cards: throw motion", CARD_MOTION as unknown as Pose, [
+    ["windup", "A flick: wind-up (s)", [0.01, 0.4, 0.005]], ["tapWindup", "A flick: wind-up of a tap (s)", [0, 0.2, 0.005]], ["snap", "A flick: whip to the release (s)", [0.015, 0.3, 0.005]], ["follow", "A flick: swing past (s)", [0.03, 0.5, 0.01]], ["hold", "A flick: hold there (s)", [0, 0.6, 0.01]], ["settle", "A flick: way back (s)", [0.05, 1, 0.01]], ["arc", "A flick: arc of the whip (m)", [0, 0.15, 0.005]],
+    ["sweepSet", "B sweep: set at the chest (s)", [0.01, 0.5, 0.005]], ["sweepTapSet", "B sweep: set of a tap (s)", [0, 0.4, 0.005]], ["sweepSnap", "B sweep: the sweep (s)", [0.015, 0.3, 0.005]], ["sweepFollow", "B sweep: swing past (s)", [0.03, 0.5, 0.01]], ["sweepHold", "B sweep: hold there (s)", [0, 0.6, 0.01]], ["sweepSettle", "B sweep: way back (s)", [0.05, 1, 0.01]], ["sweepArc", "B sweep: bow forward (m)", [0, 0.15, 0.005]],
+    ["overshoot", "Overshoot", [0, 3, 0.05]], ["bounce", "Bounce on the way back", [0, 3, 0.05]], ["counter", "Left hand's answer (m)", [0, 0.1, 0.005]], ["fanSweep", "Fan throw: how much bigger", [1, 2, 0.05]],
+    ["speed", "Card speed (m/s)", [30, 300, 5]], ["stop", "World stop at release (s)", [0, 0.2, 0.005]], ["kick", "Camera kick (degrees)", [0, 5, 0.1]], ["punch", "FOV punch (degrees)", [0, 12, 0.5]], ["trail", "Warped air: strength", [0, 3, 0.05]], ["trailLife", "Warped air: fades over (s)", [0.05, 1, 0.01]], ["streakLife", "Streak: fades over (s)", [0.03, 0.8, 0.01]], ["ripple", "Ripple at the hand", [0, 3, 0.05]]]],
   ["cardBurst", "Sakura Cards: burst", BURST as unknown as Pose, [["size", "Burst size", [0.4, 2, 0.05]], ["count", "Petal count", [0.25, 2, 0.05]], ["hang", "Hang time (s)", [0.5, 4, 0.05]], ["glitch", "Glitch-out length (s)", [0.05, 1.2, 0.05]]]],
   ["cardToss", "Sakura Cards flourish: right toss (wind-up)", withCard(CARD_TOSS, CARD_KEYS.toss), [...card("card"), ...HAND]],
   ["cardCatch", "Sakura Cards flourish: left catch", withCard(CARD_CATCH, CARD_KEYS.catch), [...card("card"), ...HAND]],
@@ -121,20 +130,35 @@ export function tune(town: Town) {
     for (const k of keys) slider(box, RANGES[k][0], RANGES[k].slice(1) as Range, () => look[k], x => { look[k] = x; apply(); show(); });
   });
   // Holding the hands in one state while they are tuned: the pause menu steps aside so they can be seen.
-  const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state, shown?: HTMLButtonElement) => { PREVIEW.state = state; if (!state) CARD.scrub = -1; const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", shown ? b === shown : !state && b.dataset.state === ""); };
+  const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state, shown?: HTMLButtonElement) => { PREVIEW.state = state; if (!state) { CARD.scrub = -1; CARD.moment = -1; CARD.looping = false; } const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", shown ? b === shown : !state && b.dataset.state === ""); };
   /** The scrub slider's value, and where in the flourish each of its poses is seen. */
   let scrub = 0; const at = (name: string) => { const m = flourishMarks(); return name === "cardToss" ? m.toss * 0.98 : name === "cardCatch" ? (m.catch + m.twirl) / 2 : name === "cardTwirl" ? m.twirl + (m.back - m.twirl) * 0.65 : m.back + (m.settle - m.back) * 0.84; };
+  /** Holds a throw at a section's own moment, or runs it on and on. */
+  const throwShow = (name: string, label: string, state: string) => {
+    CARD.looping = name === "cardMotion" && !!state; CARD.momentPower = label.endsWith("fan") ? 1 : 0;
+    CARD.momentStyle = name === "cardChest" || name === "cardSweep" || label.startsWith("Play B") ? 1 : 0;
+    CARD.moment = !state ? -1 : name === "cardCock" ? throwRelease(0) - CARD_MOTION.snap : name === "cardThrow" ? throwRelease(0) : name === "cardFollow" ? throwRelease(0) + CARD_MOTION.follow + CARD_MOTION.hold * 0.5 : name === "cardChest" ? throwRelease(0, 1) - CARD_MOTION.sweepSnap : name === "cardSweep" ? throwRelease(0, 1) : name === "cardMotion" ? 0 : -1;
+  };
+  let swept = 0;
   for (const [pname, title, pose, fields] of POSES) {
     const box = section(title);
     const row = document.createElement("div"); row.className = "preview"; row.append(Object.assign(document.createElement("i"), { textContent: "Hold the hands:" }));
     const cards = pname.startsWith(CARD_SECTION), flourish = ["cardToss", "cardCatch", "cardTwirl", "cardBack"].includes(pname);
-    const burst = pname === "cardBurst", states: [string, typeof PREVIEW.state][] = burst ? [["Off", ""], ["Show a hit", "hold"], ["Show a kill", "hold"]] : !cards ? [["Off", ""], ["Charging", "charge"], ["Release", "push"]] : flourish ? [["Off", ""], ["Show this moment", "hold"]] : pname === "cardFlourish" ? [["Off", ""], ["Play flourish", "hold"]] : pname === "cardHold" ? [["Off", ""], ["Holding", "hold"]] : pname === "cardThrow" ? [["Off", ""], ["Release", "push"]] : [["Off", ""], ["Fan", "charge"]];
+    const burst = pname === "cardBurst", states: [string, typeof PREVIEW.state][] = burst ? [["Off", ""], ["Show a hit", "hold"], ["Show a kill", "hold"]] : !cards ? [["Off", ""], ["Charging", "charge"], ["Release", "push"]] : flourish ? [["Off", ""], ["Show this moment", "hold"]] : pname === "cardFlourish" ? [["Off", ""], ["Play flourish", "hold"]] : pname === "cardHold" ? [["Off", ""], ["Holding", "hold"]] : pname === "cardCock" ? [["Off", ""], ["Wind-up", "hold"]] : pname === "cardThrow" ? [["Off", ""], ["Release", "hold"]] : pname === "cardFollow" ? [["Off", ""], ["Follow-through", "hold"]] : pname === "cardChest" ? [["Off", ""], ["Set", "hold"]] : pname === "cardSweep" ? [["Off", ""], ["Release", "hold"]] : pname === "cardMotion" ? [["Off", ""], ["Play A tap", "hold"], ["Play A fan", "hold"], ["Play B tap", "hold"], ["Play B fan", "hold"]] : [["Off", ""], ["Fan", "charge"]];
     for (const [label, state] of states) {
-      const b = button(label, () => { /* A section shows its own spell. */ if (state) SPELL.current = cards ? 2 : pname.startsWith("spear") ? 1 : 0; CARD.scrub = flourish && state ? at(pname) : -1; if (pname === "cardFlourish" && state) CARD.play = true; hold(state, b); if (burst && state) (globalThis as any).NEON_CARDS?.preview(label === "Show a kill"); });
+      const b = button(label, () => { /* A section shows its own spell. */ if (state) SPELL.current = cards ? 2 : pname.startsWith("spear") ? 1 : 0; CARD.scrub = flourish && state ? at(pname) : -1; if (pname === "cardFlourish" && state) CARD.play = true; throwShow(pname, label, state); hold(state, b); if (burst && state) (globalThis as any).NEON_CARDS?.preview(label === "Show a kill"); });
       b.dataset.state = state; holds.push(b); row.append(b);
     }
     box.append(row); hold("");
     if (pname === "cardFlourish") slider(box, "Scrub the flourish (start to end)", [0, 1, 0.005], () => scrub, v => { scrub = v; SPELL.current = 2; CARD.scrub = v; hold("hold"); });
+    if (pname === "cardMotion") {
+      // Which throw a cast takes.
+      const turns = document.createElement("div"); turns.className = "preview"; turns.append(Object.assign(document.createElement("i"), { textContent: "A cast throws:" }));
+      const picks = ["Alternate (A, B, A…)", "Only flick", "Only sweep"].map((label, i) => button(label, () => { CARD_MOTION.which = i; savePose(); mark(); }));
+      const mark = () => picks.forEach((b, i) => b.classList.toggle("on", i === CARD_MOTION.which));
+      turns.append(...picks); box.append(turns); mark(); refresh.push(mark);
+      slider(box, "Scrub the previewed throw (start to end)", [0, 1, 0.005], () => swept, v => { swept = v; SPELL.current = 2; CARD.looping = false; CARD.moment = v * throwSeconds(CARD.momentPower, CARD.momentStyle); hold("hold"); });
+    }
     for (const [key, label, ranges, names] of fields) {
       const path = key.split("."), prop = path.pop()!, obj = path.reduce((o, k) => o[k] as Pose, pose), x = obj[prop], range = (i: number) => (Array.isArray(ranges[0]) ? (ranges as Range[])[i] : ranges as Range);
       if (x === undefined) continue;
