@@ -86,7 +86,7 @@ export const POSES: [name: string, title: string, pose: Pose, fields: Field[]][]
     ["arc", "Toss arc height (m)", [0, 0.25, 0.005]], ["turns", "Thumb twirl: turns", [0, 5, 1]], ["spin", "Fingertip spin: turns a second", [0, 15, 0.5]], ["min", "Seconds between flourishes: least", [1, 30, 0.5]], ["max", "Seconds between flourishes: most", [1, 60, 0.5]]]],
 ];
 /* A hand pose's finger-by-finger sliders (hands.ts's Fingers). */
-const DIGITS = ["Thumb", "Index", "Middle", "Ring", "Pinky"], JOINTS = ["base", "middle", "tip"], BEND: Range = [-0.6, 1.6, 0.01], SIDE: Range = [-0.6, 0.6, 0.01], SWUNG: Range = [-1, 1, 0.01];
+const DIGITS = ["Thumb", "Index", "Middle", "Ring", "Pinky"], JOINTS = ["base", "middle", "tip"], BEND: Range = [-0.6, 1.6, 0.01], SIDE: Range = [-1.4, 1.4, 0.01], SWUNG: Range = [-1.5, 1.5, 0.01];
 /** A place of the sword: where the fist holds it, and how the blade stands. */
 const BLADE = (key: string, what: string): Field[] => [[`${key}.at`, `${what}: grip (camera space, m)`, [[-0.4, 0.4, 0.005], [-0.4, 0.15, 0.005], [-0.7, -0.2, 0.005]], XYZ], [`${key}.rot`, `${what}: blade (degrees)`, [-180, 180, 1], ["Lean forward", "Lean right", "Turn (edge)"]]];
 const sword = (name: string, title: string, pose: object, fields: Field[]): [string, string, Pose, Field[]] => [name, title, pose as Pose, fields];

@@ -655,7 +655,7 @@ export async function sakuraCards(town: Town): Promise<System> {
   /** Where the right hand pinches (the corner the fan turns about), and which way the card stands there. */
   function grip(pinch = 0) {
     /* One card is held between the index and middle fingers; a fan, as it opens, under the thumb that presses its corner (a little toward the index behind). */ rightAt.lerpVectors(FX.tips[1], FX.tips[2], 0.5).lerp(q_.lerpVectors(FX.tips[0], FX.tips[1], 0.25), pinch).lerp(FX.palm, 0.08 * (1 - pinch));
-    rightUp.copy(Y).applyQuaternion(camQ); if (RIGHT.along.lengthSq() > 0.5) rightUp.lerp(RIGHT.along, CARD_GRAB.follow).normalize();
+    rightUp.copy(Y).applyQuaternion(camQ); /* One card leans with the fingers; a fan, as it opens, stands up. */ if (RIGHT.along.lengthSq() > 0.5) rightUp.lerp(RIGHT.along, CARD_GRAB.follow * (1 - pinch)).normalize();
     rightN.subVectors(eye, rightAt).normalize(); camX.set(1, 0, 0).applyQuaternion(camQ); rightN.addScaledVector(camX, -0.22).normalize();
     rightUp.addScaledVector(rightN, -rightUp.dot(rightN)).normalize();
   }

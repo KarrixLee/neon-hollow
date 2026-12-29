@@ -55,7 +55,7 @@ function layCards() {
   const g = CARD_GRAB, pinch = fan ? 1 : 0, mean = v(); for (const t of tips) mean.addScaledVector(t, 0.2);
   palm.copy(h.wristRest).applyMatrix4(h.group.matrixWorld).lerp(t1.copy(h.palmRest).applyMatrix4(h.group.matrixWorld), g.ball.x).lerp(mean, g.ball.y).addScaledVector(t2.copy(h.p).transformDirection(h.group.matrixWorld), g.ball.z * (HANDS.size.value as number));
   rightAt.lerpVectors(tips[1], tips[2], 0.5).lerp(t1.lerpVectors(tips[0], tips[1], 0.25), pinch).lerp(palm, 0.08 * (1 - pinch));
-  along.copy(h.f).transformDirection(h.group.matrixWorld); rightUp.copy(Y).lerp(along, g.follow).normalize();
+  along.copy(h.f).transformDirection(h.group.matrixWorld); rightUp.copy(Y).lerp(along, g.follow * (1 - pinch)).normalize();
   rightN.copy(rightAt).negate().normalize().addScaledVector(X, -0.22).normalize(); rightUp.addScaledVector(rightN, -rightUp.dot(rightN)).normalize();
   const sweep = name === "cardChest" || name === "cardSweep";
   for (let i = 0; i < n; i++) {
@@ -165,7 +165,7 @@ const resetFinger = press(resets, "Reset finger", () => edit(() => {
 press(resets, "Reset pose to default", () => edit(() => write(current.pose, defaults[current.i])));
 press(bar(), "Copy pose", b => { const text = poseJSON(); void navigator.clipboard?.writeText(text).then(() => { b.textContent = "Copied"; }, () => { b.textContent = "Copy failed: see the console"; console.log(text); }); setTimeout(() => { b.textContent = "Copy pose"; }, 1500); });
 $("h2", side, "Controls");
-for (const line of ["Drag a dot: down bends, up straightens.", "Base dot, sideways: splay (thumb: swing to palm; with Ctrl: thumb sideways).", "Shift: fine.", "Yellow square or Alt-drag: move the hand. Ctrl-drag the square: turn it.", "Arrows: move; PageUp / PageDown: nearer, farther.", "Drag empty space: orbit. Wheel: zoom. Double-click: reset view.", "Ctrl+Z / Ctrl+Y: undo, redo."]) $("p", side, line);
+for (const line of ["Drag a dot: down bends, up straightens.", "Any dot, sideways: spread that finger (thumb: swing to palm; with Ctrl: thumb sideways).", "Shift: fine.", "Yellow square or Alt-drag: move the hand. Ctrl-drag the square: turn it.", "Arrows: move; PageUp / PageDown: nearer, farther.", "Drag empty space: orbit. Wheel: zoom. Double-click: reset view.", "Ctrl+Z / Ctrl+Y: undo, redo."]) $("p", side, line);
 
 let puts: (() => void)[] = [];
 function field(into: HTMLElement, text: string, get: () => number, set: (x: number) => void, step = 0.01) {
@@ -213,7 +213,7 @@ canvas.addEventListener("pointerdown", e => {
   if (hit === "wrist") drag = { kind: e.ctrlKey ? "turn" : "move", x: e.clientX, y: e.clientY, sign: 1 };
   else if (hit) {
     selected = hit; const q = posed(), d = hit.d;
-    const sign = hit.k ? 1 : d ? way(d, by => { q.splay[d] += by; }) : e.ctrlKey ? way(0, by => { q.splay[0] += by; }) : way(0, by => { q.swing += by; });
+    const sign = d ? way(d, by => { q.splay[d] += by; }) : e.ctrlKey ? way(0, by => { q.splay[0] += by; }) : way(0, by => { q.swing += by; });
     drag = { kind: "joint", x: e.clientX, y: e.clientY, sign }; refresh();
   } else drag = { kind: e.altKey ? "move" : "orbit", x: e.clientX, y: e.clientY, sign: 1 };
   if (drag.kind !== "orbit") begin();
@@ -226,7 +226,7 @@ canvas.addEventListener("pointermove", e => {
   if (drag.kind === "joint") {
     const { d, k } = selected!;
     q.joints[d][k] = clamp(q.joints[d][k] + dy * 0.008 * fine, -1.2, 2);
-    if (!k && dx) { const by = dx * 0.005 * fine * drag.sign; if (d) q.splay[d] = clamp(q.splay[d] + by, -0.8, 0.8); else if (e.ctrlKey) q.splay[0] = clamp(q.splay[0] + by, -1.2, 1.2); else q.swing = clamp(q.swing + by, -1.5, 1.5); }
+    if (dx) { /* Sideways on any dot of a finger spreads that finger (at its base). */ const by = dx * 0.005 * fine * drag.sign; if (d) q.splay[d] = clamp(q.splay[d] + by, -1.4, 1.4); else if (e.ctrlKey) q.splay[0] = clamp(q.splay[0] + by, -1.2, 1.2); else q.swing = clamp(q.swing + by, -1.5, 1.5); }
   } else if (drag.kind === "move") {
     const depth = -t1.copy(hand() === L ? wristL : wristR).applyMatrix4(camera.matrixWorldInverse).z, per = 2 * depth * Math.tan(camera.fov * DEG / 2) / innerHeight * fine;
     t2.set(1, 0, 0).applyQuaternion(camera.quaternion).multiplyScalar(dx * per).addScaledVector(t3.set(0, 1, 0).applyQuaternion(camera.quaternion), -dy * per);
