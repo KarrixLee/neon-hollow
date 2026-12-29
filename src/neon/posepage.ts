@@ -253,4 +253,4 @@ addEventListener("keydown", e => {
 
 choose(current); frameHand();
 renderer.setAnimationLoop(() => { arrange(); aim(); renderer.render(scene, camera); placeDots(); });
-/* For testing. */ (globalThis as any).POSE = { view, dots, choose: (name: string) => choose(list.find(p => p.name === name)!), pose: () => plain(current.pose as Pose) };
+/* For testing. */ (globalThis as any).POSE = { view, dots, hand, choose: (name: string) => choose(list.find(p => p.name === name)!), pose: () => plain(current.pose as Pose) };
