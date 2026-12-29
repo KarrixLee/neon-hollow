@@ -96,16 +96,16 @@ export const TINT = { a: new THREE.Color(), b: new THREE.Color(), amount: 0 };
 export const SPEAR_THROW = { at: v(0.12, -0.14, -0.48), F: v(-0.22, 0.25, -0.95), P: v(-0.35, -0.93, -0.12), curl: [0.12, 0.18, 0.26, 0.34], spread: 0.1, thumb: 0.2, across: 0.2, rot: v(0, 0, 0), hold: 0.4 };
 /** Sakura Cards (the grip between two fingers is CARD_GRAB, in cards.ts): the hand while a fan is gathered, the release of the flick (CARD_THROW) with its wind-up and follow-through, the chest sweep's set and end, and the flourish's four keys. */
 /** The fan, held close as one holds a hand of cards: palm to the eye, the fingers standing behind the cards, the thumb pressing the corner they turn about. */
-export const CARD_FANNED = { at: v(0.05, -0.17, -0.32), F: v(-0.3, 0.93, -0.1), P: v(-0.35, 0.05, 0.93), curl: [0.35, 0.4, 0.5, 0.6], spread: 0.06, thumb: 0.9, across: 0.85, rot: v(0, 0, 0) };
-export const CARD_THROW = { at: v(0.07, -0.1, -0.5), F: v(-0.15, 0.3, -0.95), P: v(-0.35, -0.92, -0.15), curl: [-0.06, -0.04, 1.1, 1.2], spread: 0.08, thumb: 0.4, across: 0.3, rot: v(0, 0, 0), hold: 0.3 };
+export const CARD_FANNED = { at: v(0.05, -0.17, -0.32), F: v(-0.3, 0.93, -0.1), P: v(-0.35, 0.05, 0.93), curl: [0.35, 0.4, 0.5, 0.6], spread: 0.06, thumb: 0.55, across: 1, rot: v(0, 0, 0) };
+export const CARD_THROW = { at: v(0.07, -0.11, -0.36), F: v(-0.15, 0.3, -0.95), P: v(-0.35, -0.92, -0.15), curl: [-0.06, -0.04, 1.1, 1.2], spread: 0.08, thumb: 0.4, across: 0.3, rot: v(0, 0, 0), hold: 0.3 };
 /** The flick, cocked: drawn up and back by the right cheek, the wrist curled, the card behind. */
-export const CARD_COCK = { at: v(0.15, -0.125, -0.37), F: v(0.15, 0.8, 0.45), P: v(-0.9, 0.25, -0.35), curl: [0.3, 0.26, 1.2, 1.3], spread: -0.04, thumb: 0.6, across: 0.35, rot: v(0, 0, 0) };
+export const CARD_COCK = { at: v(0.15, -0.13, -0.27), F: v(0.15, 0.8, 0.45), P: v(-0.9, 0.25, -0.35), curl: [0.3, 0.26, 1.2, 1.3], spread: -0.04, thumb: 0.6, across: 0.35, rot: v(0, 0, 0) };
 /** The flick, past the release: swept across and down, the palm turned down, the fingers flung straight. */
-export const CARD_FOLLOW = { at: v(-0.02, -0.1, -0.44), F: v(-0.75, 0.45, -0.48), P: v(0.1, -0.6, -0.8), curl: [-0.14, -0.12, 0.35, 0.5], spread: 0.22, thumb: 0.08, across: 0.05, rot: v(0, 0, 0) };
+export const CARD_FOLLOW = { at: v(-0.01, -0.11, -0.32), F: v(-0.75, 0.45, -0.48), P: v(0.1, -0.6, -0.8), curl: [-0.14, -0.12, 0.35, 0.5], spread: 0.22, thumb: 0.08, across: 0.05, rot: v(0, 0, 0) };
 /** The chest sweep, set: low before the chest near the middle, the fingers across the body, palm down, the card flat between two of them. */
-export const CARD_CHEST = { at: v(0.08, -0.085, -0.34), F: v(-0.97, 0.12, -0.2), P: v(0.05, -0.85, 0.52), curl: [0.04, 0.02, 1.1, 1.2], spread: -0.05, thumb: 0.5, across: 0.3, rot: v(0, 0, 0) };
+export const CARD_CHEST = { at: v(0.08, -0.1, -0.26), F: v(-0.97, 0.12, -0.2), P: v(0.05, -0.85, 0.52), curl: [0.04, 0.02, 1.1, 1.2], spread: -0.05, thumb: 0.5, across: 0.3, rot: v(0, 0, 0) };
 /** The chest sweep's end, where the card leaves: the arm flung out to the side and forward in one flat backhand. */
-export const CARD_SWEEP = { at: v(0.19, -0.07, -0.43), F: v(0.55, 0.5, -0.67), P: v(0, -0.55, -0.83), curl: [-0.1, -0.08, 0.7, 0.85], spread: 0.16, thumb: 0.15, across: 0.1, rot: v(0, 0, 0) };
+export const CARD_SWEEP = { at: v(0.12, -0.09, -0.33), F: v(0.55, 0.5, -0.67), P: v(0, -0.55, -0.83), curl: [-0.1, -0.08, 0.7, 0.85], spread: 0.16, thumb: 0.15, across: 0.1, rot: v(0, 0, 0) };
 /** The right hand winding up to pass the card (wrist cocked in), and open to take it back. */
 export const CARD_TOSS = { at: v(0.17, -0.14, -0.36), F: v(-0.8, 0.55, -0.22), P: v(-0.4, -0.4, -0.82), curl: [0.12, 0.1, 1.1, 1.2], spread: -0.02, thumb: 0.55, across: 0.3, rot: v(0, 0, 0) };
 export const CARD_BACK = { at: v(0.13, -0.13, -0.39), F: v(-0.5, 0.82, -0.28), P: v(-0.68, 0.05, -0.73), curl: [0, 0, 1.1, 1.2], spread: 0.16, thumb: 0.5, across: 0.25, rot: v(0, 0, 0) };
