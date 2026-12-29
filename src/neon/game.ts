@@ -5,6 +5,7 @@ import { Pace } from "../pace.ts";
 import { Town } from "../town.ts";
 import { Walls } from "../walls.ts";
 import { ARENA } from "./arena.ts";
+import { tune } from "./tune.ts";
 
 /** Something of the game that runs every frame: spells, ghosts, effects. */
 export type System = { update(dt: number, game: Game): void };
@@ -19,13 +20,15 @@ const options = {
   base: new URL("city", location.href).href,
   memoryMiB: deviceMemory >= 8 ? 1216 : 704, sharp: true, exposure: 0.78, flightMiB: 14, pixels: 2.5, dots: 2.6e6, near: 50, open: [180, 480, 1800] as [number, number, number], coarse: 0.5,
   /* No `move`: no cars and nobody on foot, and none of their files in the release. */ fov: 72,
+  /* A cinematic night, not a phone's night mode: shadows are not evened out, blacks are deeper, colours stronger. */
+  picture: { local: 0.12, contrast: 1.95, black: 0.03, saturation: 1.28, faint: 1.7, warm: -0.13, tint: 0.05, glow: 0.07 },
   hour: ARENA.hour, ...ARENA.weather, wet: 1,
   hybrid: { renderScale: innerWidth * innerHeight * devicePixelRatio ** 2 / 4 > 1600 * 900 * 1.02 ? 1 / 3 : innerWidth * devicePixelRatio > 1400 ? 0.5 : 0.5833, upscaler: "auto" },
 };
 
 const note = $("#wait span");
 const town = await Town.load(options, what => { if (note) note.textContent = `Loading ${what}`; });
-const { camera, net, city } = town, canvas = town.renderer.domElement;
+const { camera, net, city } = town, canvas = town.renderer.domElement, looks = tune(town);
 
 // The steps the frame rate may take, from sharpest to coarsest; a lower quality on patch begins further down.
 const steps = [[1, 1], [0.85, 1.1], [0.72, 1.2], [0.6, 1.3], [0.5, 1.5], [0.42, 1.8]].map(([share, p]) => ({ share, pixels: options.pixels * p }));
@@ -71,7 +74,7 @@ $("#resume")?.addEventListener("click", () => void play());
 $("#restart")?.addEventListener("click", () => { at.set(ARENA.eye.x, floor(ARENA.eye.x, ARENA.eye.z) + 1.64, ARENA.eye.z); vel.set(0, 0, 0); heading = Math.atan2(ARENA.look.z - ARENA.eye.z, ARENA.look.x - ARENA.eye.x); tilt = 0; void play(); });
 const slider = $("#sensitivity") as HTMLInputElement | null; if (slider) { slider.value = String(sensitivity); slider.addEventListener("input", () => localStorage.setItem("neon.sensitivity", slider.value)); }
 canvas.addEventListener("click", () => { if (game.paused && ready) void play(); });
-addEventListener("keydown", e => { if (e.code === "Space") e.preventDefault(); if (game.paused) return; down.add(e.code); if (e.code === "KeyH") $("#stats")?.toggleAttribute("hidden"); });
+addEventListener("keydown", e => { if (e.code === "Space") e.preventDefault(); if (e.code === "F2") { e.preventDefault(); looks.toggle(); if (!game.paused) { pause(true); void document.exitPointerLock?.(); } return; } if (game.paused) return; down.add(e.code); if (e.code === "KeyH") $("#stats")?.toggleAttribute("hidden"); });
 addEventListener("keyup", e => down.delete(e.code));
 addEventListener("pointermove", e => { if (document.pointerLockElement !== canvas) return; const k = 0.0021 * Number(slider?.value ?? sensitivity); heading += e.movementX * k; tilt = Math.max(-1.45, Math.min(1.45, tilt - e.movementY * k)); });
 addEventListener("resize", () => town.resize());

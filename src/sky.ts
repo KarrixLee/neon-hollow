@@ -47,6 +47,8 @@ function fbm(x: number, y: number, n = OCTAVES) {
   let s = 0, a = 0.5, t = 0; const at = (i: number, j: number) => values[(j & SIZE - 1) * SIZE + (i & SIZE - 1)] / 255;
   for (let k = 0; k < n; k++) { const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g); s += a * ((at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v); t += a; [x, y] = [x * TURN[0] - y * TURN[1] + 3.1, x * TURN[1] + y * TURN[0] + 1.7]; a *= 0.5; } return s / t;
 }
+/** How much the city's lamps light the clouds by night: a game may turn it down (src/neon/tune.ts). */
+export const SKY = { cityGlow: 1 };
 const threshold = (cover: number) => 0.74 - cover * 0.5;
 
 export type SkyState = { /** 0 clear to 1 overcast. */ cover: number; /** Rain clouds let less light through. */ rain: number; /** Haze, see `Weather`. */ mist: number; night: number };
@@ -124,7 +126,7 @@ export class Sky {
   update(renderer: THREE.WebGPURenderer, to: THREE.Vector3, { cover, rain, mist, night }: SkyState, drift: THREE.Vector2, dt = Infinity) {
     // Light that is worked out in script follows the sun in every fourth frame: at the pace of a film that is a fortieth of a degree.
     const due = !this.begun || !Number.isFinite(dt) || !(this.frame++ & 3), fresh = due && (this.made.distanceToSquared(to) > 1e-8 || Math.abs(mist - this.mist) > 0.01 * (mist + 0.1)); if (fresh) { const thick = smooth(0.3, 3, mist); this.pale.value = 0.32 - 0.2 * thick; this.more.value = 1.15 + 0.2 * thick; this.dust.value = dustOf(mist); this.scatter(to, this.dust.value); this.made.copy(to); this.mist = mist; }
-    const light = sunlight(to, mist), above = sunlight(new THREE.Vector3(to.x, Math.min(1, to.y + 0.05), to.z), mist), day = smooth(-0.1, 0.06, to.y), bright = 0.62; this.direct.copy(light); this.sun.value.copy(to); this.lit.value.copy(light); this.high.value.copy(above).multiplyScalar(bright * day); this.cover.value = cover; this.gloom.value = rain; this.night.value = night; this.drift.value.copy(drift); this.glow.value.setRGB(0.0195 * night, 0.0178 * night, 0.0195 * night);
+    const light = sunlight(to, mist), above = sunlight(new THREE.Vector3(to.x, Math.min(1, to.y + 0.05), to.z), mist), day = smooth(-0.1, 0.06, to.y), bright = 0.62; this.direct.copy(light); this.sun.value.copy(to); this.lit.value.copy(light); this.high.value.copy(above).multiplyScalar(bright * day); this.cover.value = cover; this.gloom.value = rain; this.night.value = night; this.drift.value.copy(drift); { const g = SKY.cityGlow * night; this.glow.value.setRGB(0.0195 * g, 0.0178 * g, 0.0195 * g); }
     // How much of the sun the clouds before it let through: soft, as they are far.
     const s = 2.1 / (Math.max(0, to.y) + 0.09), px = (to.x * s + drift.x) * 0.9, py = (to.z * s + drift.y) * 0.9; let dense = 0; for (const [a, b] of [[0, 0], [0.05, 0.02], [-0.03, 0.05], [-0.04, -0.04]]) dense += Math.max(0, fbm(px + a, py + b, 4) - threshold(cover)) * 5.5 / 4; const through = Math.exp(-dense * 2.6), low = smooth(0.03, 0.24, to.y); const mean = 1 - 0.62 * smooth(0.1, 0.8, cover), shines = (through * low + mean * (1 - low)) * 0.97 * (1 - smooth(0.8, 1, cover) * 0.96) + 0.03;
     // A cloud's edge is soft, and near the horizon there is always some cloud before the sun: its light swells and fades, but never flickers.

@@ -1,0 +1,36 @@
+// Neon Hollow's look, as live sliders (F2): how dark the night is, how much the clouds glow, how the rain shows.
+// The numbers are kept in localStorage, and "Copy" puts them on the clipboard to paste back as new defaults.
+import { RAIN } from "../rain.ts";
+import { SKY } from "../sky.ts";
+import { world } from "../material.ts";
+import type { Town } from "../town.ts";
+
+/** Our own night: darker than TokyoRT's photographic one, with rain that shows mostly where light catches it. */
+export const LOOK = { exposure: 0.28, neon: 2.2, cityGlow: 0.1, rainOpacity: 0.2, rainBright: 0.5 };
+type Key = keyof typeof LOOK;
+const RANGES: Record<Key, [label: string, min: number, max: number, step: number]> = {
+  exposure: ["Night exposure", 0.1, 1.2, 0.01], neon: ["Neon brightness (signs, screens, lamps)", 0.5, 5, 0.05], cityGlow: ["Glow of the clouds", 0, 1.5, 0.01],
+  rainOpacity: ["Rain: how much it shows", 0, 0.9, 0.01], rainBright: ["Rain: brightness", 0, 1.5, 0.01],
+};
+const STORE = "neon.look";
+
+export function tune(town: Town) {
+  const look = { ...LOOK, ...(() => { try { return JSON.parse(localStorage.getItem(STORE) ?? "{}"); } catch { return {}; } })() } as typeof LOOK;
+  const apply = () => { town.exposure = look.exposure; (world.lamps as any).value = look.neon; SKY.cityGlow = look.cityGlow; RAIN.opacity.value = look.rainOpacity; RAIN.bright.value = look.rainBright; localStorage.setItem(STORE, JSON.stringify(look)); };
+  apply();
+  const panel = document.createElement("section"); panel.id = "tune"; panel.className = "panel side"; panel.hidden = true;
+  panel.innerHTML = `<b>Look</b>`;
+  const out = document.createElement("code");
+  const show = () => { out.textContent = JSON.stringify(look); };
+  for (const k of Object.keys(RANGES) as Key[]) {
+    const [label, min, max, step] = RANGES[k], row = document.createElement("label"), input = document.createElement("input"), value = document.createElement("span");
+    Object.assign(input, { type: "range", min, max, step, value: String(look[k]) }); value.textContent = look[k].toFixed(2);
+    input.addEventListener("input", () => { look[k] = Number(input.value); value.textContent = look[k].toFixed(2); apply(); show(); });
+    row.append(`${label} `, value, input); panel.append(row);
+  }
+  const copy = document.createElement("button"), reset = document.createElement("button"); copy.type = reset.type = "button"; copy.textContent = "Copy values"; reset.textContent = "Back to defaults";
+  copy.addEventListener("click", () => { void navigator.clipboard?.writeText(JSON.stringify(look)).catch(() => {}); copy.textContent = "Copied"; setTimeout(() => { copy.textContent = "Copy values"; }, 1200); });
+  reset.addEventListener("click", () => { Object.assign(look, LOOK); apply(); panel.querySelectorAll("input").forEach((input, i) => { const k = (Object.keys(RANGES) as Key[])[i]; input.value = String(look[k]); (input.previousSibling as HTMLElement).textContent = look[k].toFixed(2); }); show(); });
+  panel.append(copy, reset, out); show(); document.body.append(panel);
+  return { toggle: () => { panel.hidden = !panel.hidden; } };
+}
