@@ -10,15 +10,13 @@ import * as THREE from "three/webgpu";
 import { abs, atan, attribute, exp, float, floor, fract, max, mix, normalLocal, positionLocal, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3 } from "three/tsl";
 import type { Town } from "../town.ts";
 import { rand } from "./effects.ts";
-import { FX, SPELL, TARGETS, hit, impact, type Target } from "./fx.ts";
+import { FX, INSPECT, SPELL, TARGETS, hit, impact, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, RIGHT, TINT } from "./hands.ts";
 import { SLICES, WARP } from "../picture.ts";
 
 type N = any;
 const ME = 2; SPELL.count = Math.max(SPELL.count, 3);
-/* F (inspect): the card swap now, while the cards are in hand. */
-addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat && SPELL.current === ME && !document.querySelector("#pause:not([hidden])")) CARD.play = true; });
 const TAU = Math.PI * 2, DEG = Math.PI / 180;
 const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
@@ -726,6 +724,7 @@ export async function sakuraCards(town: Town): Promise<System> {
     const mine = SPELL.current === ME && FX.tips[1].lengthSq() > 0;
     const scrubbed = CARD.moment >= 0, busy = charge > 0 || since < 0.8 || preview || scrubbed || pending !== undefined;
     // The flourish: now and then, when nothing else is asked of the hands.
+    if (INSPECT.want && mine) CARD.play = true;
     if (CARD.play) { CARD.play = false; if (mine) { flourishing = 0; caught = false; } }
     if (!mine) { flourishing = -1; CARD.snap = 0; nextFlourish = rand(4, 7); }
     else if (CARD.scrub >= 0) flourishing = Math.min(0.9999, CARD.scrub);

@@ -5,7 +5,7 @@ import { Pace } from "../pace.ts";
 import { Town } from "../town.ts";
 import { Walls } from "../walls.ts";
 import { ARENA } from "./arena.ts";
-import { AFFLICT, FX, HURT, IMPACT, KNOCK, afflict, hurt } from "./fx.ts";
+import { AFFLICT, FX, HURT, IMPACT, INSPECT, KNOCK, afflict, hurt } from "./fx.ts";
 import { WARP } from "../picture.ts";
 import { hands } from "./hands.ts";
 import { lightning } from "./lightning.ts";
@@ -184,7 +184,7 @@ $("#resume")?.addEventListener("click", () => void play());
 $("#restart")?.addEventListener("click", () => { at.set(ARENA.eye.x, floor(ARENA.eye.x, ARENA.eye.z) + 1.64, ARENA.eye.z); vel.set(0, 0, 0); heading = Math.atan2(ARENA.look.z - ARENA.eye.z, ARENA.look.x - ARENA.eye.x); tilt = 0; dash.left = dash.cool = 0; AFFLICT.poison = AFFLICT.slow = AFFLICT.dizzy = 0; KNOCK.set(0, 0, 0); void play(); });
 const slider = $("#sensitivity") as HTMLInputElement | null; if (slider) { slider.value = String(sensitivity); slider.addEventListener("input", () => localStorage.setItem("neon.sensitivity", slider.value)); }
 canvas.addEventListener("click", () => { if (game.paused && ready) void play(); });
-addEventListener("keydown", e => { if (e.code === "Space") e.preventDefault(); if (e.code === "F2") { e.preventDefault(); looks.toggle(); if (!game.paused) { pause(true); void document.exitPointerLock?.(); } return; } if (game.paused) return; down.add(e.code); if (e.code === "KeyQ" && !e.repeat) dash.wanted = true; if (e.code === "KeyH") $("#stats")?.toggleAttribute("hidden"); });
+addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat && !game.paused) INSPECT.want = true; if (e.code === "Space") e.preventDefault(); if (e.code === "F2") { e.preventDefault(); looks.toggle(); if (!game.paused) { pause(true); void document.exitPointerLock?.(); } return; } if (game.paused) return; down.add(e.code); if (e.code === "KeyQ" && !e.repeat) dash.wanted = true; if (e.code === "KeyH") $("#stats")?.toggleAttribute("hidden"); });
 addEventListener("keyup", e => down.delete(e.code));
 addEventListener("pointermove", e => { if (document.pointerLockElement !== canvas) return; const k = 0.0021 * Number(slider?.value ?? sensitivity); heading += e.movementX * k; tilt = Math.max(-1.45, Math.min(1.45, tilt - e.movementY * k)); });
 addEventListener("resize", () => town.resize());
@@ -199,7 +199,7 @@ town.renderer.setAnimationLoop((time: number) => {
   if (start && !startPressed && ready) pause(!game.paused); startPressed = start; if (game.paused && ready && pad?.buttons[0]?.pressed) pause(false);
   const live = ready && !game.paused ? dt : 0;
   /* A hit stops the world (not the eye) for a moment; a spell that gathers slows it. */ slow += (Math.min(0.95, FX.slow) - slow) * (1 - Math.exp(-live * 20)); const world = (FX.stop > 0 ? live * 0.07 : live) * (1 - slow); FX.stop = Math.max(0, FX.stop - live);
-  move(live); around(); for (const s of systems) s.update(s.live ? live : world, game); feel(live);
+  move(live); around(); for (const s of systems) s.update(s.live ? live : world, game); INSPECT.want = false; feel(live);
   // A dash's punch in the field of view, over what the hands have set, for this picture only.
   const fov = camera.fov, punch = DASH.fov * rush() - 6 * curse.slow /* slowed, the view narrows */ + (FX.recoil.age < 0.6 ? (2 + 6 * FX.recoil.power) * (1 - Math.exp(-FX.recoil.age * 60)) * Math.exp(-FX.recoil.age * 10) : 0) + (FX.punch.age < 0.4 ? FX.punch.fov * (1 - Math.exp(-FX.punch.age * 80)) * Math.exp(-FX.punch.age * 13) * 1.4 : 0); FX.punch.age += live; if (Math.abs(punch) > 0.01) { camera.fov = fov + punch; camera.updateProjectionMatrix(); }
   for (const f of FX.frame) f();

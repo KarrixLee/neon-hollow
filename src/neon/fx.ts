@@ -84,6 +84,8 @@ export function hurt(from: THREE.Vector3, strength: number) {
 /** What a curse does to the player, each 0 to 1, falling by itself (in game.ts): poison (a sick tint that throbs at the edges), slow (walking slows), dizzy (the view sways and doubles). A ghost adds to them with afflict(). */
 /** A shove of the player, metres a second along the ground (x, z), added by a blow; game.ts adds it to walking and lets it die away. */
 export const KNOCK = new THREE.Vector3();
+/** F (inspect): true for one frame when the player asks the spell in hand to play its idle animation. Each spell that has one starts it when it sees this with itself in hand. */
+export const INSPECT = { want: false };
 export const AFFLICT = { poison: 0, slow: 0, dizzy: 0 };
 export function afflict(kind: "poison" | "slow" | "dizzy", amount: number) { AFFLICT[kind] = Math.min(1, AFFLICT[kind] + amount); }
 export const HURT = { amount: 0, from: new THREE.Vector3(), age: 0, /** The jolt of the head, away from the hit: falls fast. */ kick: 0 };
