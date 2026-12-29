@@ -81,6 +81,8 @@ function blendFingers(out: Float32Array, pose: object, w: number) {
   out[SWING] += ((p.swing ?? 0) - out[SWING]) * w;
 }
 /** A pose: curl of each finger (index to pinky, radians at each joint), spread, the thumb's curl and how far it turns across the palm, and the finger-by-finger layer on top (flat, as blendFingers has it). */
+/** The thumb at rest, under every pose: turned in toward the index (radians, about the palm's normal) and forward over the palm (about the fingers' line). */
+export const THUMB_REST = { in: 0.75, fwd: -0.45 };
 function pose(h: Hand, o: { curl: number[]; spread?: number; thumb?: number; across?: number }, x: Float32Array) {
   const { curl, spread = 0, thumb = 0.3, across = 0.3 } = o;
   h.fingers.forEach((joints, i) => joints.forEach((j, k) => {
@@ -88,7 +90,7 @@ function pose(h: Hand, o: { curl: number[]; spread?: number; thumb?: number; acr
     j.b.quaternion.multiply(q.setFromAxisAngle(j.curl, curl[i] * [1, 1.15, 0.8][k] + x[(i + 1) * 3 + k])); if (k === 0) j.b.quaternion.multiply(q2.setFromAxisAngle(j.spread, (1.3 - i) * spread * h.hand));
   }));
   h.thumb.forEach((j, k) => {
-    j.b.quaternion.copy(j.q0); if (k === 0) j.b.quaternion.multiply(q2.setFromAxisAngle(j.spread, -x[SPLAY] * h.hand)).multiply(q2.setFromAxisAngle(j.roll, -x[SWING] * h.hand));
+    j.b.quaternion.copy(j.q0); if (k === 0) j.b.quaternion.multiply(q2.setFromAxisAngle(j.spread, (THUMB_REST.in - x[SPLAY]) * h.hand)).multiply(q2.setFromAxisAngle(j.roll, THUMB_REST.fwd * h.hand)).multiply(q2.setFromAxisAngle(j.roll, -x[SWING] * h.hand));
     j.b.quaternion.multiply(q.setFromAxisAngle(j.curl, thumb * [0.4, 0.8, 1][k] + x[k])); if (k === 0) j.b.quaternion.multiply(q2.setFromAxisAngle(j.roll, across));
   });
 }

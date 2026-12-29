@@ -2,7 +2,7 @@
 // the hand itself. The same rig, pose code and card as the game's (hands.ts, cards.ts), and the same saved values as the F2
 // panel (tune.ts), so what is posed here is what the game shows.
 import * as THREE from "three/webgpu";
-import { BRACE, GRAB, HANDS, holdHand, loadHands, type CardPose, type Hand } from "./hands.ts";
+import { BRACE, GRAB, HANDS, THUMB_REST, holdHand, loadHands, type CardPose, type Hand } from "./hands.ts";
 import { CARD_FAN, CARD_GRAB, CARD_HIGH, CARD_KEYS, heldCard } from "./cards.ts";
 import { followSaved, isHand, loadPoses, LOOK, POSE_STORE, poseJSON, POSES, STORE, write, plain, type Pose } from "./tune.ts";
 
@@ -253,4 +253,4 @@ addEventListener("keydown", e => {
 
 choose(current); frameHand();
 renderer.setAnimationLoop(() => { arrange(); aim(); renderer.render(scene, camera); placeDots(); });
-/* For testing. */ (globalThis as any).POSE = { view, dots, hand, choose: (name: string) => choose(list.find(p => p.name === name)!), pose: () => plain(current.pose as Pose) };
+/* For testing. */ (globalThis as any).POSE = { view, dots, hand, THUMB_REST, choose: (name: string) => choose(list.find(p => p.name === name)!), pose: () => plain(current.pose as Pose) };
