@@ -13,6 +13,7 @@ import { rand } from "./effects.ts";
 import { FX, SPELL, TARGETS, hit, impact, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, RIGHT, TINT } from "./hands.ts";
+import { SLICES, WARP } from "../picture.ts";
 
 type N = any;
 const ME = 2; SPELL.count = Math.max(SPELL.count, 3);
@@ -30,7 +31,42 @@ const place = (roll = 0): CardPlace => ({ offset: v3(), rot: v3(0, 0, roll), siz
 export const CARD_GRAB = { ball: v3(0.72, 0.6, 0.02), at: v3(0.155, -0.165, -0.255), F: v3(-0.2, 0.95, -0.25), P: v3(-0.55, 0.05, -0.83), curl: [0.04, 0.02, 1.15, 1.2], spread: -0.05, thumb: 0.55, across: 0.3, rot: v3(), knead: 0, kneadSpeed: 1, pull: 0, pullSize: 0.25, follow: 0.34, lift: 0.35, card: { offset: v3(0.01, -0.018, 0.1), rot: v3(16, -38, -8), size: 0.58 } };
 /** The card at each other moment: fanned (`angle` degrees between neighbours), and at the flourish's four keys. */
 export const CARD_FAN = { angle: 13, card: place() };
-export const CARD_KEYS = { toss: place(), catch: place(), twirl: place(), back: place(), throw: { offset: v3(0.098, 0, 0.072), rot: v3(-10, -28, -5), size: 1 } };
+export const CARD_KEYS = { toss: place(), catch: place(), twirl: place(), back: place(), throw: { offset: v3(0.098, 0, 0.072), rot: v3(-10, -28, -5), size: 1 }, /** The throws: cocked back in the flick's wind-up, set flat before the chest, and leaving at the end of the sweep. */ cock: { offset: v3(), rot: v3(32, 0, -24), size: 1 } as CardPlace, chest: place(), sweep: { offset: v3(), rot: v3(22, 0, 55), size: 1 } as CardPlace };
+/** The two throws, as an anime has them, taken in turn: the flick (0: cocked by the cheek, whipped down across) and the chest
+ *  sweep (1: the card set flat before the chest, slashed out to the side). `which` 0 takes them in turn, 1 only the flick, 2 only
+ *  the sweep. The flick: seconds of wind-up (`tapWindup` for a tap), of the whip to the release, of the swing past it, of the hold
+ *  there and of the way back; the sweep's the same with `sweep` before them. `overshoot` how far a swing runs past, `bounce` how
+ *  much the way back does, `arc` and `sweepArc` the bow of the whip (m), `counter` the left hand's answer (m), `fanSweep` how much
+ *  bigger a full fan's throw is. Then the card: m/s, the world's stop at the release (s), the eye's kick (degrees) and punch of
+ *  its view (degrees), the warped air's strength and life (s), the streak's life (s), and the ripple at the hand. */
+export const CARD_MOTION = { which: 0, windup: 0.085, tapWindup: 0.04, snap: 0.05, follow: 0.14, hold: 0.11, settle: 0.3, arc: 0.055, sweepSet: 0.15, sweepTapSet: 0.11, sweepSnap: 0.06, sweepFollow: 0.15, sweepHold: 0.13, sweepSettle: 0.3, sweepArc: 0.06, overshoot: 1, bounce: 1, counter: 0.035, fanSweep: 1.3, speed: 150, stop: 0.045, kick: 1.3, punch: 4.5, trail: 1, trailLife: 0.3, streakLife: 0.17, ripple: 1 };
+/** The parts of one throw's time, for a tap or a fan. */
+const beats = { windup: 0, snap: 0, follow: 0, hold: 0, settle: 0 };
+function times(power: number, style: number) {
+  const M = CARD_MOTION, much = Math.min(1, power * 3), [tap, full] = style ? [M.sweepTapSet, M.sweepSet] : [M.tapWindup, M.windup];
+  beats.windup = tap + (full - tap) * much; beats.snap = style ? M.sweepSnap : M.snap; beats.follow = style ? M.sweepFollow : M.follow; beats.hold = style ? M.sweepHold : M.hold; beats.settle = style ? M.sweepSettle : M.settle;
+  return beats;
+}
+/** Seconds from letting go to the card leaving the fingers. */
+export const throwRelease = (power: number, style = 0) => { const T = times(power, style); return T.windup + T.snap; };
+export const throwSeconds = (power: number, style = 0) => { const T = times(power, style); return T.windup + T.snap + T.follow + T.hold + T.settle; };
+/** Past the end and back: 0 at 0, 1 at 1, as much over on the way as `k` says. */
+const backOut = (x: number, k: number) => { const u = x - 1, s = 1.7 * k; return 1 + (s + 1) * u * u * u + s * u * u; };
+const phase = { cock: 0, thrown: 0, follow: 0, arc: 0 };
+/** How far the hand is, `s` seconds after letting go: toward the wind-up's pose, then the release's (the sweep's end), then the flick's follow-through (laid on in that order), and along the bow. */
+export function throwPhase(s: number, power: number, style = 0) {
+  const M = CARD_MOTION, T = times(power, style), windup = Math.max(1e-3, T.windup), release = T.windup + T.snap, big = 1 + (M.fanSweep - 1) * Math.min(1, power);
+  phase.cock = phase.thrown = phase.follow = phase.arc = 0;
+  if (s < 0) return phase;
+  if (s < windup) { const u = 1 - s / windup; phase.cock = (1 - u * u * u) * big; }
+  else if (s < release) { const x = (s - windup) / Math.max(1e-3, T.snap); phase.cock = big; phase.thrown = x * x; phase.arc = Math.sin(Math.PI * x) * big; }
+  else if (s < release + T.follow + T.hold) {
+    phase.thrown = 1;
+    if (style) { /* The sweep runs on past its end and comes back to it. */ const u = (s - release) / Math.max(1e-3, T.follow * 0.5), out = Math.min(1, (s - release) / Math.max(1e-3, T.follow + T.hold)); phase.cock = big; phase.thrown = 1 + 0.17 * M.overshoot * big * u * Math.exp(1 - u) * (1 - out * out); }
+    else phase.follow = s < release + T.follow ? backOut((s - release) / Math.max(1e-3, T.follow), M.overshoot) * big : big;
+  } else { const r = 1 - backOut(Math.min(1, (s - release - T.follow - T.hold) / Math.max(1e-3, T.settle)), M.bounce * 0.8); phase.thrown = style ? r : Math.max(0, r); phase.follow = style ? 0 : r * big; }
+  return phase;
+}
 /** The flourish: how long each part lasts (seconds: the right hand winds up, the card flies over, settles in the left, is twirled
  *  and spun, flies back, the hands settle), how high the tosses arc (m), how many turns the thumb twirl makes and how many turns a
  *  second the fingertip spin, and the least and most seconds between two. The rest is how the hands move (hands.ts's flourishMotion):
@@ -65,6 +101,10 @@ export const CARD = {
   scrub: -1,
   /** For the tuning panel: play one flourish now. */
   play: false,
+  /** Which throw is under way or was last (0 the flick, 1 the chest sweep), and how many have been let go: they take turns. */
+  style: 0, count: 0,
+  /** For the tuning panel: show a throw this many seconds after letting go (-1: not), which one, of a tap (power 0) or a full fan (1), and whether it runs on and on. */
+  moment: -1, momentStyle: 0, momentPower: 0, looping: false,
 };
 /** The left hand's fingertips in the world, thumb first: hands.ts fills them and sets `seen` (without them there is no flourish). */
 export const CARD_LEFT = { tips: [0, 1, 2, 3, 4].map(() => v3()), seen: false };
@@ -75,7 +115,7 @@ export const BURST = { size: 1, count: 1, hang: 1.5, glitch: 0.45 };
 /** Card size, metres: a poker card, 1.3 times. */
 const W = 0.082, H = 0.114, THICK = 0.0011;
 /** Metres a second, how far at most, how long a card sticks before it bursts. */
-const SPEED = 40, RANGE = 45, STICK = 0.24;
+const RANGE = 45, STICK = 0.24, /** The pace at which the homing turns were set: they keep their shape at any speed. */ PACE = 40, /** Points kept of each card's path, and how far apart (m). */ PATH = 44, APART = 1.2;
 const fanCount = (charge: number) => 1 + Math.floor(Math.min(1, charge) * 4 + 1e-6);
 const smooth01 = (x: number) => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); };
 
@@ -227,7 +267,7 @@ function air(at: number, from: number, to: number, peak: number, long: number, q
 /** Far things are quieter. */ const near = (d: number) => 1 / (1 + d / 14);
 /** Each new card of the fan: a soft bell, a step higher. */
 function chime(n: number) { if (!audio()) return; const t = ctx!.currentTime, f = [784, 880, 1047, 1175, 1319][n - 1] ?? 1319; note(t, f, 0.16, 0.5); note(t + 0.005, f * 2.01, 0.06, 0.35); note(t, f * 3.02, 0.02, 0.2); air(t, 3000, 5000, 0.08, 0.06, 3); }
-function fwip(power: number, count: number) { if (!audio()) return; const t = ctx!.currentTime; for (let i = 0; i < Math.min(3, count); i++) air(t + i * 0.025, 1800, 7500, 0.55 + 0.3 * power, 0.13); air(t + 0.03, 5200, 900, 0.3, 0.3, 2.5); note(t, 210, 0.2 + 0.2 * power, 0.12, "triangle", 70); }
+function fwip(power: number, count: number) { if (!audio()) return; const t = ctx!.currentTime; /* The blade's shk: very short, very high. */ air(t, 11000, 5500, 0.9, 0.045, 1.1); air(t + 0.012, 8000, 2400, 0.6, 0.07, 2); note(t, 2900, 0.09, 0.05, "square", 900); for (let i = 0; i < Math.min(3, count); i++) air(t + i * 0.025, 1800, 7500, 0.55 + 0.3 * power, 0.13); air(t + 0.03, 5200, 900, 0.3, 0.3, 2.5); note(t, 210, 0.2 + 0.2 * power, 0.12, "triangle", 70); }
 function tick(distance: number) { if (!audio()) return; const t = ctx!.currentTime; air(t, 4200, 2500, 0.5 * near(distance), 0.05, 2); note(t, 1568, 0.09 * near(distance), 0.18); }
 /** The burst: a sharp breath, then a slow scatter of high bells. */
 function bloom(distance: number, power: number) {
@@ -246,7 +286,9 @@ type Dust = { on: boolean; p: THREE.Vector3; v: THREE.Vector3; age: number; life
 type Flash = { on: boolean; p: THREE.Vector3; age: number; life: number; size: number; roll: number; most: number; delay: number; /** A soft flash, not a blossom. */ glow: boolean };
 type Shot = {
   mesh: THREE.Mesh; state: "" | "fly" | "stuck"; p: THREE.Vector3; dir: THREE.Vector3; normal: THREE.Vector3; goal: THREE.Vector3; target?: Target; power: number;
-  age: number; gone: number; spin: number; shed: number; broke: number; offset: THREE.Vector3; ground: boolean; lead: boolean;
+  age: number; gone: number; spin: number; shed: number; broke: number; offset: THREE.Vector3; ground: boolean; lead: boolean; size: number;
+  /** Where it has been: x, y, z and when (real seconds), a ring; `count` points written since it was thrown. */
+  path: Float32Array; count: number;
 };
 
 export async function sakuraCards(town: Town): Promise<System> {
@@ -261,7 +303,7 @@ export async function sakuraCards(town: Town): Promise<System> {
   const held = Array.from({ length: 5 }, (_, i) => { const m = plain(new THREE.Mesh(shape, heldMaterial), 990 + i); m.scale.setScalar(1e-4); scene.add(m); return m; });
   const shots: Shot[] = Array.from({ length: 16 }, () => {
     const mesh = plain(new THREE.Mesh(shape, flyMaterial), 996); mesh.scale.setScalar(1e-4); scene.add(mesh);
-    return { mesh, state: "", p: v3(), dir: v3(0, 0, -1), normal: v3(0, 1, 0), goal: v3(), power: 0, age: 0, gone: 0, spin: 0, shed: 0, broke: 0, offset: v3(), ground: false, lead: false };
+    return { mesh, state: "", p: v3(), dir: v3(0, 0, -1), normal: v3(0, 1, 0), goal: v3(), power: 0, age: 0, gone: 0, spin: 0, shed: 0, broke: 0, offset: v3(), ground: false, lead: false, size: 1, path: new Float32Array(PATH * 4), count: 0 };
   });
 
   const PETALS = 1100, BITS = 1600, DUST = 1800, FLASHES = 16, SLASHES = 18;
@@ -330,11 +372,14 @@ export async function sakuraCards(town: Town): Promise<System> {
     const u: N = uv(), along: N = float(1).sub(abs(u.x.mul(2).sub(1))).max(0).pow(0.8);
     return { color: (vec3 as N)(2.0, 0.35, 0.9).add((vec3 as N)(1.2, 1.2, 1.2).mul(blade().pow(4))), opacity: blade().mul(along).mul(d.x) };
   }, 1004);
-  const streaks = pool(new THREE.PlaneGeometry(1, 1), 16, d => {
-    const u: N = uv();
-    return { color: (vec3 as N)(1.3, 0.1, 0.48).add((vec3 as N)(0.7, 0.8, 0.6).mul(blade().pow(5).mul(u.x))), opacity: blade().mul(u.x.pow(1.8)).mul(d.x) };
-  }, 994);
-  scene.add(petals.mesh, bits.mesh, dust.mesh, flowers.mesh, slashes.mesh, streaks.mesh);
+  // The line a card cuts: white in its middle, pink about it; and the disc its spin smears into.
+  const streaks = pool(new THREE.PlaneGeometry(1, 1), 16 * PATH, d => ({ color: (vec3 as N)(2.2, 0.2, 0.85).add((vec3 as N)(1.6, 2.0, 1.7).mul(blade().pow(3))), opacity: blade().mul(d.x) }), 994);
+  const whirls = pool(new THREE.PlaneGeometry(2, 2), 16, d => {
+    const q: N = (uv() as N).sub(0.5).mul(2), r: N = q.length(), a: N = (atan as N)(q.y, q.x);
+    const rim: N = exp(r.sub(0.82).mul(9).pow(2).negate()), swipe: N = fract(a.mul(2 / TAU).sub((time as N).mul(17))).pow(2.5), smear: N = smoothstep(0.95, 0.3, r).mul(0.18);
+    return { color: (vec3 as N)(2.0, 0.45, 1.0).add((vec3 as N)(0.8, 1.2, 0.9).mul(swipe.mul(rim))), opacity: rim.mul(swipe.mul(0.85).add(0.15)).add(smear.mul(swipe)).mul(d.x) };
+  }, 997);
+  scene.add(petals.mesh, bits.mesh, dust.mesh, flowers.mesh, slashes.mesh, streaks.mesh, whirls.mesh);
   // There from the start, dark: a light that comes and goes would make every material of the city again.
   const light = new THREE.PointLight(new THREE.Color(1, 0.22, 0.55), 0, 18, 2); light.castShadow = false; scene.add(light); let glowing = 0;
 
@@ -464,20 +509,74 @@ export async function sakuraCards(town: Town): Promise<System> {
     const order = [...Array(n).keys()].sort((x, y) => Math.abs(x - (n - 1) / 2) - Math.abs(y - (n - 1) / 2));
     for (let i = 0; i < n; i++) {
       const s = shots.find(x => !x.state) ?? shots[0], side = i - (n - 1) / 2, rank = order.indexOf(i);
-      s.state = "fly"; s.age = 0; s.gone = 0; s.power = power; s.spin = rand(0, TAU); s.shed = 0; s.broke = 2; s.ground = false; s.lead = rank === 0;
+      s.state = "fly"; s.age = 0; s.gone = 0; s.power = power; s.spin = rand(0, TAU); s.shed = 0; s.broke = 2; s.ground = false; s.lead = rank === 0; s.count = 0;
       s.target = found.length ? found[rank % found.length] : undefined;
-      s.p.copy(held[i].scale.x > 0.5 ? held[i].position : FX.palm);
-      if (held[i].scale.x > 0.5) adjust(s.p, cardQ.copy(held[i].quaternion), CARD_KEYS.throw, 1);
+      // From where the fingers have it at this moment (the pose's CardPlace is already in that).
+      const inHand = i < shownFan;
+      s.p.copy(inHand ? held[i].position : FX.palm); s.size = inHand ? held[i].scale.x : 1;
+      mark(s, s.p);
       s.goal.copy(s.target ? s.target.at : goal);
       // Spread: they leave wide of each other and curve in (or keep their spread, where there is nothing to curve to).
       if (!s.target) s.goal.addScaledVector(camX, side * 0.1 * Math.max(4, s.goal.distanceTo(s.p)));
       s.dir.subVectors(s.goal, s.p).normalize();
-      if (s.target) s.dir.addScaledVector(camX, side * 0.17 + (n === 1 ? 0.05 : 0)).addScaledVector(camY, 0.05 + 0.03 * Math.abs(side)).normalize();
+      // (The sweep flings it outward first.)
+      if (s.target) s.dir.addScaledVector(camX, side * 0.26 + (CARD.style ? 0.24 : n === 1 ? 0.03 : 0)).addScaledVector(camY, (CARD.style ? 0.01 : 0.05) + 0.03 * Math.abs(side)).normalize();
       // Its flat: banked, so that the eye sees an ellipse of it and not a line.
-      s.normal.copy(Y).addScaledVector(fwd, -0.75).addScaledVector(camX, -side * 0.28 - 0.15).normalize();
+      // The sweep's flies flat, spinning about the upright.
+      if (CARD.style) s.normal.copy(Y).addScaledVector(fwd, -0.22).addScaledVector(camX, -side * 0.12).normalize();
+      else s.normal.copy(Y).addScaledVector(fwd, -0.75).addScaledVector(camX, -side * 0.28 - 0.15).normalize();
     }
     fwip(power, n);
+    // The release: the world holds its breath, the eye is jerked after the card, the air at the hand rings.
+    const M = CARD_MOTION, hard = 0.7 + 0.6 * power;
+    FX.stop = Math.max(FX.stop, M.stop * (0.7 + 0.5 * power)); FX.shake = Math.min(1, FX.shake + 0.16 + 0.14 * power); FX.busy = Math.max(FX.busy, 2);
+    // Toward where the hand is going: the flick ends to the left, the sweep to the right.
+    FX.kick.pitch = -M.kick * DEG * hard * (CARD.style ? 0.3 : 1); FX.kick.yaw = M.kick * DEG * hard * (CARD.style ? -1.2 : 0.8); FX.kick.age = 0;
+    FX.punch.fov = M.punch * hard; FX.punch.age = 0;
+    released.copy(shownFan ? held[0].position : FX.palm); rippleAge = 0; ripplePower = power;
   }
+
+  // ------------------------------------------------------------ the path a card has cut, and the warped air along it
+
+  function mark(s: Shot, at: THREE.Vector3) { const i = (s.count % PATH) * 4; s.path[i] = at.x; s.path[i + 1] = at.y; s.path[i + 2] = at.z; s.path[i + 3] = real; s.count++; }
+  const released = v3(); let rippleAge = 9, ripplePower = 0;
+  const e0 = v3(), e1 = v3(), e2 = v3(), seenAt = v3(), tail = v3(), middle = v3(), head = v3();
+  /** Point `n` of a shot's path, counted from its throw. */
+  const point = (s: Shot, n: number, out: THREE.Vector3) => out.fromArray(s.path, (n % PATH) * 4);
+  /** Where in the picture (0 to 1, y down) a point of the world is, x widened to the picture's shape; `z` how far before the eye (m). A point behind is brought to just before it, along the line to `other`. */
+  function onScreen(p: THREE.Vector3, other: THREE.Vector3, out: THREE.Vector3) {
+    out.copy(p).applyMatrix4(camera.matrixWorldInverse);
+    if (out.z > -0.15) { seenAt.copy(other).applyMatrix4(camera.matrixWorldInverse); if (seenAt.z > -0.15) return false; out.lerp(seenAt, (out.z + 0.15) / (out.z - seenAt.z)); }
+    const far = -out.z; out.applyMatrix4(camera.projectionMatrix);
+    out.set((out.x + 1) / 2 * camera.aspect, (1 - out.y) / 2, far); return true;
+  }
+  /* Once the eye is where this picture is taken from: the warped air's lines, and the ripple. */
+  FX.frame.push(() => {
+    const M = CARD_MOTION, life = Math.max(0.05, M.trailLife);
+    camera.updateMatrixWorld();
+    let used = 0;
+    const wide = (far: number) => Math.min(0.055, Math.max(0.012, 0.045 / Math.sqrt(far)));
+    const put = (from: THREE.Vector3, to: THREE.Vector3, k0: number, k1: number) => {
+      if (used >= SLICES.length || k0 + k1 <= 0.01) return;
+      if (!onScreen(from, to, e0) || !onScreen(to, from, e1)) return;
+      SLICES[used].line.value.set(e0.x, e0.y, e1.x, e1.y); SLICES[used].look.value.set(k0, k1, wide(e0.z), wide(e1.z)); used++;
+    };
+    for (const s of shots) {
+      if (!s.count) continue;
+      const last = s.count - 1; if (real - s.path[(last % PATH) * 4 + 3] >= life) continue;
+      let first = last; const oldest = Math.max(0, s.count - PATH);
+      while (first > oldest && real - s.path[((first - 1) % PATH) * 4 + 3] < life) first--;
+      if (first === last) { if (last === oldest) continue; first = last - 1; }
+      const half = (first + last) >> 1;
+      point(s, first, tail); point(s, half, middle); point(s, last, head);
+      const k = (n: number) => M.trail * Math.max(0, 1 - (real - s.path[(n % PATH) * 4 + 3]) / life);
+      put(head, middle, k(last), k(half)); if (half !== first) put(middle, tail, k(half), k(first) * 0.6);
+    }
+    for (let i = used; i < SLICES.length; i++) SLICES[i].look.value.set(0, 0, 0.01, 0.01);
+    const x = rippleAge / 0.2;
+    if (x < 1 && onScreen(released, released, e2)) { (WARP.shockAt.value as THREE.Vector2).set(e2.x / camera.aspect, e2.y); WARP.shockRadius.value = 0.02 + 0.22 * (1 - (1 - x) ** 2) * (1 + 0.4 * ripplePower); WARP.shock.value = M.ripple * (1 - x) ** 1.5; }
+    else WARP.shock.value = 0;
+  });
 
   /** The card meets a target (or the street): it sticks there, and bursts a moment later. */
   function stick(s: Shot, t: Target | undefined, at: THREE.Vector3) {
@@ -506,28 +605,32 @@ export async function sakuraCards(town: Town): Promise<System> {
       if (s.age >= (s.ground ? 0.45 : STICK)) release(s);
       return;
     }
-    const step_ = SPEED * dt;
+    const step_ = CARD_MOTION.speed * dt;
     if (s.target) { if (s.target.alive) s.goal.copy(s.target.at); else s.target = undefined; }
-    // It turns toward what it is after, harder the longer it has flown, so that it cannot miss for ever.
-    a.subVectors(s.goal, s.p); const left = a.length();
-    if (s.target || s.age < 0.1) s.dir.lerp(a.divideScalar(left || 1), 1 - Math.exp(-dt * (3 + s.age * 55 + (left < 3 ? 25 : 0)))).normalize();
+    const last = ((s.count - 1) % PATH) * 4; let apart = last >= 0 ? Math.hypot(s.p.x - s.path[last], s.p.y - s.path[last + 1], s.p.z - s.path[last + 2]) : 0;
     for (let done = 0; done < step_;) {
-      const piece = Math.min(0.35, step_ - done); done += piece; b.copy(s.p); s.p.addScaledVector(s.dir, piece); s.gone += piece;
+      const piece = Math.min(0.35, step_ - done); done += piece;
+      // It turns toward what it is after, harder the farther it has flown, so that it cannot miss for ever: by the way gone, not the time, so the curve is one at any speed.
+      a.subVectors(s.goal, s.p); const left = a.length(), flown = s.gone / PACE;
+      if (s.target || flown < 0.1) s.dir.lerp(a.divideScalar(left || 1), 1 - Math.exp(-piece / PACE * (3 + flown * 55 + (left < 3 ? 25 : 0)))).normalize();
+      b.copy(s.p); s.p.addScaledVector(s.dir, piece); s.gone += piece; apart += piece;
+      if (apart >= APART) { apart = 0; mark(s, s.p); }
       // What it meets on the way: its own mark, or whoever is in the line.
       for (const t of TARGETS) {
         if (!t.alive) continue; const k = Math.max(0, Math.min(piece, c.subVectors(t.at, b).dot(s.dir))); c.copy(b).addScaledVector(s.dir, k);
         if (c.distanceTo(t.at) > (t === s.target ? Math.min(0.3, t.reach * 0.45) : t.reach * 0.6)) continue;
-        stick(s, t, c); return;
+        mark(s, c); stick(s, t, c); return;
       }
       const ground = floorAt(s.p.x, s.p.z);
-      if (s.p.y <= ground + 0.02) { s.p.y = ground + 0.03; stick(s, undefined, c.copy(s.p)); FX.breakAt?.(s.p.clone(), 0.5, s.power); puff(s.p, 8, 5); return; }
+      if (s.p.y <= ground + 0.02) { s.p.y = ground + 0.03; mark(s, s.p); stick(s, undefined, c.copy(s.p)); FX.breakAt?.(s.p.clone(), 0.5, s.power); puff(s.p, 8, 5); return; }
       // Street things it cuts through, low down (the middle card of a fan answers for them all).
       if (s.lead && s.gone >= s.broke && s.p.y - ground < 2.2) { s.broke = s.gone + 1.3; FX.breakAt?.(s.p.clone(), 0.5, s.power); }
       // Petals peel off it as it goes.
       s.shed += piece;
-      for (; s.shed > 0.13; s.shed -= 0.13) { d_.copy(s.p).addScaledVector(s.dir, -s.shed); const p = petal(d_, rand(0.022, 0.042), rand(1.1, 2.4)); p.v.set(rand(-0.5, 0.5), rand(-0.35, 0.5), rand(-0.5, 0.5)); p.b.copy(s.dir).multiplyScalar(rand(0.5, 3.5)); }
-      if (Math.random() < piece * 3) speck(s.p.x, s.p.y, s.p.z, rand(0.004, 0.01), rand(0.3, 0.8));
+      for (; s.shed > 0.22; s.shed -= 0.22) { d_.copy(s.p).addScaledVector(s.dir, -s.shed); const p = petal(d_, rand(0.022, 0.042), rand(1.1, 2.4)); p.v.set(rand(-0.5, 0.5), rand(-0.35, 0.5), rand(-0.5, 0.5)); p.b.copy(s.dir).multiplyScalar(rand(0.5, 3.5)); }
+      if (Math.random() < piece * 1.5) speck(s.p.x, s.p.y, s.p.z, rand(0.004, 0.01), rand(0.3, 0.8));
     }
+    if (dt > 0) mark(s, s.p);
     if (s.gone >= RANGE || s.age > 2.5) { stick(s, undefined, c.copy(s.p)); release(s); }
   }
 
@@ -555,6 +658,9 @@ export async function sakuraCards(town: Town): Promise<System> {
 
   let real = 0, before = performance.now(), since = 9, shownFan = 0, nextFlourish = rand(4, 7), flourishing = -1, shed = 0, tint = 0, popped = true, caught = false, sizeNow = 1;
   const spread = [0, 0, 0, 0, 0];
+  const flatAt = v3(), along = v3(), flatN = v3(), sweptQ = new THREE.Quaternion();
+  /** A throw let go and not yet out of the fingers: how far it was charged. */
+  let pending: number | undefined;
   const pink = new THREE.Color(1, 0.22, 0.52), rose = new THREE.Color(1, 0.62, 0.78);
 
   /** The arc of a toss from one hand to the other, lying near flat and spinning. */
@@ -616,7 +722,7 @@ export async function sakuraCards(town: Town): Promise<System> {
   /** Draws what is in the hand. `dt` is real time. */
   function hand(dt: number, charge: number, preview: boolean) {
     const mine = SPELL.current === ME && FX.tips[1].lengthSq() > 0;
-    const busy = charge > 0 || since < 0.8 || preview;
+    const scrubbed = CARD.moment >= 0, busy = charge > 0 || since < 0.8 || preview || scrubbed || pending !== undefined;
     // The flourish: now and then, when nothing else is asked of the hands.
     if (CARD.play) { CARD.play = false; if (mine) { flourishing = 0; caught = false; } }
     if (!mine) { flourishing = -1; CARD.snap = 0; nextFlourish = rand(4, 7); }
@@ -635,19 +741,24 @@ export async function sakuraCards(town: Town): Promise<System> {
     CARD.inLeft = k >= m.toss + (m.catch - m.toss) * 0.7 && k < m.back + (m.settle - m.back) * 0.3;
     CARD.snap = Math.max(0, CARD.snap - dt / 0.12);
 
-    // Just thrown: the hand is empty, then a new card is drawn out of petals.
-    const n = !mine || since < 0.3 ? 0 : charge > 0 ? fanCount(charge) : 1;
+    // Let go: the cards stay between the fingers through the wind-up and the whip; then the hand is empty, and a new card is drawn out of petals.
+    const style = scrubbed ? CARD.momentStyle : CARD.style, power = scrubbed ? CARD.momentPower : pending ?? 0, release = throwRelease(power, style), winding = scrubbed ? CARD.moment <= release + 1e-4 : pending !== undefined;
+    const drawAt = throwRelease(0, style) + times(0, style).follow + times(0, style).hold, gone = scrubbed ? !winding && CARD.moment < drawAt : !winding && since < drawAt;
+    const n = !mine || gone ? 0 : winding ? fanCount(power) : charge > 0 ? fanCount(charge) : 1;
     CARD.fan = n;
     if (charge > 0 && !preview && (n > shownFan || shownFan === 0) && n > 0) { chime(n); FX.shake = Math.min(1, FX.shake + 0.03); }
     if (!n) { for (const h of held) h.scale.setScalar(1e-4); shownFan = 0; popped = false; return; }
     grip();
     if (n > shownFan && shownFan > 0) for (let i = shownFan; i < n; i++) { spread[i] = spread[i - 1]; flower(held[i - 1].position, 0.07, 0.25, 0.7); }
     shownFan = n;
-    const drawn = Math.min(1, (since - 0.3) / 0.16); sizeNow = drawn < 1 ? 0.3 + 0.7 * (1 - (1 - drawn) ** 3) : 1;
+    const drawn = winding || scrubbed ? 1 : Math.min(1, (since - drawAt) / 0.14); sizeNow = drawn < 1 ? 0.3 + 0.7 * (1 - (1 - drawn) ** 3) : 1;
     if (!popped && drawn > 0) { popped = true; if (since < 1) for (let i = 0; i < 6; i++) { const s = speck(rightAt.x + rand(-0.02, 0.02), rightAt.y + rand(0, 0.06), rightAt.z + rand(-0.02, 0.02), rand(0.002, 0.005), rand(0.2, 0.45)); s.v.multiplyScalar(0.6); } }
 
     // The fan opens card by card about the pinched corner.
-    const fanness = charge > 0 ? Math.min(1, charge * 1.4) : 0, grab = CARD_GRAB.card, fan = CARD_FAN.card;
+    const fanness = winding ? Math.min(1, power * 1.4) : charge > 0 ? Math.min(1, charge * 1.4) : 0, grab = CARD_GRAB.card, fan = CARD_FAN.card;
+    // In a throw: how much of the card is as the wind-up has it, and as it is when it leaves; the sweep's lies flat along the fingers.
+    const throwing = winding ? throwPhase(scrubbed ? CARD.moment : since, power, style) : undefined, going = Math.max(0, Math.min(1, throwing?.thrown ?? 0)), cocked = Math.min(1, throwing?.cock ?? 0) * (1 - going);
+    const flat = style && winding ? Math.min(1, cocked + going) : 0;
     for (let i = 0; i < 5; i++) {
       const h = held[i];
       if (i >= n) { h.scale.setScalar(1e-4); spread[i] = 0; continue; }
@@ -655,8 +766,14 @@ export async function sakuraCards(town: Town): Promise<System> {
       d_.copy(rightUp).applyAxisAngle(rightN, -spread[i]); stand(d_, rightN, h.quaternion);
       h.position.copy(rightAt).addScaledVector(d_, H * CARD_GRAB.lift).addScaledVector(rightN, i * 0.0016);
       adjust(h.position, h.quaternion, grab, 1 - fanness); adjust(h.position, h.quaternion, fan, fanness);
-      if (PREVIEW.state === "push") adjust(h.position, h.quaternion, CARD_KEYS.throw, 1);
-      h.scale.setScalar((grab.size + (fan.size - grab.size) * fanness) * sizeNow);
+      if (flat > 0) {
+        along.copy(RIGHT.along); flatN.copy(Y).applyQuaternion(camQ).addScaledVector(rightN, 0.55).normalize(); flatN.addScaledVector(along, -flatN.dot(along)).normalize(); along.applyAxisAngle(flatN, -spread[i]);
+        stand(along, flatN, sweptQ); flatAt.copy(rightAt).addScaledVector(along, H * 0.3).addScaledVector(flatN, i * 0.0016);
+        adjust(flatAt, sweptQ, grab, (1 - fanness) * (1 - flat)); h.position.lerp(flatAt, flat); h.quaternion.slerp(sweptQ, flat);
+      }
+      const keyA = style ? CARD_KEYS.chest : CARD_KEYS.cock, keyB = style ? CARD_KEYS.sweep : CARD_KEYS.throw;
+      adjust(h.position, h.quaternion, keyA, cocked); adjust(h.position, h.quaternion, keyB, going);
+      h.scale.setScalar((grab.size + (fan.size - grab.size) * fanness) * (1 + (keyA.size - 1) * cocked) * sizeNow);
       if (charge >= 1) { h.position.x += Math.sin(real * 47 + i * 2) * 0.0005; h.position.y += Math.sin(real * 53 + i) * 0.0005; }
     }
 
@@ -676,11 +793,13 @@ export async function sakuraCards(town: Town): Promise<System> {
 
   FX.casts.push(power => {
     if (SPELL.current !== ME) return;
-    throwCards(power); since = 0; CARD.thrown = 0; flourishing = -1; CARD.flourish = 0; CARD.part = ""; CARD.inLeft = false;
-    FX.shake = Math.min(1, FX.shake + 0.05 + 0.14 * power); FX.busy = Math.max(FX.busy, 2);
+    if (pending !== undefined) throwCards(pending);
+    // The two throws take turns.
+    CARD.style = CARD_MOTION.which ? (CARD_MOTION.which === 2 ? 1 : 0) : CARD.count++ % 2;
+    pending = power; since = 0; CARD.thrown = 0; flourishing = -1; CARD.flourish = 0; CARD.part = ""; CARD.inLeft = false; FX.busy = Math.max(FX.busy, 2);
   });
 
-  /* For testing. */ (globalThis as any).NEON_CARDS = { CARD, CARD_GRAB, CARD_FAN, CARD_KEYS, CARD_LEFT, FLOURISH, shots, petals: petalList, bits: bitList, burst: (x: number, y: number, z: number, p = 1, killed = false) => burst(v3(x, y, z), p, 1, killed),
+  /* For testing. */ (globalThis as any).NEON_CARDS = { CARD, CARD_MOTION, CARD_GRAB, CARD_FAN, CARD_KEYS, CARD_LEFT, FLOURISH, shots, petals: petalList, bits: bitList, burst: (x: number, y: number, z: number, p = 1, killed = false) => burst(v3(x, y, z), p, 1, killed),
     /** For the tuning panel: a burst (or a kill's) a few metres ahead. */
     preview: (killed: boolean) => { camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize(); const at = v3().copy(eye).addScaledVector(fwd, 7); at.y = floorAt(at.x, at.z) + 1.05; booms.length = 0; burst(at, 1, 1, killed); bloom(7, 1); } };
 
@@ -698,30 +817,41 @@ export async function sakuraCards(town: Town): Promise<System> {
       if (tint > 0.01 && (SPELL.current === ME || TINT.amount < tint)) { TINT.amount = tint; TINT.a.copy(pink).multiplyScalar(0.8); TINT.b.copy(rose); }
       uHeld.value = 1.05 + 0.7 * charge + (charge >= 1 ? 0.2 * Math.sin(real * 14) : 0);
 
-      for (const s of shots) if (s.state && dt > 0) fly(s, dt);
+      rippleAge += rd;
       hand(rd, charge, preview);
+      // The peak of the whip: it leaves the fingers.
+      if (pending !== undefined && since >= throwRelease(pending, CARD.style)) { throwCards(pending); pending = undefined; for (const h of held) h.scale.setScalar(1e-4); shownFan = 0; popped = false; }
+      for (const s of shots) if (s.state && dt > 0) fly(s, dt);
       // With the world stopped for tuning, a burst shown from the panel still moves.
       if (g.paused && PREVIEW.state) dt = passed;
       camX.set(1, 0, 0).applyQuaternion(camQ);
 
-      // Cards in flight: spinning flat, each with its streak.
+      // Cards in flight: a blur of spin, and the line each has cut, which outlives it a moment.
+      const linger = Math.max(0.02, CARD_MOTION.streakLife);
       for (let i = 0; i < shots.length; i++) {
         const s = shots[i];
-        if (!s.state) { streaks.hide(i); continue; }
+        for (let j = 0; j < PATH; j++) {
+          const slot = i * PATH + j, n = s.count - 1 - j;
+          if (n < 1 || j >= PATH - 1) { streaks.hide(slot); continue; }
+          const k = 1 - (real - s.path[(n % PATH) * 4 + 3]) / linger;
+          if (k <= 0) { streaks.hide(slot); continue; }
+          point(s, n, d_); point(s, n - 1, q_); b.subVectors(d_, q_); const long = b.length();
+          if (long < 0.02) { streaks.hide(slot); continue; }
+          mid.copy(d_).add(q_).multiplyScalar(0.5); a.subVectors(eye, mid); const far = a.length(); c.crossVectors(b, a).normalize(); a.crossVectors(b, c).normalize();
+          matrix.makeBasis(b.multiplyScalar(1.03), c.multiplyScalar(Math.min(0.11, 0.006 + far * 0.008) * (0.3 + 0.7 * k) * (1 + 0.4 * s.power)), a).setPosition(mid);
+          streaks.set(slot, matrix, Math.min(1, k * 1.5));
+        }
+        if (!s.state) { whirls.hide(i); continue; }
         s.mesh.position.copy(s.p);
         if (s.state === "fly") {
-          s.spin += dt * 63; s.mesh.quaternion.setFromUnitVectors(Z, s.normal).multiply(spin.setFromAxisAngle(Z, s.spin)); s.mesh.scale.setScalar(Math.min(2.1, 1 + s.gone * 0.14));
-          const long = Math.min(2.6, s.gone * 0.8);
-          if (long < 0.05) { streaks.hide(i); continue; }
-          a.subVectors(eye, s.p); b.crossVectors(s.dir, a).normalize(); c.crossVectors(s.dir, b);
-          matrix.makeBasis(d_.copy(s.dir).multiplyScalar(long), q_.copy(b).multiplyScalar(0.07 + 0.04 * s.power), c).setPosition(mid.copy(s.p).addScaledVector(s.dir, -long / 2));
-          streaks.set(i, matrix, 0.85);
+          s.spin += dt * 170; s.mesh.quaternion.setFromUnitVectors(Z, s.normal).multiply(spin.setFromAxisAngle(Z, s.spin)); const size = Math.min(2.1, s.size + s.gone * 0.2); s.mesh.scale.setScalar(size);
+          whirls.set(i, matrix.compose(s.p, quat.setFromUnitVectors(Z, s.normal), scale.setScalar(H * 0.66 * size)), Math.min(0.9, s.gone * 0.5));
         } else {
           // Stuck: stood edge-first in what it hit, trembling, brighter.
           stand(Y, d_.subVectors(eye, s.p).normalize(), s.mesh.quaternion);
           s.mesh.quaternion.multiply(spin.setFromAxisAngle(Z, 0.6 + Math.sin(s.age * 90) * 0.12 * Math.max(0, 1 - s.age * 5))).multiply(spin.setFromAxisAngle(Y, 0.5));
           s.mesh.scale.setScalar(1.5);
-          streaks.hide(i);
+          whirls.hide(i);
         }
       }
 
@@ -823,7 +953,7 @@ export async function sakuraCards(town: Town): Promise<System> {
         quat.copy(camQ).multiply(spin.setFromAxisAngle(Z, f.roll));
         slashes.set(i, matrix.compose(f.p, quat, scale.set(Math.max(0.01, long), 0.045 * (1 - k) + 0.004, 1)), 1 - k * k);
       }
-      for (const m of [petals, bits, dust, flowers, slashes, streaks]) m.send();
+      for (const m of [petals, bits, dust, flowers, slashes, streaks, whirls]) m.send();
       glowing *= Math.exp(-dt * 3);
       const inHand = SPELL.current === ME && charge > 0 ? 0.3 + 1.2 * charge * charge : 0;
       if (glowing < 1 && inHand) light.position.copy(FX.palm);

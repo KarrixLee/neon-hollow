@@ -143,6 +143,8 @@ function move(dt: number) {
   if (FX.recoil.age < 0.6) { const r = FX.recoil; r.age += dt; const k = (1 - Math.exp(-r.age * 70)) * Math.exp(-r.age * 8) * Math.cos(r.age * 7) / 0.68; camera.rotateX((1.2 + 3.6 * r.power) * Math.PI / 180 * k); camera.translateZ((0.04 + 0.12 * r.power) * k); }
   // A dash dips the eye and leans it the way it goes.
   { const k = rush(), side = dash.z * Math.cos(heading) - dash.x * Math.sin(heading); WARP.dash.value = k > 0.01 ? k : 0; camera.position.y -= 0.13 * k; camera.rotateZ(-side * 0.075 * k); }
+  // A card's throw jerks the eye after it: there in a frame or two, gone in a fifth of a second.
+  if (FX.kick.age < 0.5) { const a = FX.kick.age, k = (1 - Math.exp(-a * 70)) * Math.exp(-a * 15) * 1.6; camera.rotateY(FX.kick.yaw * k); camera.rotateX(FX.kick.pitch * k); FX.kick.age += dt; }
   // Knocked back: the head is thrown back, and comes up again.
   if (shove.age < 0.7) camera.rotateX(shove.tip * (1 - Math.exp(-shove.age * 40)) * Math.exp(-shove.age * 7));
   // Dizzy: the eye rolls and drifts, over where the player looks, which stays as it is.
@@ -199,7 +201,8 @@ town.renderer.setAnimationLoop((time: number) => {
   /* A hit stops the world (not the eye) for a moment; a spell that gathers slows it. */ slow += (Math.min(0.95, FX.slow) - slow) * (1 - Math.exp(-live * 20)); const world = (FX.stop > 0 ? live * 0.07 : live) * (1 - slow); FX.stop = Math.max(0, FX.stop - live);
   move(live); around(); for (const s of systems) s.update(s.live ? live : world, game); feel(live);
   // A dash's punch in the field of view, over what the hands have set, for this picture only.
-  const fov = camera.fov, punch = DASH.fov * rush() - 6 * curse.slow /* slowed, the view narrows */ + (FX.recoil.age < 0.6 ? (2 + 6 * FX.recoil.power) * (1 - Math.exp(-FX.recoil.age * 60)) * Math.exp(-FX.recoil.age * 10) : 0); if (Math.abs(punch) > 0.01) { camera.fov = fov + punch; camera.updateProjectionMatrix(); }
+  const fov = camera.fov, punch = DASH.fov * rush() - 6 * curse.slow /* slowed, the view narrows */ + (FX.recoil.age < 0.6 ? (2 + 6 * FX.recoil.power) * (1 - Math.exp(-FX.recoil.age * 60)) * Math.exp(-FX.recoil.age * 10) : 0) + (FX.punch.age < 0.4 ? FX.punch.fov * (1 - Math.exp(-FX.punch.age * 80)) * Math.exp(-FX.punch.age * 13) * 1.4 : 0); FX.punch.age += live; if (Math.abs(punch) > 0.01) { camera.fov = fov + punch; camera.updateProjectionMatrix(); }
+  for (const f of FX.frame) f();
   town.frame(dt, ready ? 2.5 : 30); if (Math.abs(punch) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (!ready && f > 8 && (town.there || now - opened > 90000)) {
     ready = true; town.complete(); $("#wait")?.setAttribute("hidden", ""); pause(true); console.log(`ready after ${((now - opened) / 1000).toFixed(1)} s`);
