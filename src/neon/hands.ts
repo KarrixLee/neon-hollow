@@ -102,7 +102,7 @@ export const CARD_TOSS = { at: v(0.17, -0.14, -0.36), F: v(-0.8, 0.55, -0.22), P
 export const CARD_BACK = { at: v(0.13, -0.13, -0.39), F: v(-0.5, 0.82, -0.28), P: v(-0.68, 0.05, -0.73), curl: [0, 0, 1.1, 1.2], spread: 0.16, thumb: 0.5, across: 0.25, rot: v(0, 0, 0) };
 /** The left hand catching it between two fingers, and twirling it. */
 export const CARD_CATCH = { at: v(-0.22, -0.14, -0.27), F: v(0.45, 0.85, -0.28), P: v(0.66, -0.05, -0.75), curl: [0.08, 0.14, 0.9, 1.02], spread: 0.1, thumb: 0.45, across: 0.3, rot: v(0, 0, 0) };
-export const CARD_TWIRL = { at: v(-0.11, -0.155, -0.37), F: v(0.25, 0.92, -0.3), P: v(0.45, 0.35, -0.82), curl: [0.02, 0.45, 0.95, 1.08], spread: 0.08, thumb: 0.35, across: 0.25, rot: v(0, 0, 0) };
+export const CARD_TWIRL = { at: v(-0.18, -0.145, -0.25), F: v(0.25, 0.92, -0.3), P: v(0.45, 0.35, -0.82), curl: [0.02, 0.45, 0.95, 1.08], spread: 0.08, thumb: 0.35, across: 0.25, rot: v(0, 0, 0) };
 type CardPose = { at: THREE.Vector3; F: THREE.Vector3; P: THREE.Vector3; rot: THREE.Vector3; curl: number[]; spread: number; thumb: number; across: number };
 /** Where a hand is in the flourish at `k`: from one pose to the next (undefined: whatever it would otherwise do), `x` of the way. */
 function cardKey(right: boolean, k: number): { a?: CardPose; b?: CardPose; x: number } {
