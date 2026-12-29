@@ -35,9 +35,9 @@ export const SWORD_GRIP = { reverse: 1, angle: v3(14, 0, 0), palm: v3(0.85, 0.03
 /** Standing: the blade held across the view, and the left hand's way along it (shares of the blade's length; `off` how far
  *  off its flat, m; seconds out, back and at rest; `turn` degrees the wrist turns now and then). The loop ends with a
  *  chiburi: `flick` where the blade is snapped to, and how long the flick and the way back take. */
-export const SWORD_IDLE = { pose: key([0.133, -0.028, -0.16], [16, -76, 90]), from: 0.08, to: 0.8, off: 0.022, out: 4.6, back: 2.3, rest: 1.4, turn: 70, flick: key([0.211, -0.156, -0.312], [78, 62, 90]), flickFor: 1.45, curl: [0.06, 0.04, 0.9, 1.05], thumb: 0.65, across: 0.45, spread: 0.02 };
-/** Ready: walking as in chudan (the point at the foe's throat), running with it low and trailing. */
-export const SWORD_READY = { walk: key([0.086, -0.164, -0.312], [52, -16, 0]), run: key([0.172, -0.179, -0.28], [72, 38, 20]) };
+export const SWORD_IDLE = { pose: key([0.133, -0.028, -0.16], [16, -76, -90]), from: 0.08, to: 0.8, off: 0.022, out: 4.6, back: 2.3, rest: 1.4, turn: 70, flick: key([0.211, -0.156, -0.312], [78, 62, 90]), flickFor: 1.45, curl: [0.06, 0.04, 0.9, 1.05], thumb: 0.65, across: 0.45, spread: 0.02 };
+/** Ready (standing and walking): held in reverse grip low on the right, the blade flat and pointing in across the view, edge up, the back of the hand to the eye; running, lower. */
+export const SWORD_READY = { walk: key([0.15, -0.115, -0.27], [30, -82, -90]), run: key([0.18, -0.17, -0.28], [22, -100, -90]) };
 /** The three cuts: from, to, and how much further forward the blade leans halfway (degrees). */
 export const SWORD_CUTS = [
   { from: key([0.164, -0.031, -0.28], [-18, 48, 0]), to: key([-0.039, -0.195, -0.312], [52, -118, 0]), bow: 40 },
@@ -90,6 +90,7 @@ export const SWORD = {
   /** The fists' squeeze that stops a cut (0 to 1). */ squeeze: 0,
   /** In the swing itself: the blade is not drawn, its smear is. */ smearing: false,
   /** For testing: the action stands still where it is. */ frozen: false,
+  /** The left hand on the sword (0 to 1): off it when the blade is only held, on it to cut, gather, or wipe the blade. */ both: 0,
 };
 type Act = { index: number; t: number; hit: boolean; power: number; queued: boolean; ready: boolean; from: Frame };
 let act: Act | undefined, combo = 0, sinceCut = 9, idleClock = 0, still = 0, inspecting = 0, previewClock = 0, was = "";
@@ -126,7 +127,8 @@ export function swordStep(dt: number, gait: { moving: number; running: number; s
   if (INSPECT.want && SPELL.current === ME && !act && charge <= 0) { inspecting = cycle; idleClock = 0; still = Math.max(still, 0.5); }
   inspecting = act || charge > 0 ? 0 : Math.max(0, inspecting - dt);
   // What it does when nothing else is asked: idle across the view when standing, ready when on the move.
-  still = P === "idle" ? 1 : inspecting > 0 || (gait.moving < 0.15 && !act && charge <= 0) ? Math.min(1, still + dt * (inspecting > 0 ? 4 : 1.6)) : Math.max(0, still - dt * 6);
+  // The blade-wipe plays only when asked (F); standing still the blade is just held, ready.
+  still = P === "idle" ? 1 : inspecting > 0 ? Math.min(1, still + dt * 4) : Math.max(0, still - dt * (gait.moving > 0.15 || act || charge > 0 ? 6 : 2.2));
   const before_ = idleClock % cycle;
   if (still <= 0) idleClock = 0; else idleClock += dt;
   const c = idleClock % cycle, k = smooth(still);
@@ -149,6 +151,8 @@ export function swordStep(dt: number, gait: { moving: number; running: number; s
   SWORD.along = c < I.out ? I.from + (I.to - I.from) * smooth(out) : I.to + (I.from - I.to) * smooth(home);
   const glideWant = act || charge > 0 || c > I.out + I.back ? 0 : k * smooth(c / 0.5) * (1 - 0.35 * Math.sin(Math.PI * home));
   SWORD.glide += (glideWant - SWORD.glide) * (1 - Math.exp(-dt * (act || charge > 0 ? 30 : 7)));
+  const bothWant = act || charge > 0 || SWORD.stance > 0 || still > 0.05 || SWORD_GRIP.reverse < 0.5 ? 1 : 0;
+  SWORD.both += (bothWant - SWORD.both) * (1 - Math.exp(-dt * (bothWant ? 22 : 6)));
   // Gathering: drawn back, trembling.
   if (SWORD.stance > 0) {
     toFrame(SWORD_CHARGE.pose, swingA); blend(target, swingA, SWORD.stance, target);

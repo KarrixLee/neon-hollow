@@ -3,7 +3,7 @@
 // panel (tune.ts), so what is posed here is what the game shows.
 import * as THREE from "three/webgpu";
 import { BRACE, GRAB, HANDS, THUMB_REST, holdHand, loadHands, type CardPose, type Hand } from "./hands.ts";
-import { CARD_FAN, CARD_GRAB, CARD_HIGH, CARD_KEYS, heldCard } from "./cards.ts";
+import { CARD_FAN, CARD_GRAB, CARD_HIGH, CARD_KEYS, fanPivot, heldCard } from "./cards.ts";
 import { followSaved, isHand, loadPoses, LOOK, POSE_STORE, poseJSON, savedJSON, POSES, STORE, write, plain, type Pose } from "./tune.ts";
 
 type Posed = CardPose & { joints: number[][]; splay: number[]; swing: number; off?: THREE.Vector3 };
@@ -54,7 +54,8 @@ function layCards() {
   }
   const g = CARD_GRAB, pinch = fan ? 1 : 0, mean = v(); for (const t of tips) mean.addScaledVector(t, 0.2);
   palm.copy(h.wristRest).applyMatrix4(h.group.matrixWorld).lerp(t1.copy(h.palmRest).applyMatrix4(h.group.matrixWorld), g.ball.x).lerp(mean, g.ball.y).addScaledVector(t2.copy(h.p).transformDirection(h.group.matrixWorld), g.ball.z * (HANDS.size.value as number));
-  rightAt.lerpVectors(tips[1], tips[2], 0.5).lerp(t1.lerpVectors(tips[0], tips[1], 0.25), pinch).lerp(palm, 0.08 * (1 - pinch));
+  fanPivot(palm, tips, t1.set(0, 0, 0), t3);
+  rightAt.lerpVectors(tips[1], tips[2], 0.5).lerp(palm, 0.08).lerp(t3, pinch);
   along.copy(h.f).transformDirection(h.group.matrixWorld); rightUp.copy(Y).lerp(along, g.follow * (1 - pinch)).normalize();
   rightN.copy(rightAt).negate().normalize().addScaledVector(X, -0.22).normalize(); rightUp.addScaledVector(rightN, -rightUp.dot(rightN)).normalize();
   const sweep = name === "cardChest" || name === "cardSweep";
@@ -253,4 +254,4 @@ addEventListener("keydown", e => {
 
 choose(current); frameHand();
 renderer.setAnimationLoop(() => { arrange(); aim(); renderer.render(scene, camera); placeDots(); });
-/* For testing. */ (globalThis as any).POSE = { view, dots, hand, THUMB_REST, choose: (name: string) => choose(list.find(p => p.name === name)!), pose: () => plain(current.pose as Pose) };
+/* For testing. */ (globalThis as any).POSE = { view, dots, hand, THUMB_REST, posed, refresh, pivot: rightAt, palm, choose: (name: string) => choose(list.find(p => p.name === name)!), pose: () => plain(current.pose as Pose) };

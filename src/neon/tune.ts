@@ -64,7 +64,7 @@ export const POSES: [name: string, title: string, pose: Pose, fields: Field[]][]
   ["spearThrow", "Rain Spear: throw (right hand after letting go)", SPEAR_THROW as unknown as Pose, [ROT, ["at", "Right wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.1, 0.005], [-0.6, 0, 0.005]], XYZ], ["hold", "Hold for (seconds)", [0.1, 2, 0.05]], ...FINGERS, ...DIRECTION]],
   ["cardHold", "Sakura Cards: hold (right hand, two fingers)", CARD_GRAB as unknown as Pose, [...card("card"), ["follow", "Card leans along the fingers", [0, 1, 0.01]], ["lift", "Card past the fingertips (card heights)", [-0.3, 0.8, 0.01]], ...HAND]],
   ["cardFan", "Sakura Cards: fan (full charge)", withCard(CARD_FANNED, CARD_FAN.card), [...card("card", "Fan in the fingers"), ...HAND]],
-  ["cardFanCards", "Sakura Cards: fan spread", CARD_FAN as unknown as Pose, [["angle", "Degrees between cards", [0, 30, 0.5]]]],
+  ["cardFanCards", "Sakura Cards: fan spread", CARD_FAN as unknown as Pose, [["angle", "Degrees between cards", [0, 30, 0.5]], ["pivot", "Pivot in the hand (m)", [[-0.1, 0.25, 0.002], [-0.15, 0.1, 0.002], [-0.04, 0.08, 0.001]], ["Along fingers", "Toward little finger", "Off palm"]]]],
   ["cardCock", "Sakura Cards: throw A, flick (wind-up)", withCard(CARD_COCK, CARD_KEYS.cock), [...card("card", "Card cocked back"), ...HAND]],
   ["cardThrow", "Sakura Cards: throw A, flick (release)", withCard(CARD_THROW, CARD_KEYS.throw), [...card("card", "Where the card leaves from"), ...HAND]],
   ["cardFollow", "Sakura Cards: throw A, flick (follow-through)", CARD_FOLLOW as unknown as Pose, HAND],

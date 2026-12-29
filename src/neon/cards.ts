@@ -30,7 +30,13 @@ const place = (roll = 0): CardPlace => ({ offset: v3(), rot: v3(0, 0, roll), siz
  *  along the fingers (0: upright in the picture), `lift` how far its middle is past the fingertips, in card heights. */
 export const CARD_GRAB = { ball: v3(0.72, 0.6, 0.02), at: v3(0.155, -0.165, -0.255), F: v3(-0.2, 0.95, -0.25), P: v3(-0.55, 0.05, -0.83), curl: [0.04, 0.02, 1.15, 1.2], spread: -0.05, thumb: 0.55, across: 0.3, rot: v3(), knead: 0, kneadSpeed: 1, pull: 0, pullSize: 0.25, follow: 0.34, lift: 0.35, card: { offset: v3(0.01, -0.018, 0.1), rot: v3(16, -38, -8), size: 0.58 } };
 /** The card at each other moment: fanned (`angle` degrees between neighbours), and at the flourish's four keys. */
-export const CARD_FAN = { angle: 13, /* Smaller, since the fan is held close. */ card: { ...place(), size: 0.85 } };
+const pa = new THREE.Vector3(), ps = new THREE.Vector3(), pn = new THREE.Vector3();
+/** The fan's pivot (CARD_FAN.pivot) from the palm and fingertips, in whatever space they are in; the eye says which way the palm faces. */
+export function fanPivot(palm: THREE.Vector3, tips: THREE.Vector3[], eye: THREE.Vector3, out: THREE.Vector3) {
+  pa.lerpVectors(tips[1], tips[2], 0.5).sub(palm).normalize(); ps.subVectors(tips[4], tips[1]); ps.addScaledVector(pa, -ps.dot(pa)).normalize(); pn.crossVectors(pa, ps); if (pn.dot(out.subVectors(eye, palm)) < 0) pn.negate();
+  const k = CARD_FAN.pivot; return out.copy(palm).addScaledVector(pa, k.x).addScaledVector(ps, k.y).addScaledVector(pn, k.z);
+}
+export const CARD_FAN = { angle: 13, /* Where the fan turns about, in the hand: along the fingers, across toward the little finger, off the palm (m), from the palm; the thumb is free to press it there. */ pivot: v3(-0.008, -0.022, 0.002), /* Smaller, since the fan is held close. */ card: { ...place(), size: 0.85 } };
 export const CARD_KEYS = { toss: place(), catch: place(), twirl: place(), back: place(), throw: { offset: v3(0.098, 0, 0.072), rot: v3(-10, -28, -5), size: 1 }, /** The throws: cocked back in the flick's wind-up, set flat before the chest, and leaving at the end of the sweep. */ cock: { offset: v3(), rot: v3(32, 0, -24), size: 1 } as CardPlace, chest: place(), sweep: { offset: v3(), rot: v3(22, 0, 55), size: 1 } as CardPlace };
 /** The two throws, as an anime has them, taken in turn: the flick (0: cocked by the cheek, whipped down across) and the chest
  *  sweep (1: the card set flat before the chest, slashed out to the side). `which` 0 takes them in turn, 1 only the flick, 2 only
@@ -653,8 +659,10 @@ export async function sakuraCards(town: Town): Promise<System> {
     turn.multiply(spin.setFromEuler(turnE.set(p.rot.x * DEG * much, p.rot.y * DEG * much, -p.rot.z * DEG * much)));
   }
   /** Where the right hand pinches (the corner the fan turns about), and which way the card stands there. */
+  const fanAt = new THREE.Vector3();
   function grip(pinch = 0) {
-    /* One card is held between the index and middle fingers; a fan, as it opens, under the thumb that presses its corner (a little toward the index behind). */ rightAt.lerpVectors(FX.tips[1], FX.tips[2], 0.5).lerp(q_.lerpVectors(FX.tips[0], FX.tips[1], 0.25), pinch).lerp(FX.palm, 0.08 * (1 - pinch));
+    /* One card is held between the index and middle fingers; a fan, as it opens, under the thumb that presses its corner (a little toward the index behind). */ fanPivot(FX.palm, FX.tips, eye, fanAt);
+    rightAt.lerpVectors(FX.tips[1], FX.tips[2], 0.5).lerp(FX.palm, 0.08).lerp(fanAt, pinch);
     rightUp.copy(Y).applyQuaternion(camQ); /* One card leans with the fingers; a fan, as it opens, stands up. */ if (RIGHT.along.lengthSq() > 0.5) rightUp.lerp(RIGHT.along, CARD_GRAB.follow * (1 - pinch)).normalize();
     rightN.subVectors(eye, rightAt).normalize(); camX.set(1, 0, 0).applyQuaternion(camQ); rightN.addScaledVector(camX, -0.22).normalize();
     rightUp.addScaledVector(rightN, -rightUp.dot(rightN)).normalize();
