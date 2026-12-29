@@ -3,6 +3,9 @@
 import * as THREE from "three/webgpu";
 import { float, log2, luminance, max, mix, mrt, output, pass, screenSize, smoothstep, uniform, uv, vec2, vec3, vec4, velocity, uvec2, screenCoordinate, hash } from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
+import { ssr } from "three/addons/tsl/display/SSRNode.js";
+import { dot, getNormalFromDepth, getViewPosition, normalize, pow } from "three/tsl";
+import { world } from "./material.ts";
 import { createExposureMeter, createMotionResolve, createWhiteBalance } from "@threert/three/hybrid";
 
 /** Fitted to what 65 photographs of Tokyo streets measure - how bright their darkest, middle and brightest parts are, how
@@ -19,7 +22,9 @@ export const CAMERA = {
 };
 /** A grade a game may lay over the film (src/neon/tune.ts): shadows towards one colour, what is bright towards another. 0 leaves TokyoRT as it was. */
 export const GRADE = { amount: uniform(0), shadows: uniform(new THREE.Color(0.2, 0.75, 1)), lights: uniform(new THREE.Color(1, 0.3, 0.8)) };
-export type PictureOptions = Partial<typeof CAMERA> & { /** The light itself, for fitting the camera. */ raw?: boolean };
+/** Reflections of the street in what is wet and faces up, traced in the picture (Neon Hollow): how strong, and how rough the water is. */
+export const REFLECT = { strength: uniform(1), rough: uniform(0.12) };
+export type PictureOptions = Partial<typeof CAMERA> & { /** Screen-space reflections on wet ground: for a browser, which traces no rays. */ reflections?: boolean; /** The light itself, for fitting the camera. */ raw?: boolean };
 export class Picture {
   /** No two cameras agree on what is white: how much more red, green and blue this one sees. */ readonly own = uniform(new THREE.Vector3(1, 1, 1));
   private readonly pipeline: THREE.RenderPipeline; private readonly view: ReturnType<typeof pass>; private readonly meter: ReturnType<typeof createExposureMeter>; private readonly balance: ReturnType<typeof createWhiteBalance>; private readonly resolve: ReturnType<typeof createMotionResolve>; private readonly level = uniform(1); private readonly bias = uniform(1); private readonly frame = uniform(0, "uint"); /** 1 by day, 0 at night. */ private readonly day = uniform(1); /** The colour of the light, as far as the camera takes it for white. */ private readonly white = uniform(new THREE.Vector3(1, 1, 1));
@@ -27,12 +32,20 @@ export class Picture {
     const { key, adapt, local, contrast: a, white: hi, shoulder, black, each, saturation, faint, warm, tint, crisp, glow, grain, blots, even: greyed, cast, shade, deep, reach, balance, lift, from } = { ...CAMERA, ...options };
     const view = this.view = pass(scene, camera); view.setMRT(mrt({ output, velocity }));
     this.resolve = createMotionResolve(view.getTextureNode(), view.getTextureNode("depth"), view.getTextureNode("velocity"), camera);
-    const light = this.resolve.getTextureNode(); this.meter = createExposureMeter(light, { middleGrey: 0.2, minimum: 0.12, maximum: 128, brighten: 0.5, dim: 0.22 }); this.balance = createWhiteBalance(light, { strength: balance, limit: 0.7, settle: 0.8, reference: this.white.z.div(this.white.x) as any });
+    const light = this.resolve.getTextureNode(); this.camera = camera;
+    // What is wet and faces up mirrors what is on the screen: normals from the depth, rays marched through it at half size.
+    let mirrored: any = vec3(0);
+    if (options.reflections) {
+      const depth: any = view.getTextureNode("depth"), inverse: any = uniform(camera.projectionMatrixInverse), normal: any = getNormalFromDepth(uv(), depth.value, inverse), up: any = smoothstep(0.86, 0.97, dot(normal, this.up)), wet: any = (world.wet as any).mul(up);
+      const traced: any = ssr(view.getTextureNode(), depth, normal, { metalnessNode: wet, roughnessNode: REFLECT.rough, camera }); traced.resolutionScale = 0.5; traced.maxDistance.value = 90; traced.thickness.value = 0.8; traced.quality.value = 0.55;
+      const toEye: any = normalize(getViewPosition(uv(), depth.sample(uv()).r, inverse)).negate(), fresnel: any = pow(dot(normal, toEye).clamp(0, 1).oneMinus(), 3).mul(0.85).add(0.15);
+      mirrored = traced.rgb.mul(wet).mul(fresnel).mul(REFLECT.strength);
+    } this.meter = createExposureMeter(light, { middleGrey: 0.2, minimum: 0.12, maximum: 128, brighten: 0.5, dim: 0.22 }); this.balance = createWhiteBalance(light, { strength: balance, limit: 0.7, settle: 0.8, reference: this.white.z.div(this.white.x) as any });
     // Equal steps for 16 stops, from 2^-10 to 2^6 times the grey of open ground.
     if (options.raw) { this.pipeline = new THREE.RenderPipeline(renderer, vec4(log2(light.rgb.mul(this.level).div(this.white).max(1e-5)).add(10).div(16).clamp(0, 1), 1)); this.pipeline.outputColorTransform = false; return; }
     // `level` is the exposure of open ground at this hour. At night what is dark stays so.
     const by = (day: number, night: number) => mix(float(night), float(day), this.day), /* At night it does not go as far: what is dark stays so. */ whole: any = this.meter.gain.min(by(128, 24)), evened: any = this.meter.localGain({ strength: Math.max(local, 1e-3), shadows: 3, highlights: 1.4 }).div(this.meter.gain), parts = evened.mul((log2 as any)(evened).div(Math.max(local, 1e-3)).sub(from).clamp(0, 5).mul(this.day.mul(lift)).exp2());
-    const gain = whole.mul(parts).mul(this.level.div(whole).pow(by(1 - adapt, 0.62))).mul(this.bias).mul(key / 0.2), seen = light.rgb.mul(gain), shines = (glow ? seen.add(bloom(vec4(seen.min(24), 1), glow, 0.55, 1.1).rgb) : seen).div(this.white).mul(mix(vec3(1), this.balance.gain, this.day)).mul(this.own).mul(vec3(1 + warm, 1 - tint, 1 - warm));
+    const gain = whole.mul(parts).mul(this.level.div(whole).pow(by(1 - adapt, 0.62))).mul(this.bias).mul(key / 0.2), seen = light.rgb.add(mirrored).mul(gain), shines = (glow ? seen.add(bloom(vec4(seen.min(24), 1), glow, 0.55, 1.1).rgb) : seen).div(this.white).mul(mix(vec3(1), this.balance.gain, this.day)).mul(this.own).mul(vec3(1 + warm, 1 - tint, 1 - warm));
     // Through (black, 0), middle grey and (white, 1), with a toe and a shoulder: the curve of T. Lottes, "Advanced Techniques and Optimization of HDR Color Pipelines", GDC 2016.
     const mid = 0.18, A = hi ** (a * shoulder), M = mid ** (a * shoulder), b = (hi ** a * mid - mid ** a) / ((A - M) * mid), c = (A * mid ** a - hi ** a * M * mid) / ((A - M) * mid), stretch = mid / (mid - black);
     // No `Fn` round this: the renderer looks for the scene's pass in what the picture is made of, and does not look into functions.
@@ -46,6 +59,7 @@ export class Picture {
     const L: any = luminance(grainy), graded: any = mix(grainy, grainy.mul(mix(GRADE.shadows as any, GRADE.lights as any, smoothstep(0.05, 0.6, L)).mul(1.6)), (GRADE.amount as any).mul(smoothstep(0.0, 0.04, L)));
     this.pipeline = new THREE.RenderPipeline(renderer, vec4((max as any)(graded.add(noise.mul(by(1, 1.7)).mul(grain * 3 / 116).mul(Y.pow(2 / 3)).mul(Y.mul(-0.55).add(1))), 0), 1));
   }
+  /** Up, as the camera sees it: for what faces up. */ private readonly up = uniform(new THREE.Vector3(0, 1, 0)); private camera!: THREE.Camera;
   /** Draws the scene with a share of the window's pixels along each edge, where nothing else does that. What is put together over time still has all of them. */
   set share(s: number) { this.view.setResolutionScale(s); }
   /** After a cut: nothing of the last picture is worth keeping. */
@@ -53,6 +67,6 @@ export class Picture {
   /** `light`: what falls on open ground. */
   render(dt: number, level: number, bias: number, night = 0, light?: THREE.Color) {
     if (light) { const grey = Math.max(1e-6, 0.2126 * light.r + 0.7152 * light.g + 0.0722 * light.b), /* A camera takes the colour of a day's light for white, and half of what the evening adds to it. */ to = (v: number) => { const e = Math.log(Math.max(1e-3, v / grey)), all = Math.max(-0.18, Math.min(0.18, e)); return Math.exp((all + (e - all) * 0.45) * (1 - night)); }; this.white.value.set(to(light.r), to(light.g), to(light.b)); }
-    this.frame.value = (this.frame.value + 1) % 65536; this.level.value = level; this.day.value = 1 - night; this.bias.value = bias; this.meter.advance(dt); this.balance.advance(dt); this.pipeline.render();
+    this.up.value.set(0, 1, 0).transformDirection(this.camera.matrixWorldInverse); this.frame.value = (this.frame.value + 1) % 65536; this.level.value = level; this.day.value = 1 - night; this.bias.value = bias; this.meter.advance(dt); this.balance.advance(dt); this.pipeline.render();
   }
 }

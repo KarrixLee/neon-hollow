@@ -21,7 +21,8 @@ const options = {
   memoryMiB: deviceMemory >= 8 ? 1216 : 704, sharp: true, exposure: 0.78, flightMiB: 14, pixels: 2.5, dots: 2.6e6, near: 50, open: [180, 480, 1800] as [number, number, number], coarse: 0.5,
   /* No `move`: no cars and nobody on foot, and none of their files in the release. */ fov: 72,
   /* A cinematic night, not a phone's night mode: shadows are not evened out, blacks are deeper, colours stronger. */
-  picture: { local: 0.24, contrast: 1.95, black: 0.03, saturation: 1.28, faint: 1.7, warm: -0.13, tint: 0.05, glow: 0.07 },
+  picture: { local: 0.24, contrast: 1.95, black: 0.03, saturation: 1.28, faint: 1.7, warm: -0.13, tint: 0.05, glow: 0.07,
+    /* Less sharpening and grain: on distant windows they turn shimmer into sparkles. */ crisp: 0.55, grain: 0.25, blots: 0.3, reflections: true },
   hour: ARENA.hour, ...ARENA.weather, wet: 1,
   hybrid: { renderScale: innerWidth * innerHeight * devicePixelRatio ** 2 / 4 > 1600 * 900 * 1.02 ? 1 / 3 : innerWidth * devicePixelRatio > 1400 ? 0.5 : 0.5833, upscaler: "auto" },
 };
@@ -32,7 +33,8 @@ const { camera, net, city } = town, canvas = town.renderer.domElement, looks = t
 
 // The steps the frame rate may take, from sharpest to coarsest; a lower quality on patch begins further down.
 const steps = [[1, 1], [0.85, 1.1], [0.72, 1.2], [0.6, 1.3], [0.5, 1.5], [0.42, 1.8]].map(([share, p]) => ({ share, pixels: options.pixels * p }));
-const pace = new Pace(steps, quality === "low" ? 4 : quality === "medium" ? 3 : 2, s => { town.quality = s; });
+// On high it begins at full resolution: thin window frames twinkle when drawn smaller than a pixel. The pace still steps down if the frame rate needs it.
+const pace = new Pace(steps, quality === "low" ? 4 : quality === "medium" ? 2 : 0, s => { town.quality = s; });
 
 const at = new THREE.Vector3(ARENA.eye.x, 0, ARENA.eye.z), vel = new THREE.Vector3(), down = new Set<string>();
 const walls = new Walls((x, z) => net.height(x, z));
@@ -49,7 +51,7 @@ function walk(dt: number, x: number, z: number, run: boolean, jump: boolean) {
   if (d > ARENA.radius) { const back = (d - ARENA.radius) / d; at.x -= dx * back; at.z -= dz * back; }
   if (jump && stands) vel.y = 4.2; vel.y -= 9.8 * dt; at.y += vel.y * dt;
   const y = floor(at.x, at.z) + 1.64; if (at.y < y) { at.y += (y - at.y) * (1 - Math.exp(-dt * 14)); if (y - at.y > 0.3) at.y = y - 0.3; vel.y = Math.max(0, vel.y); }
-  const speed = Math.hypot(vel.x, vel.z); step += speed * dt * 1.9; return stands ? Math.min(1, speed / 3.2) * 0.03 : 0;
+  const speed = Math.hypot(vel.x, vel.z); step += speed * dt * 1.9; /* No head bob: the camera stays level while walking. */ return 0;
 }
 const dead = (v = 0) => { const a = Math.abs(v); return a < 0.15 ? 0 : Math.sign(v) * (a - 0.15) / 0.85; };
 function move(dt: number) {
