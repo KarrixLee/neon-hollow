@@ -116,6 +116,8 @@ export const CARD_LEFT = { tips: [0, 1, 2, 3, 4].map(() => v3()), seen: false };
 export const BURST = { size: 1, count: 1, hang: 1.5, glitch: 0.45 };
 /** Card size, metres: a poker card, 1.3 times. */
 const W = 0.082, H = 0.114, THICK = 0.0011;
+/** A card's height (m), for the posing page. */
+export const CARD_HIGH = H;
 /** Metres a second, how far at most, how long a card sticks before it bursts. */
 const RANGE = 45, STICK = 0.24, /** The pace at which the homing turns were set: they keep their shape at any speed. */ PACE = 40, /** Points kept of each card's path, and how far apart (m). */ PATH = 44, APART = 1.2;
 const fanCount = (charge: number) => 1 + Math.floor(Math.min(1, charge) * 4 + 1e-6);
@@ -187,6 +189,8 @@ function cardMaterial(base: THREE.Texture, lit: THREE.Texture, depthTest: boolea
   m.colorNode = mix(front, rim, edge);
   return m;
 }
+/** One card as it is held, by itself (the posing page); `order` as the held ones', from 990. */
+export function heldCard(order = 990) { return plain(new THREE.Mesh(cardShape(), cardMaterial(face(false), face(true), false, uniform(1.1) as N)), order); }
 
 // ---------------------------------------------------------------- petals and light
 
