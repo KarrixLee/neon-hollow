@@ -1,44 +1,79 @@
-// Rain Spear, the second spell: a javelin made of the rain itself. While it is held, the rain round the hand slows, hangs
-// in mid-air and streams into the raised right hand, where a spear of water grows; let go, it flies straight along the
-// view, through whatever it can, and bursts on the wet ground.
-// It draws with its own few meshes (drops, mist, ripples, the spear) and one light. It does not make a second `Effects`:
-// that writes the picture's blast, glitch and heat every frame, and two would overwrite each other.
+// Rain Spear, the second spell: a javelin made of the rain itself, deep-sea water at night (ultramarine, violet, a white-hot
+// line in it). While it is held, the world slows, water winds into the raised right hand in ribbons, and a spear forms out
+// from the grip; let go, it flies straight along the view, through whatever it can, and stands a column of water where it lands.
+// It draws with its own few meshes (spear, ribbons, hoops, spikes, columns, glints, drops, mist, ripples) and one light. It does
+// not make a second `Effects`: that writes the picture's blast, glitch and heat every frame, and two would overwrite each other.
+// Everything is made at the start and kept in the scene, so that nothing is compiled when the spell is first cast.
 import * as THREE from "three/webgpu";
-import { abs, attribute, float, mix, normalLocal, normalView, normalize, positionLocal, positionView, pow, sin, smoothstep, dot, time, uv, vec2, vec3 } from "three/tsl";
+import { abs, attribute, dot, exp, float, mix, normalLocal, normalView, normalize, positionGeometry, positionLocal, positionView, pow, sin, smoothstep, step, time, uniform, uv, vec2, vec3 } from "three/tsl";
 import type { Town } from "../town.ts";
+import { WARP } from "../picture.ts";
 import { noise, rand } from "./effects.ts";
-import { FX, SPELL, TARGETS, hit, type Target } from "./fx.ts";
+import { FX, SPELL, TARGETS, hit, impact, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
-import { PREVIEW } from "./hands.ts";
+import { PREVIEW, RIGHT, SPEAR_GRAB, TINT } from "./hands.ts";
 import { spearHiss, spearReady, spearThrow, splash } from "./sound.ts";
 
 type N = any;
 const ME = 1; SPELL.count = Math.max(SPELL.count, 2);
+const TAU = Math.PI * 2;
 
 /** Flight: metres a second, how far at most, and how long the arm whips before the spear leaves it. */
 const SPEED = 60, RANGE = 45, WHIP = 0.07;
+/** How slow the world goes at a full gathering (FX.slow). */
+const SLOW = 0.55;
 /** How long the spear is in the hand, m, at a charge of 0 to 1. */
-const lengthAt = (charge: number) => 0.3 + 1.1 * charge;
-/** The held spear: which way it points (camera's space), how far along it the hand grips it from the tail, and its thickest radius. */
-const HOLD = { dir: new THREE.Vector3(-0.27, 0.16, -0.95).normalize(), grip: 0.36, radius: 0.021 };
+const lengthAt = (charge: number) => (0.45 + 1.05 * charge) * SPEAR_GRAB.length;
+/** Its thickest radius (the blade's), m. */
+const radiusNow = () => 0.025 * SPEAR_GRAB.thickness;
+/** Which way it points before the hand has turned to hold it (camera's space). */
+const READY = new THREE.Vector3(-0.27, 0.16, -0.95).normalize();
 
-/** A spindle of water along +y from 0 (tail) to 1 (tip), 1 thick at its thickest. */
-function spindle() {
-  const profile: [number, number][] = [[0, 0], [0.03, 0.16], [0.14, 0.34], [0.4, 0.46], [0.62, 0.55], [0.74, 1], [0.82, 0.8], [0.91, 0.4], [1, 0]];
-  return new THREE.LatheGeometry(profile.map(([y, r]) => new THREE.Vector2(r, y)), 14);
+/** The colours, from one hue: the dark body, the glow round it, and what is almost white. */
+const DEEP = new THREE.Color(), GLOW = new THREE.Color(), HIGH = new THREE.Color();
+const uDeep = uniform(new THREE.Color()), uGlow = uniform(new THREE.Color()), uHigh = uniform(new THREE.Color());
+function palette(hue: number) {
+  const h = hue / 360;
+  DEEP.setHSL(h, 1, 0.36); GLOW.setHSL((h + 0.028) % 1, 1, 0.52); HIGH.setHSL((h + 0.97) % 1, 0.9, 0.8);
+  (uDeep.value as THREE.Color).copy(DEEP); (uGlow.value as THREE.Color).copy(GLOW); (uHigh.value as THREE.Color).copy(HIGH);
 }
-/** Glassy water: a dark core to see through, a bright rim that catches the city (cyan from one side, magenta from the other), and light that runs along it. */
-function water(depthTest: boolean) {
-  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest, fog: false, side: THREE.DoubleSide });
+const deep: N = uDeep, glow: N = uGlow, high: N = uHigh;
+/** How squarely a surface is seen: 1 face on, 0 at its edge. */
+const facing = (): N => abs(dot(normalize(normalView as N), normalize((positionView as N).negate())));
+/** Gone right before the eye, where it would fill the picture. */
+const clearOfEye = (from: number, to: number): N => smoothstep(from, to, (positionView as N).z.negate());
+
+/** The spear along +y from 0 (tail) to 1 (tip), 1 thick at its thickest: a finial, a slim shaft, a collar and a leaf of a blade. */
+function spearShape() {
+  const profile: [number, number][] = [[0, 0], [0.018, 0.42], [0.045, 0.16], [0.1, 0.27], [0.4, 0.33], [0.64, 0.38], [0.66, 0.9], [0.69, 0.34], [0.73, 0.7], [0.785, 1.45], [0.84, 1.18], [0.92, 0.55], [1, 0]];
+  return new THREE.LatheGeometry(profile.map(([y, r]) => new THREE.Vector2(r, y)), 20);
+}
+/** How far the spear has formed: from the grip both ways. `made` is what is there, `front` the bright edge of it. */
+function forming(form: N, grip: N) {
+  const y: N = (positionLocal as N).y, up: N = step(grip, y);
+  const away: N = mix(grip.sub(y).div(grip.max(0.01)), y.sub(grip).div(float(1).sub(grip).max(0.01)), up);
+  const lead: N = form.mul(1.06).sub(away), edge: N = lead.mul(13);
+  return { made: smoothstep(0, 0.025, lead), front: exp(edge.mul(edge).negate()).mul(step(form, 0.999)) };
+}
+/** Water as deep as night: a dark sapphire body, violet at the rim, bands of light winding up it, a white-hot line within. */
+function water(depthTest: boolean, form: N, grip: N) {
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest, fog: false, side: THREE.FrontSide });
   const p: N = positionLocal, t: N = time, u: N = uv();
-  m.positionNode = p.add((normalLocal as N).mul(sin(p.y.mul(46).sub(t.mul(17)).add(p.x.mul(3))).mul(0.1).add(sin(p.y.mul(19).sub(t.mul(9)).add(p.z.mul(4))).mul(0.08))));
-  const facing: N = abs(dot(normalize(normalView as N), normalize((positionView as N).negate()))), rim: N = pow(float(1).sub(facing).clamp(0, 1), 2.4);
-  const flow: N = smoothstep(0.25, 0.75, noise(vec2(u.x.mul(2), u.y.mul(2.2).sub(t.mul(1.7))), "b"));
-  const neon: N = mix(vec3(0.25, 2, 2.9), vec3(1.6, 0.35, 1.5), smoothstep(0.55, 0.95, (normalView as N).x.negate()));
-  const glint: N = pow(facing, 14).mul(flow);
-  m.colorNode = vec3(0.01, 0.06, 0.11).add(neon.mul(rim.mul(1.5))).add(vec3(0.12, 0.75, 1.15).mul(flow.mul(0.4))).add(vec3(2.5, 3, 3.2).mul(glint));
-  /* Faded right before the eye, where the tail would fill the picture. */
-  m.opacityNode = float(0.3).add(rim.mul(0.75)).add(flow.mul(0.15)).add(glint).clamp(0, 1).mul(smoothstep(0.1, 0.3, (positionView as N).z.negate()));
+  m.positionNode = p.add((normalLocal as N).mul(sin(p.y.mul(46).sub(t.mul(17)).add(p.x.mul(3))).mul(0.09).add(sin(p.y.mul(19).sub(t.mul(9)).add(p.z.mul(4))).mul(0.07))));
+  const f: N = facing(), rim: N = pow(float(1).sub(f).clamp(0, 1), 1.8), { made, front } = forming(form, grip);
+  const flow: N = noise(vec2(u.x.mul(2), p.y.mul(2.6).sub(t.mul(1.9))), "g");
+  const bands: N = pow(sin(u.x.mul(TAU * 2).add(p.y.mul(31)).sub(t.mul(12)).add(flow.mul(2.5))).mul(0.5).add(0.5), 5);
+  const core: N = pow(f, 9), tip: N = smoothstep(0.86, 1, p.y);
+  m.colorNode = deep.mul(bands.mul(1.3).add(flow.mul(0.2).add(0.12))).add(glow.mul(rim.mul(1.35).add(bands.mul(f).mul(0.5)))).add(high.mul(core.mul(1.15).add(front.mul(4)).add(tip.mul(1.1))));
+  m.opacityNode = float(0.6).add(rim.mul(0.4)).add(bands.mul(0.3)).add(core).add(front).clamp(0, 1).mul(made).mul(clearOfEye(0.1, 0.3));
+  return m;
+}
+/** A soft sheath of light round the spear, so that it is seen end on too. */
+function sheath(depthTest: boolean, form: N, grip: N, most: number) {
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest, blending: THREE.AdditiveBlending, fog: false });
+  const y: N = (positionLocal as N).y;
+  m.colorNode = glow.mul(0.6).add(deep);
+  m.opacityNode = pow(facing(), 2.6).mul(most).mul(sin(y.mul(23).sub((time as N).mul(11))).mul(0.25).add(0.75)).mul(forming(form, grip).made).mul(clearOfEye(0.4, 1.6));
   return m;
 }
 
@@ -54,45 +89,123 @@ function pool(geometry: THREE.BufferGeometry, most: number, color: N, soft: N, o
   return { mesh, fade, most };
 }
 
+/** Ribbons of light that face the eye, filled anew every frame into one mesh (in the world, so the motion blur reads them right). */
+function ribbons(most: number) {
+  const g = new THREE.BufferGeometry(), pos = new Float32Array(most * 6), tint = new Float32Array(most * 8), uvs = new Float32Array(most * 4), index = new Uint32Array(most * 6);
+  const attr = [new THREE.BufferAttribute(pos, 3), new THREE.BufferAttribute(tint, 4), new THREE.BufferAttribute(uvs, 2)];
+  attr.forEach((a, i) => g.setAttribute(["position", "tint", "uv"][i], a.setUsage(THREE.DynamicDrawUsage)));
+  const idx = new THREE.BufferAttribute(index, 1).setUsage(THREE.DynamicDrawUsage); g.setIndex(idx); g.setDrawRange(0, 6);
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
+  const u: N = uv(), across: N = float(1).sub(abs(u.y.mul(2).sub(1))), t: N = attribute("tint", "vec4");
+  const dash: N = sin(u.x.mul(17).sub((time as N).mul(23))).mul(0.3).add(0.8);
+  m.colorNode = t.rgb.mul(dash).add(high.mul(pow(across, 8).mul(0.35)));
+  m.opacityNode = pow(across, 1.4).mul(t.a).mul(dash);
+  const mesh = ready_(new THREE.Mesh(g, m), 1001);
+  const side = new THREE.Vector3(), tangent = new THREE.Vector3(), view = new THREE.Vector3(), prev = new THREE.Vector3(), next = new THREE.Vector3(), here = new THREE.Vector3();
+  let points = 0, indices = 0;
+  return {
+    mesh,
+    begin() { points = 0; indices = 0; },
+    /** One ribbon of `n` points: `at(s)` for s from 0 to 1, with its half width and strength there. */
+    strip(n: number, eye: THREE.Vector3, at: (s: number, out: THREE.Vector3) => void, width: (s: number) => number, alpha: (s: number) => number, color: THREE.Color, bright: number, long = 1) {
+      if (points + n > most) return;
+      for (let i = 0; i < n; i++) {
+        const s = i / (n - 1), j = points + i; at(s, here); at(Math.max(0, s - 0.02), prev); at(Math.min(1, s + 0.02), next);
+        tangent.subVectors(next, prev); view.subVectors(eye, here); const near = Math.min(1, Math.max(0, view.length() - 0.25) / 0.8);
+        side.crossVectors(tangent, view).normalize().multiplyScalar(width(s));
+        pos.set([here.x - side.x, here.y - side.y, here.z - side.z, here.x + side.x, here.y + side.y, here.z + side.z], j * 6);
+        const a = alpha(s) * near; tint.set([color.r * bright, color.g * bright, color.b * bright, a, color.r * bright, color.g * bright, color.b * bright, a], j * 8);
+        uvs.set([s * long, 0, s * long, 1], j * 4);
+        if (i) { const v = (j - 1) * 2; index.set([v, v + 1, v + 3, v, v + 3, v + 2], indices); indices += 6; }
+      }
+      points += n;
+    },
+    end() {
+      if (!indices) { index.fill(0, 0, 6); indices = 6; }
+      g.setDrawRange(0, indices); for (const a of attr) a.needsUpdate = true; idx.needsUpdate = true;
+    },
+  };
+}
+
 /** A drop is falling (or thrown), braking to hang in the air, or on its way into the hand. */
 const FREE = 0, HANG = 1, IN = 2;
-type Drop = { on: boolean; mode: number; p: THREE.Vector3; v: THREE.Vector3; from: THREE.Vector3; age: number; life: number; size: number; fall: number; drag: number; swirl: number };
+type Drop = { on: boolean; mode: number; p: THREE.Vector3; v: THREE.Vector3; from: THREE.Vector3; age: number; life: number; size: number; fall: number; drag: number; swirl: number; /** The ground under it, looked up once, as it first comes down. */ ground: number };
 type Puff = { on: boolean; p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; size: number; grow: number; most: number };
 type Ripple = { on: boolean; p: THREE.Vector3; age: number; life: number; size: number; most: number };
-type Shot = { mesh: THREE.Mesh; on: boolean; head: THREE.Vector3; dir: THREE.Vector3; power: number; gone: number; broke: number; left: number; struck: Set<Target> };
+/** A ring of water in the air, square to `dir`, running out from `from` to `to` metres across. */
+type Hoop = { on: boolean; p: THREE.Vector3; dir: THREE.Vector3; age: number; life: number; from: number; to: number; most: number };
+type Spike = { turn: number; far: number; high: number; wide: number; wait: number; burst: boolean };
+type Burst = { on: boolean; p: THREE.Vector3; age: number; power: number; spikes: Spike[] };
+type Flash = { p: THREE.Vector3; age: number; life: number; size: number };
+type Shot = { mesh: THREE.Mesh; on: boolean; head: THREE.Vector3; dir: THREE.Vector3; from: THREE.Vector3; power: number; gone: number; broke: number; left: number; struck: Set<Target>; /** Its trail: how much is left of it once the spear is gone. */ trail: number; ringAt: number };
 
 export async function rainSpear(town: Town): Promise<System> {
   const { scene, camera, net } = town;
   const floor = (x: number, z: number) => net.height(x, z) + (net.kind(x, z) === 1 ? 0.15 : 0);
-  const geometry = spindle(), heldMaterial = water(false), flyMaterial = water(true);
-  const haloMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
-  haloMaterial.colorNode = vec3(0.3, 1.3, 1.9); haloMaterial.opacityNode = pow(abs(dot(normalize(normalView as N), normalize((positionView as N).negate()))), 2.5).mul(0.3).mul(smoothstep(0.5, 2.5, (positionView as N).z.negate()));
-  const held = ready_(new THREE.Mesh(geometry, heldMaterial), 1002); held.scale.setScalar(1e-4); scene.add(held);
-  const shots: Shot[] = Array.from({ length: 4 }, () => { const mesh = ready_(new THREE.Mesh(geometry, flyMaterial), 996); mesh.scale.setScalar(1e-4); scene.add(mesh); /* A soft sheath of light round it in flight, so that it is seen end on too. */ mesh.add(ready_(new THREE.Mesh(geometry, haloMaterial), 996)); mesh.children[0].scale.set(3.2, 1.04, 3.2); return { mesh, on: false, head: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), power: 0, gone: 0, broke: 0, left: 0, struck: new Set<Target>() }; });
+  palette(SPEAR_GRAB.hue);
 
-  const DROPS = 1400, MIST = 220, RIPPLES = 10, ORBIT = 34;
-  const drops = pool(new THREE.IcosahedronGeometry(1, 0), DROPS + ORBIT, vec3(0.7, 1.9, 2.6), float(1), 1003);
+  // The spear: in the hand (over it, forming), and in flight.
+  const geometry = spearShape(), uForm = uniform(1), uGrip = uniform(0.4);
+  const held = ready_(new THREE.Mesh(geometry, water(false, uForm, uGrip)), 1002); held.scale.setScalar(1e-4); scene.add(held);
+  const heldSheath = ready_(new THREE.Mesh(geometry, sheath(false, uForm, uGrip, 0.14)), 1001); heldSheath.scale.set(2.6, 1.02, 2.6); held.add(heldSheath);
+  const flyMaterial = water(true, float(1), float(0.5)), flySheath = sheath(true, float(1), float(0.5), 0.4);
+  const shots: Shot[] = Array.from({ length: 4 }, () => {
+    const mesh = ready_(new THREE.Mesh(geometry, flyMaterial), 996); mesh.scale.setScalar(1e-4); scene.add(mesh);
+    const s = ready_(new THREE.Mesh(geometry, flySheath), 996); s.scale.set(3.6, 1.06, 3.6); mesh.add(s);
+    return { mesh, on: false, head: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, -1), from: new THREE.Vector3(), power: 0, gone: 0, broke: 0, left: 0, struck: new Set<Target>(), trail: 0, ringAt: 0 };
+  });
+
+  const DROPS = 1800, MIST = 240, RIPPLES = 14, ORBIT = 34, HOOPS = 24, HELD_HOOPS = 4, BURSTS = 3, SPIKES = 12, FLASHES = 6, GLINTS = 1 + 4 + FLASHES;
+  const drops = pool(new THREE.IcosahedronGeometry(1, 0), DROPS + ORBIT, glow.mul(1.1).add(high.mul(0.4)), float(1), 1003);
   const round: N = (uv() as N).sub(0.5).length().mul(2);
-  const mist = pool(new THREE.PlaneGeometry(2, 2), MIST, vec3(0.3, 0.75, 1), pow(float(1).sub(round).clamp(0, 1), 1.7), 995);
+  const mist = pool(new THREE.PlaneGeometry(2, 2), MIST, deep.mul(0.9).add(glow.mul(0.7)).add(high.mul(0.08)), pow(float(1).sub(round).clamp(0, 1), 1.7), 995);
   const band: N = round.sub(0.82).div(0.13), inner: N = round.sub(0.5).div(0.07);
-  const ripples = pool(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), RIPPLES, vec3(0.45, 1.4, 1.9), float(1).sub(band.mul(band)).clamp(0, 1).add(float(1).sub(inner.mul(inner)).clamp(0, 1).mul(0.45)).clamp(0, 1), 988);
-  scene.add(drops.mesh, mist.mesh, ripples.mesh);
+  const ripples = pool(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), RIPPLES, glow.mul(1.4).add(high.mul(0.2)), float(1).sub(band.mul(band)).clamp(0, 1).add(float(1).sub(inner.mul(inner)).clamp(0, 1).mul(0.45)).clamp(0, 1), 988);
+  // Hoops: thin rings of water, rough with light that runs round them.
+  const around: N = sin((uv() as N).x.mul(TAU * 5).sub((time as N).mul(19))).mul(0.35).add(0.65);
+  const hoops = pool(new THREE.TorusGeometry(1, 0.034, 5, 64), HOOPS, glow.mul(1.3).add(deep).add(high.mul(pow(facing(), 4).mul(0.6))), around.mul(clearOfEye(0.25, 0.9)), 1000);
+  // Spikes that erupt round where it lands, and the column of water in the middle.
+  const su: N = uv();
+  const spikeRim: N = pow(float(1).sub(facing()).clamp(0, 1), 1.5);
+  const spikes = pool(new THREE.LatheGeometry([[1, 0], [0.62, 0.16], [0.4, 0.45], [0.18, 0.75], [0, 1]].map(([r, y]) => new THREE.Vector2(r, y)), 9), BURSTS * SPIKES,
+    deep.mul(1.6).add(glow.mul(spikeRim.mul(3))).add(high.mul(smoothstep(0.55, 1, (positionGeometry as N).y).mul(2))), spikeRim.mul(0.7).add(0.3), 992);
+  const streak: N = noise(vec2(su.x.mul(3), su.y.mul(1.6).sub((time as N).mul(2.6))), "g").mul(0.5).add(0.5), grain: N = noise(vec2(su.x.mul(7), su.y.mul(3).sub((time as N).mul(4.1))), "r").mul(0.5).add(0.5);
+  const columns = pool(new THREE.LatheGeometry([[1.7, 0], [0.8, 0.07], [0.55, 0.25], [0.45, 0.55], [0.62, 0.78], [0.5, 0.9], [0.06, 1]].map(([r, y]) => new THREE.Vector2(r, y)), 24), BURSTS * 2,
+    deep.mul(1.3).add(glow.mul(streak.mul(2.2))).add(high.mul(pow(grain, 4).mul(3))), smoothstep(0.3, 0.7, streak.mul(0.6).add(grain.mul(0.4))).mul(0.75).add(0.3).mul(float(1).sub((positionGeometry as N).y.mul(0.85))).mul(clearOfEye(0.5, 2)), 993);
+  // Glints: a star of light, facing the eye.
+  const q: N = (uv() as N).sub(0.5).mul(2);
+  const ray = (a: N, b: N): N => exp(abs(a).mul(-34)).mul(float(1).sub(abs(b)).clamp(0, 1).pow(2));
+  const halo: N = exp(q.length().mul(-7));
+  const glints = pool(new THREE.PlaneGeometry(2, 2), GLINTS, high.mul(1.5).mul(halo.add(ray(q.x, q.y)).add(ray(q.y, q.x))).add(glow.mul(1.2)), ray(q.x, q.y).add(ray(q.y, q.x)).add(halo.mul(1.3)).clamp(0, 1), 1004);
+  const trails = ribbons(900);
+  scene.add(drops.mesh, mist.mesh, ripples.mesh, hoops.mesh, spikes.mesh, columns.mesh, glints.mesh, trails.mesh);
   // There from the start, dark: a light that comes and goes would make every material of the city again.
-  const light = new THREE.PointLight(0x7fe0ff, 0, 24, 2); light.castShadow = false; scene.add(light); let flash = 0;
+  const light = new THREE.PointLight(GLOW, 0, 24, 2); light.castShadow = false; scene.add(light); let flash = 0;
 
-  const dropList: Drop[] = Array.from({ length: DROPS }, () => ({ on: false, mode: FREE, p: new THREE.Vector3(), v: new THREE.Vector3(), from: new THREE.Vector3(), age: 0, life: 1, size: 0.01, fall: 9.8, drag: 0, swirl: 0 }));
+  const dropList: Drop[] = Array.from({ length: DROPS }, () => ({ on: false, mode: FREE, p: new THREE.Vector3(), v: new THREE.Vector3(), from: new THREE.Vector3(), age: 0, life: 1, size: 0.01, fall: 9.8, drag: 0, swirl: 0, ground: NaN }));
   const puffs: Puff[] = Array.from({ length: MIST }, () => ({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), age: 0, life: 1, size: 0.1, grow: 0, most: 0 }));
   const rings: Ripple[] = Array.from({ length: RIPPLES }, () => ({ on: false, p: new THREE.Vector3(), age: 0, life: 1, size: 1, most: 1 }));
+  const hoopList: Hoop[] = Array.from({ length: HOOPS - HELD_HOOPS }, () => ({ on: false, p: new THREE.Vector3(), dir: new THREE.Vector3(0, 0, 1), age: 0, life: 1, from: 0, to: 1, most: 1 }));
+  const bursts: Burst[] = Array.from({ length: BURSTS }, () => ({ on: false, p: new THREE.Vector3(), age: 0, power: 0, spikes: Array.from({ length: SPIKES }, () => ({ turn: 0, far: 1, high: 1, wide: 0.1, wait: 0, burst: false })) }));
+  const flashes: Flash[] = Array.from({ length: FLASHES }, () => ({ p: new THREE.Vector3(), age: 1, life: 1, size: 0 }));
   const orbits = Array.from({ length: ORBIT }, () => ({ at: Math.random(), turn: rand(0, 6.28), speed: rand(3, 9), far: rand(1.5, 3.4), size: rand(0.0016, 0.0036) }));
-  let nextDrop = 0, nextPuff = 0, nextRing = 0;
+  let nextDrop = 0, nextPuff = 0, nextRing = 0, nextHoop = 0, nextBurst = 0, nextFlash = 0;
   /** A new drop (the oldest gives way). Its speed is set by the caller. */
   function drop(mode: number, x: number, y: number, z: number, size: number, life: number, fall = 9.8, drag = 0.4) {
     const d = dropList[nextDrop]; nextDrop = (nextDrop + 1) % DROPS;
-    d.on = true; d.mode = mode; d.p.set(x, y, z); d.from.copy(d.p); d.v.set(0, 0, 0); d.age = 0; d.life = life; d.size = size; d.fall = fall; d.drag = drag; d.swirl = rand(0, 6.28); return d;
+    d.on = true; d.mode = mode; d.p.set(x, y, z); d.from.copy(d.p); d.v.set(0, 0, 0); d.age = 0; d.life = life; d.size = size; d.fall = fall; d.drag = drag; d.swirl = rand(0, 6.28); d.ground = NaN; return d;
   }
   /** `n` drops thrown from `at`, all ways but more up than down. */
   function burstDrops(at: THREE.Vector3, n: number, speed: number, up: number, size: number, life: number) {
     for (let i = 0; i < n; i++) { const d = drop(FREE, at.x, at.y, at.z, size * rand(0.5, 1.3), life * rand(0.5, 1.2)); d.v.set(rand(-1, 1), rand(-0.3, 1), rand(-1, 1)).normalize().multiplyScalar(speed * rand(0.3, 1)); d.v.y += up * rand(0.3, 1); }
+  }
+  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+  /** Two directions square to `n` and to each other, in e1 and e2. */
+  function square(n: THREE.Vector3) { e1.crossVectors(n, Math.abs(n.y) < 0.95 ? Y : Z).normalize(); e2.crossVectors(n, e1); }
+  /** `n` drops flung out sideways from a line along `dir` at `at`. */
+  function ringDrops(at: THREE.Vector3, dir: THREE.Vector3, n: number, speed: number, size: number, life: number, from = 0.05) {
+    square(dir);
+    for (let i = 0; i < n; i++) { const u = rand(0, TAU), c = Math.cos(u), s = Math.sin(u), x = e1.x * c + e2.x * s, y = e1.y * c + e2.y * s, z = e1.z * c + e2.z * s, k = speed * rand(0.6, 1.2), d = drop(FREE, at.x + x * from, at.y + y * from, at.z + z * from, size * rand(0.6, 1.3), life * rand(0.6, 1.2), 3, 3); d.v.set(x * k, y * k, z * k).addScaledVector(dir, rand(0, speed * 0.4)); }
   }
   function puff(at: THREE.Vector3, size: number, grow: number, life: number, most: number, speed: number, up = 0) {
     const p = puffs[nextPuff]; nextPuff = (nextPuff + 1) % MIST; p.on = true; p.p.copy(at); p.v.set(rand(-1, 1), rand(-0.2, 0.6), rand(-1, 1)).multiplyScalar(speed); p.v.y += up; p.age = 0; p.life = life; p.size = size; p.grow = grow; p.most = most;
@@ -100,11 +213,30 @@ export async function rainSpear(town: Town): Promise<System> {
   function ripple(at: THREE.Vector3, size: number, life: number, most: number, delay = 0) {
     const r = rings[nextRing]; nextRing = (nextRing + 1) % RIPPLES; r.on = true; r.p.set(at.x, floor(at.x, at.z) + 0.05, at.z); r.age = -delay; r.life = life; r.size = size; r.most = most;
   }
+  function hoop(at: THREE.Vector3, dir: THREE.Vector3, from: number, to: number, life: number, most: number, delay = 0) {
+    const h = hoopList[nextHoop]; nextHoop = (nextHoop + 1) % hoopList.length; h.on = true; h.p.copy(at); h.dir.copy(dir); h.from = from; h.to = to; h.age = -delay; h.life = life; h.most = most;
+  }
+  function glint(at: THREE.Vector3, size: number, life: number) {
+    const f = flashes[nextFlash]; nextFlash = (nextFlash + 1) % FLASHES; f.p.copy(at); f.age = 0; f.life = life; f.size = size;
+  }
 
-  const eye = camera.position, Y = new THREE.Vector3(0, 1, 0), grip = new THREE.Vector3(), axis = new THREE.Vector3(), tail = new THREE.Vector3();
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), dir = new THREE.Vector3(), scale = new THREE.Vector3(), quat = new THREE.Quaternion(), matrix = new THREE.Matrix4(), camQ = new THREE.Quaternion();
-  /** Where the held spear is: its tail, the way it points. */
-  function hold(length: number) { grip.copy(FX.palm); axis.copy(HOLD.dir).transformDirection(camera.matrixWorld); tail.copy(grip).addScaledVector(axis, -HOLD.grip * length); }
+  const eye = camera.position, grip = new THREE.Vector3(), axis = new THREE.Vector3(), tail = new THREE.Vector3(), tip = new THREE.Vector3(), kept = READY.clone(), shaft = new THREE.Vector3(), turn = new THREE.Euler(0, 0, 0, "ZYX");
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), dir = new THREE.Vector3(), scale = new THREE.Vector3(), quat = new THREE.Quaternion(), spin = new THREE.Quaternion(), matrix = new THREE.Matrix4(), camQ = new THREE.Quaternion(), camInv = new THREE.Quaternion();
+  const camX = new THREE.Vector3(), camY = new THREE.Vector3(), camZ = new THREE.Vector3(), from = new THREE.Vector3(), color = new THREE.Color();
+  let pending: { wait: number; power: number } | undefined;
+  /** Where the held spear is: its tail, the way it points. It goes with the hand; while the arm whips, it keeps the way it pointed. */
+  function hold(length: number, charge: number) {
+    grip.copy(FX.palm);
+    if (pending || RIGHT.side.lengthSq() < 0.5) axis.copy(kept).applyQuaternion(camQ);
+    else {
+      const DEG = Math.PI / 180, r = SPEAR_GRAB.shaft; turn.set(r.x * DEG, r.y * DEG, r.z * DEG); shaft.set(0, 0, 1).applyEuler(turn);
+      axis.set(0, 0, 0).addScaledVector(RIGHT.palm, shaft.x).addScaledVector(RIGHT.along, shaft.y).addScaledVector(RIGHT.side, shaft.z);
+      // While the hand is still on its way up, the spear already points ahead.
+      const k = Math.min(1, charge * 1.3); b.copy(READY).applyQuaternion(camQ); axis.lerpVectors(b, axis.normalize(), k * k * (3 - 2 * k)).normalize();
+      kept.copy(axis).applyQuaternion(camInv.copy(camQ).invert());
+    }
+    tail.copy(grip).addScaledVector(axis, -SPEAR_GRAB.grip * length);
+  }
 
   /** Where the view points: at a target near the line of sight, else where it meets the ground, else as far as the spear goes. */
   function aim(out: THREE.Vector3) {
@@ -116,105 +248,217 @@ export async function rainSpear(town: Town): Promise<System> {
   }
 
   /* For testing. */ (globalThis as any).NEON_SPEAR = shots;
-  let pending: { wait: number; power: number } | undefined;
-  FX.casts.push(power => { if (SPELL.current !== ME) return; if (pending) launch(pending.power); pending = { wait: WHIP, power }; spearThrow(power); FX.shake = Math.min(1, FX.shake + 0.06 + 0.16 * power); FX.busy = Math.max(FX.busy, 2); });
+  FX.casts.push(power => { if (SPELL.current !== ME) return; if (pending) launch(pending.power); pending = { wait: WHIP, power }; spearThrow(power); FX.shake = Math.min(1, FX.shake + 0.08 + 0.2 * power); FX.busy = Math.max(FX.busy, 2); });
 
   function launch(power: number) {
-    const s = shots.find(x => !x.on) ?? shots[0]; const length = lengthAt(power);
-    hold(length); aim(c); s.on = true; s.power = power; s.gone = 0; s.broke = 1.5; s.left = 1 + Math.floor(3 * power + 1e-6); s.struck.clear();
-    s.head.copy(tail).addScaledVector(axis, length); s.dir.subVectors(c, s.head); if (s.dir.lengthSq() < 0.25) camera.getWorldDirection(s.dir); s.dir.normalize();
-    burstDrops(grip, 25 + Math.round(35 * power), 3, 0.5, 0.006, 0.5); for (let i = 0; i < 4; i++) puff(grip, 0.06, 0.6, 0.35, 0.22, 0.5);
+    const s = shots.find(x => !x.on && x.trail <= 0) ?? shots.find(x => !x.on) ?? shots[0]; const length = lengthAt(power), was = pending; pending = { wait: 0, power }; hold(length, power); pending = was;
+    aim(c); s.on = true; s.power = power; s.gone = 0; s.broke = 1.5; s.ringAt = 3.5; s.trail = 1; s.left = 1 + Math.floor(3 * power + 1e-6); s.struck.clear();
+    s.head.copy(tail).addScaledVector(axis, length); s.dir.subVectors(c, s.head); if (s.dir.lengthSq() < 0.25) camera.getWorldDirection(s.dir); s.dir.normalize(); s.from.copy(s.head);
+    // The air breaks where it leaves: rings square to the throw, spray and mist flung out sideways.
+    a.copy(s.head).addScaledVector(s.dir, 0.5);
+    hoop(a, s.dir, 0.06, 0.4 + 0.5 * power, 0.3, 0.6); hoop(a, s.dir, 0.04, 0.2 + 0.3 * power, 0.24, 0.5, 0.05);
+    b.copy(a).addScaledVector(s.dir, 1.1); hoop(b, s.dir, 0.1, 0.5 + 0.7 * power, 0.35, 0.45, 0.03);
+    ringDrops(a, s.dir, 40 + Math.round(60 * power), 3 + 3 * power, 0.006, 0.45, 0.15);
+    for (let i = 0; i < 6; i++) puff(a, 0.07, 0.8, 0.35, 0.14, 1.2);
+    if (power > 0.6) glint(a, 0.3 * power, 0.18);
   }
 
-  /** The end of a flight, at `at`: water thrown up, rings on the wet ground, spray; or, in the air, only a burst. */
+  /** The end of a flight, at `at`: a column of water, spikes out of the ground, a crown, rings and spray; in the air, only a burst. */
   function land(s: Shot, at: THREE.Vector3, ground: boolean, break_ = true) {
     const P = s.power; s.on = false; s.mesh.scale.setScalar(1e-4);
-    splash(eye.distanceTo(at), P); hit(eye, at, 0.18 + 0.4 * P, P > 0.5 ? 0.03 + 0.04 * P : 0, 14);
-    light.position.copy(at).y += 0.8; flash = 80 + 180 * P;
+    splash(eye.distanceTo(at), P); hit(eye, at, 0.3 + 0.55 * P, P > 0.5 ? 0.04 + 0.05 * P : 0, 16);
+    light.position.copy(at).y += 1.2; flash = 140 + 320 * P;
     if (break_) FX.breakAt?.(at.clone(), 0.6 + 0.6 * P, P);
+    a.copy(at); a.y += ground ? 0.5 : 0; glint(a, 0.8 + 1.1 * P, 0.22);
     if (ground) {
-      // A crown of water thrown outward, a column in the middle, and spray that hangs.
-      const n = 80 + Math.round(180 * P);
-      for (let i = 0; i < n; i++) { const u = rand(0, 6.28), out = rand(1.2, 3.6) * (0.7 + P), d = drop(FREE, at.x + Math.cos(u) * 0.15, at.y + 0.08, at.z + Math.sin(u) * 0.15, rand(0.008, 0.02) * (0.8 + 0.5 * P), rand(0.5, 1.1)); d.v.set(Math.cos(u) * out, rand(1.5, 4.5) * (0.7 + 0.6 * P), Math.sin(u) * out); }
-      for (let i = 0; i < 20 + Math.round(40 * P); i++) { const d = drop(FREE, at.x + rand(-0.12, 0.12), at.y + 0.1, at.z + rand(-0.12, 0.12), rand(0.012, 0.03), rand(0.6, 1.2)); d.v.set(rand(-0.6, 0.6), rand(3.5, 8) * (0.6 + 0.6 * P), rand(-0.6, 0.6)); }
-      for (let i = 0; i < 14 + Math.round(20 * P); i++) { a.set(at.x + rand(-0.5, 0.5), at.y + rand(0.1, 0.5), at.z + rand(-0.5, 0.5)); puff(a, rand(0.2, 0.45), 1.3, rand(0.5, 1), 0.065, 1.2 + P, 0.6); }
-      ripple(at, 1.6 + 2.6 * P, 0.7, 0.85); ripple(at, 1.1 + 1.8 * P, 0.8, 0.6, 0.13); ripple(at, 0.7 + 1.1 * P, 0.9, 0.45, 0.28);
+      const u0 = rand(0, TAU), R = 0.55 + 0.9 * P, burst = bursts[nextBurst]; nextBurst = (nextBurst + 1) % BURSTS;
+      burst.on = true; burst.p.copy(at); burst.age = 0; burst.power = P;
+      burst.spikes.forEach((k, i) => { k.turn = u0 + i / SPIKES * TAU + rand(-0.15, 0.15); k.far = R * rand(0.7, 1.35); k.high = rand(0.5, 1.25) * (0.5 + 0.9 * P); k.wide = rand(0.07, 0.13) * (0.7 + 0.6 * P); k.wait = 0.03 + k.far * 0.07 + rand(0, 0.04); k.burst = false; });
+      // A crown of water thrown outward, a geyser in the middle, and spray that hangs.
+      const n = 90 + Math.round(230 * P);
+      for (let i = 0; i < n; i++) { const u = rand(0, TAU), out = rand(1.5, 4.2) * (0.7 + P), d = drop(FREE, at.x + Math.cos(u) * 0.2, at.y + 0.08, at.z + Math.sin(u) * 0.2, rand(0.008, 0.022) * (0.8 + 0.5 * P), rand(0.5, 1.1)); d.v.set(Math.cos(u) * out, rand(1.5, 5) * (0.7 + 0.6 * P), Math.sin(u) * out); }
+      for (let i = 0; i < 40 + Math.round(110 * P); i++) { const d = drop(FREE, at.x + rand(-0.18, 0.18), at.y + rand(0.1, 1.2), at.z + rand(-0.18, 0.18), rand(0.012, 0.032), rand(0.7, 1.5)); d.v.set(rand(-0.9, 0.9), rand(4, 11) * (0.55 + 0.55 * P), rand(-0.9, 0.9)); }
+      // Drops that are stopped in the air, and hang there.
+      for (let i = 0; i < 60 + Math.round(120 * P); i++) { const d = drop(FREE, at.x, at.y + 0.3, at.z, rand(0.006, 0.014), rand(0.9, 1.8), 0.9, 4.5); d.v.set(rand(-1, 1), rand(-0.1, 1.3), rand(-1, 1)).multiplyScalar((3 + 6 * P) * rand(0.5, 1)); }
+      for (let i = 0; i < 18 + Math.round(26 * P); i++) { a.set(at.x + rand(-0.7, 0.7), at.y + rand(0.1, 0.7), at.z + rand(-0.7, 0.7)); puff(a, rand(0.25, 0.55), 1.5, rand(0.6, 1.3), 0.06, 1.5 + P, 0.6); }
+      for (let i = 0; i < 8; i++) { a.set(at.x, at.y + 0.4 + i * (0.25 + 0.2 * P), at.z); puff(a, 0.25, 0.7, rand(0.5, 1), 0.1, 0.3, 0.8); }
+      ripple(at, 3.2 + 3.8 * P, 0.45, 0.6); ripple(at, 1.8 + 2.8 * P, 0.75, 0.85, 0.08); ripple(at, 1.1 + 1.8 * P, 0.85, 0.6, 0.2); ripple(at, 0.7 + 1.1 * P, 1, 0.45, 0.36);
+      a.copy(at).y += 0.18; hoop(a, Y, 0.2, 2.3 + 2.7 * P, 0.42, 0.6); a.y += 0.5 + 0.7 * P; hoop(a, Y, 0.15, 0.8 + P, 0.4, 0.7, 0.08);
     } else {
-      burstDrops(at, 60 + Math.round(90 * P), 6, 1, 0.014, 0.8); for (let i = 0; i < 10; i++) puff(at, 0.3, 1.2, 0.6, 0.1, 1.2);
+      burstDrops(at, 80 + Math.round(120 * P), 7, 1, 0.014, 0.9); ringDrops(at, s.dir, 60, 5, 0.01, 0.6); hoop(at, s.dir, 0.1, 1.2 + P, 0.4, 0.9); for (let i = 0; i < 14; i++) puff(at, 0.3, 1.4, 0.7, 0.1, 1.4);
     }
   }
 
   function fly(s: Shot, dt: number) {
-    const step = Math.min(SPEED * dt, RANGE - s.gone), radius = 0.6 + 0.6 * s.power;
+    const step_ = Math.min(SPEED * dt, RANGE - s.gone), radius = 0.6 + 0.6 * s.power;
     // In short pieces, so that nothing is stepped over in a long frame.
-    for (let done = 0; done < step && s.on;) {
-      const piece = Math.min(0.5, step - done); done += piece; a.copy(s.head); s.head.addScaledVector(s.dir, piece); s.gone += piece;
+    for (let done = 0; done < step_ && s.on;) {
+      const piece = Math.min(0.5, step_ - done); done += piece; a.copy(s.head); s.head.addScaledVector(s.dir, piece); s.gone += piece;
       // What it goes through.
       for (const t of TARGETS) {
         if (!s.on || !t.alive || s.struck.has(t)) continue; const k = Math.max(0, Math.min(piece, b.subVectors(t.at, a).dot(s.dir))); b.copy(a).addScaledVector(s.dir, k);
         if (b.distanceTo(t.at) > t.reach) continue;
-        s.struck.add(t); const at = b.clone(); t.struck(s.power, at, eye.clone()); hit(eye, at, 0.12 + 0.2 * s.power, 0.035, 14);
-        burstDrops(at, 40, 4.5, 1.5, 0.012, 0.6); for (let i = 0; i < 4; i++) puff(at, 0.2, 1.1, 0.45, 0.16, 0.8); splash(eye.distanceTo(at), s.power * 0.4);
+        s.struck.add(t); const at = b.clone(); t.struck(s.power, at, eye.clone()); hit(eye, at, 0.16 + 0.26 * s.power, 0.035, 14);
+        burstDrops(at, 40, 4.5, 1.5, 0.012, 0.6); ringDrops(at, s.dir, 36, 5, 0.01, 0.5); hoop(at, s.dir, 0.1, 0.9 + 0.5 * s.power, 0.3, 1); glint(at, 0.5 + 0.5 * s.power, 0.2); for (let i = 0; i < 4; i++) puff(at, 0.2, 1.1, 0.45, 0.16, 0.8); splash(eye.distanceTo(at), s.power * 0.4);
+        // A full one through something: the picture goes to black and white for a few frames.
+        if (s.power >= 0.99) { c.copy(at).project(camera); impact(3, new THREE.Vector2((c.x + 1) / 2, (1 - c.y) / 2)); }
         if (--s.left <= 0) { land(s, at, false); }
       }
       if (!s.on) return;
       const ground = floor(s.head.x, s.head.z);
-      if (s.head.y <= ground) { c.copy(s.head).setY(ground); land(s, c, true); return; }
+      if (s.head.y <= ground) { c.copy(s.head).setY(ground); s.gone -= piece; s.head.copy(c); land(s, c, true); s.gone += piece; return; }
       // Cars and street things: spaced so that each is struck about once; only low down, where they are.
       if (s.gone >= s.broke && s.head.y - ground < 2.4) { s.broke = s.gone + radius * 2.2; FX.breakAt?.(s.head.clone(), radius, s.power); }
-      // Mist and drops left behind, and the rain it passes bursts.
-      puff(a, 0.1 + 0.12 * s.power, 0.7, rand(0.3, 0.6), 0.16, 0.25);
-      for (let i = 0; i < 4; i++) { const k = rand(0, piece), d = drop(FREE, a.x + s.dir.x * k + rand(-0.12, 0.12), a.y + s.dir.y * k + rand(-0.12, 0.12), a.z + s.dir.z * k + rand(-0.12, 0.12), rand(0.004, 0.01), rand(0.25, 0.6), 6, 2); d.v.copy(s.dir).multiplyScalar(rand(2, 9)); d.v.x += rand(-1.6, 1.6); d.v.y += rand(-1, 1.8); d.v.z += rand(-1.6, 1.6); }
+      // Mist left behind, and the rain it passes is blasted outward.
+      puff(a, 0.1 + 0.14 * s.power, 0.8, rand(0.3, 0.65), 0.15, 0.25);
+      ringDrops(a, s.dir, 6, 3.5 + 3.5 * s.power, 0.007, 0.45, 0.1);
+      for (let i = 0; i < 2; i++) { const k = rand(0, piece), d = drop(FREE, a.x + s.dir.x * k + rand(-0.1, 0.1), a.y + s.dir.y * k + rand(-0.1, 0.1), a.z + s.dir.z * k + rand(-0.1, 0.1), rand(0.004, 0.01), rand(0.25, 0.6), 6, 2); d.v.copy(s.dir).multiplyScalar(rand(4, 12)); }
+      if (s.gone >= s.ringAt) { s.ringAt += 5; hoop(s.head, s.dir, 0.08, 0.35 + 0.35 * s.power, 0.3, 0.45); }
     }
     if (!s.on) return;
     if (s.gone >= RANGE - 1e-3) { land(s, s.head, false, false); return; }
     // The spear itself: longer and thicker than in the hand, drawn out as it leaves it.
-    const length = lengthAt(s.power) * Math.min(2.2, 1 + s.gone / 6), r = HOLD.radius * (2.2 + 2.2 * s.power) * Math.min(1.5, 0.7 + s.gone / 8);
+    const length = lengthAt(s.power) * Math.min(2.2, 1 + s.gone / 6), r = radiusNow() * (1.8 + 1.8 * s.power) * Math.min(1.5, 0.7 + s.gone / 8);
     s.mesh.position.copy(s.head).addScaledVector(s.dir, -length); s.mesh.quaternion.setFromUnitVectors(Y, s.dir); s.mesh.scale.set(r, length, r);
-    light.position.copy(s.head); flash = Math.max(flash, 18 + 32 * s.power);
+    light.position.copy(s.head); flash = Math.max(flash, 40 + 70 * s.power);
   }
 
-  let level = 0, rainClock = 0, dripClock = 0, full = false, clock = 0;
+  /** The water winding into the hand while it gathers: four ribbons from round about, turning faster as they near it. */
+  const SOURCES = [new THREE.Vector3(-0.6, -0.42, -0.45), new THREE.Vector3(0.5, -0.38, -0.55), new THREE.Vector3(-0.42, 0.3, -0.8), new THREE.Vector3(0.32, 0.34, -0.5)];
+  function streams(level: number, length: number) {
+    camX.setFromMatrixColumn(camera.matrixWorld, 0); camY.setFromMatrixColumn(camera.matrixWorld, 1); camZ.setFromMatrixColumn(camera.matrixWorld, 2);
+    SOURCES.forEach((o, k) => {
+      from.copy(grip).addScaledVector(camX, o.x).addScaledVector(camY, o.y).addScaledVector(camZ, o.z);
+      // Each ends a little along the shaft from the grip.
+      c.copy(grip).addScaledVector(axis, (k - 1.2) * 0.09 * length); b.subVectors(c, from).normalize(); square(b);
+      const reach = 0.55 + 0.45 * level;
+      trails.strip(30, eye, (s, out) => {
+        const q = 1 - reach * (1 - s), u = s * 9 + k * 1.7 + clock * 8, r = (1 - q) * 0.17 + 0.014;
+        out.lerpVectors(from, c, q).addScaledVector(e1, Math.cos(u) * r).addScaledVector(e2, Math.sin(u) * r);
+      }, s => (0.002 + 0.012 * Math.sin(Math.PI * Math.pow(s, 0.75))) * (0.4 + 0.6 * level), s => Math.min(1, level * 1.6) * Math.min(1, s * 2.5) * (1 - 0.35 * s), k % 2 ? GLOW : DEEP, 1.5, 1.4);
+    });
+  }
+  /** Behind a spear in flight: a long ribbon along its way, and two that wind round it. */
+  function trail(s: Shot) {
+    const long = Math.min(s.gone, 18), P = s.power, fade = s.trail; if (long < 0.05) return;
+    square(s.dir);
+    trails.strip(26, eye, (k, out) => { out.copy(s.head).addScaledVector(s.dir, -long * k); }, k => (0.03 + 0.085 * (0.4 + P) * (1 - k)) * Math.min(1, 0.15 + k * 8) * (1 + (1 - fade)), k => (1 - k) ** 1.3 * fade * 0.85, DEEP, 2.2, long);
+    for (const side of [0, Math.PI]) trails.strip(64, eye, (k, out) => {
+      const d = long * k, u = (s.gone - d) * 3.4 + side, r = (0.07 + 0.09 * P) * Math.min(1, d * 1.4) * (1 + d * 0.07 + (1 - fade) * 1.5);
+      out.copy(s.head).addScaledVector(s.dir, -d).addScaledVector(e1, Math.cos(u) * r).addScaledVector(e2, Math.sin(u) * r);
+    }, k => (0.008 + 0.022 * P) * (1 - k * 0.6), k => (1 - k) * fade, GLOW, 1.7, long * 0.6);
+  }
+
+  let level = 0, rainClock = 0, dripClock = 0, full = false, clock = 0, wet = 0, tint = 0, slowing = false, before = performance.now();
   return {
-    update(dt: number, _g: Game) {
-      clock += dt; camera.getWorldQuaternion(camQ);
+    update(dt: number, _g: Game) { const t0_ = performance.now();
+      // Real time, for what is on the screen; `dt` is the world's, which the spell itself slows.
+      const now = performance.now(), real = Math.min(0.1, (now - before) / 1000); before = now;
+      clock += dt; camera.getWorldQuaternion(camQ); palette(SPEAR_GRAB.hue); light.color.copy(GLOW);
       const preview = PREVIEW.state === "charge" && SPELL.current === ME;
       const charge = SPELL.current !== ME ? 0 : preview ? 1 : FX.charge;
       level = charge > 0 ? charge : 0;
       spearHiss(preview ? 0 : level);
+      // The world slows as it gathers; the eye gets wet; the hands take the spell's colour.
+      if (level > 0 && !preview) { FX.slow = SLOW * Math.min(1, level * 1.4); slowing = true; } else if (slowing) { FX.slow = 0; slowing = false; }
+      const want = preview ? 0 : level > 0 ? 0.7 * Math.min(1, level * 1.25) : 0;
+      wet = level > 0 ? wet + (want - wet) * (1 - Math.exp(-real * 9)) : Math.max(0, wet - real / 0.6);
+      WARP.wet.value = preview ? 0 : wet; WARP.wetTint.value.copy(GLOW).lerp(DEEP, 0.4);
+      tint = level > 0 ? level * level * (3 - 2 * level) : Math.max(0, tint - real / 0.5);
+      TINT.amount = tint; TINT.a.copy(DEEP).multiplyScalar(0.75); TINT.b.copy(GLOW).lerp(HIGH, 0.2);
+
       if (pending) { pending.wait -= dt; if (pending.wait <= 0) { const p = pending.power; pending = undefined; launch(p); } }
 
       // The rain near the hand: it falls, brakes, hangs, and streams in.
       if (level > 0 && dt > 0) {
-        rainClock += dt * (60 + 240 * level);
+        rainClock += dt * (90 + 340 * level);
         for (; rainClock >= 1; rainClock--) {
           a.set(rand(-1.5, 2), rand(-0.6, 1.1), -rand(0.6, 3.2)).applyMatrix4(camera.matrixWorld);
           const d = drop(HANG, a.x, a.y, a.z, rand(0.0035, 0.008), rand(0.3, 0.75) - 0.2 * level); d.v.set(0.1, -rand(5, 8), 0);
         }
       }
       // The spear in the hand.
-      const shown = pending ? pending.power : level, showing = level > 0 || pending !== undefined, length = lengthAt(shown);
+      const shown = pending ? pending.power : level, showing = level > 0 || pending !== undefined, length = lengthAt(shown), r = radiusNow() * (0.55 + 0.45 * Math.min(1, shown * 1.6));
       if (showing) {
-        hold(length); const r = HOLD.radius * (0.45 + 0.55 * Math.min(1, shown * 1.6)) * (1 + 0.04 * Math.sin(clock * 23));
-        held.position.copy(tail); held.quaternion.setFromUnitVectors(Y, axis); held.scale.set(r, length, r);
+        hold(length, shown); const beat = 1 + 0.05 * Math.sin(clock * 23);
+        held.position.copy(tail); held.quaternion.setFromUnitVectors(Y, axis); held.scale.set(r * beat, length, r * beat);
+        uForm.value = Math.min(1, shown * 1.18); uGrip.value = SPEAR_GRAB.grip;
+        tip.copy(tail).addScaledVector(axis, length);
         light.position.copy(grip).addScaledVector(axis, 0.3);
       } else held.scale.setScalar(1e-4);
-      if (level > 0) {
-        dripClock += dt * (18 + 30 * level);
+      if (level > 0 && dt > 0) {
+        dripClock += dt * (24 + 45 * level);
         for (; dripClock >= 1; dripClock--) { const k = rand(0.15, 0.95) * length; a.copy(tail).addScaledVector(axis, k); const d = drop(FREE, a.x, a.y, a.z, rand(0.0018, 0.0036), rand(0.25, 0.5), 5, 1); d.v.set(rand(-0.15, 0.15), rand(-0.3, 0.05), rand(-0.15, 0.15)); }
       }
-      if (level >= 1 && !full && !preview) { full = true; spearReady(); FX.shake = Math.min(1, FX.shake + 0.06); for (let i = 0; i < 40; i++) { a.copy(tail).addScaledVector(axis, rand(0, length)); const d = drop(FREE, a.x, a.y, a.z, rand(0.0025, 0.0045), rand(0.2, 0.4), 3, 4); d.v.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(0.8); } }
+      // Full: a ring of drops bursts off it, a hoop runs out, and the tip flashes.
+      if (level >= 1 && !full && !preview) {
+        full = true; spearReady(); FX.shake = Math.min(1, FX.shake + 0.1);
+        a.copy(tail).addScaledVector(axis, length * 0.62); ringDrops(a, axis, 90, 1.7, 0.0032, 0.4, 0.03); hoop(a, axis, 0.03, 0.42, 0.34, 1); hoop(grip, axis, 0.03, 0.24, 0.28, 0.8, 0.04);
+        glint(tip, 0.24, 0.3); flash = Math.max(flash, 18);
+      }
       if (level <= 0) full = false;
 
-      for (const s of shots) if (s.on && dt > 0) fly(s, dt);
-      flash *= Math.exp(-dt * 8); light.intensity = Math.max(flash, showing ? 0.4 + 2.2 * shown * shown : 0);
+      for (const s of shots) { if (s.on && dt > 0) fly(s, dt); if (!s.on && s.trail > 0) s.trail = Math.max(0, s.trail - dt / 0.35); }
+      flash *= Math.exp(-dt * 7); light.intensity = Math.max(flash, showing ? 0.4 + 2 * shown * shown : 0);
+
+      // Ribbons.
+      trails.begin();
+      if (level > 0) streams(level, length);
+      for (const s of shots) if (s.trail > 0) trail(s);
+      trails.end();
+
+      // Hoops: four that travel the shaft, spinning, and those loosed into the air.
+      for (let i = 0; i < HELD_HOOPS; i++) {
+        const k = (clock * 0.75 + i / HELD_HOOPS) % 1;
+        // From the ends in toward the blade and past: each tipped a little, and turning.
+        const along = SPEAR_GRAB.grip + (0.96 - SPEAR_GRAB.grip) * k, formed = Math.abs(along - SPEAR_GRAB.grip) < shown * 1.18 * (along > SPEAR_GRAB.grip ? 1 - SPEAR_GRAB.grip : SPEAR_GRAB.grip);
+        if (level <= 0.15 || !formed) { hoops.mesh.setMatrixAt(i, matrix.makeScale(0, 0, 0)); hoops.fade.array[i] = 0; continue; }
+        a.copy(tail).addScaledVector(axis, along * length); quat.setFromUnitVectors(Z, axis);
+        spin.setFromAxisAngle(b.set(Math.cos(clock * 7 + i * 1.9), Math.sin(clock * 7 + i * 1.9), 0), 0.38); quat.multiply(spin);
+        const R = radiusNow() * (2.1 + 1.1 * Math.sin(Math.PI * k));
+        hoops.mesh.setMatrixAt(i, matrix.compose(a, quat, scale.set(R, R, R))); hoops.fade.array[i] = 0.55 * Math.min(1, level * 1.5) * Math.sin(Math.PI * k);
+      }
+      for (let i = 0; i < hoopList.length; i++) {
+        const h = hoopList[i], j = HELD_HOOPS + i; if (h.on) { h.age += dt; if (h.age >= h.life) h.on = false; }
+        if (!h.on || h.age < 0) { hoops.mesh.setMatrixAt(j, matrix.makeScale(0, 0, 0)); hoops.fade.array[j] = 0; continue; }
+        const k = h.age / h.life, R = h.from + (h.to - h.from) * (1 - (1 - k) ** 3), thick = Math.max(0.15, 1 - k) * Math.min(1, 0.25 / R + 0.35);
+        quat.setFromUnitVectors(Z, h.dir); hoops.mesh.setMatrixAt(j, matrix.compose(h.p, quat, scale.set(R, R, R * thick))); hoops.fade.array[j] = h.most * (1 - k) ** 1.4;
+      }
+      // Columns and spikes where spears landed.
+      for (let i = 0; i < BURSTS; i++) {
+        const u = bursts[i]; if (u.on) { u.age += dt; if (u.age >= 1.3) u.on = false; }
+        const P = u.power, rise = 1 - (1 - Math.min(1, u.age / 0.2)) ** 3, over = Math.max(0, (u.age - 0.35) / 0.8);
+        for (let n = 0; n < 2; n++) {
+          const j = i * 2 + n;
+          if (!u.on || over >= 1) { columns.mesh.setMatrixAt(j, matrix.makeScale(0, 0, 0)); columns.fade.array[j] = 0; continue; }
+          const H = (2.6 + 4 * P) * (n ? 0.62 : 1) * rise * (1 - 0.45 * over * over), R = (0.22 + 0.3 * P) * (n ? 2.1 : 1) * (0.7 + 0.5 * rise) * (n ? 1 + over : 1 - 0.6 * over);
+          quat.setFromAxisAngle(Y, u.age * (n ? -5 : 7)); columns.mesh.setMatrixAt(j, matrix.compose(u.p, quat, scale.set(R, H, R))); columns.fade.array[j] = (1 - over) ** 1.3 * (n ? 0.55 : 0.95);
+        }
+        for (let n = 0; n < SPIKES; n++) {
+          const k = u.spikes[n], j = i * SPIKES + n, age = u.age - k.wait;
+          const tall = age < 0 ? 0 : age < 0.11 ? 1 - (1 - age / 0.11) ** 3 : Math.max(0, 1 - ((age - 0.11) / 0.5) ** 1.6);
+          if (!u.on || tall <= 0.01) { spikes.mesh.setMatrixAt(j, matrix.makeScale(0, 0, 0)); spikes.fade.array[j] = 0; continue; }
+          const x = Math.cos(k.turn), z = Math.sin(k.turn); a.set(u.p.x + x * k.far, 0, u.p.z + z * k.far); a.y = floor(a.x, a.z) - 0.02; b.set(x * 0.38, 1, z * 0.38).normalize(); quat.setFromUnitVectors(Y, b);
+          // As it falls back, its head breaks into spray.
+          if (!k.burst && age > 0.16) { k.burst = true; c.copy(a).addScaledVector(b, k.high); for (let m = 0; m < 9; m++) { const d = drop(FREE, c.x + rand(-0.05, 0.05), c.y - rand(0, k.high * 0.4), c.z + rand(-0.05, 0.05), rand(0.008, 0.02), rand(0.4, 0.9)); d.v.set(x * rand(0.2, 2) + rand(-0.6, 0.6), rand(0.3, 2.6), z * rand(0.2, 2) + rand(-0.6, 0.6)); } }
+          spikes.mesh.setMatrixAt(j, matrix.compose(a, quat, scale.set(k.wide, k.high * tall, k.wide))); spikes.fade.array[j] = Math.min(1, tall * 1.5) * 0.9;
+        }
+      }
+      // Glints: at the held tip once it is formed, at the head of each in flight, and where things happen.
+      const star = (j: number, at: THREE.Vector3, size: number, strength: number, roll: number) => {
+        if (strength <= 0 || size <= 0) { glints.mesh.setMatrixAt(j, matrix.makeScale(0, 0, 0)); glints.fade.array[j] = 0; return; }
+        quat.copy(camQ).multiply(spin.setFromAxisAngle(Z, roll)); glints.mesh.setMatrixAt(j, matrix.compose(at, quat, scale.setScalar(size))); glints.fade.array[j] = strength;
+      };
+      star(0, tip, 0.06 + 0.008 * Math.sin(clock * 17), level > 0.8 ? (level - 0.8) * 5 : 0, clock * 0.7);
+      shots.forEach((s, i) => star(1 + i, s.head, (0.24 + 0.3 * s.power) * (1 + eye.distanceTo(s.head) / 16), s.on ? 1 : 0, 0.4 + s.gone * 0.3));
+      flashes.forEach((f, i) => { if (f.age < f.life) f.age += dt; const k = Math.min(1, f.age / f.life); star(5 + i, f.p, f.size * (0.4 + 0.6 * Math.sqrt(k)), k >= 1 ? 0 : (1 - k) ** 1.5, 0.3 + k * 0.6); });
 
       // Drops.
       for (let i = 0; i < DROPS; i++) {
         const d = dropList[i];
         if (d.on) {
           d.age += dt; a.copy(d.p);
-          if (d.mode === FREE) { d.v.multiplyScalar(Math.exp(-d.drag * dt)); d.v.y -= d.fall * dt; d.p.addScaledVector(d.v, dt); const y = floor(d.p.x, d.p.z); if (d.p.y < y) { d.p.y = y; d.v.y *= -0.2; d.v.x *= 0.4; d.v.z *= 0.4; d.age += dt * 3; } if (d.age >= d.life) d.on = false; }
+          if (d.mode === FREE) { d.v.multiplyScalar(Math.exp(-d.drag * dt)); d.v.y -= d.fall * dt; d.p.addScaledVector(d.v, dt); if (d.v.y < 0 && Number.isNaN(d.ground)) d.ground = floor(d.p.x, d.p.z); const y = d.ground; if (d.p.y < y) { d.p.y = y; d.v.y *= -0.2; d.v.x *= 0.4; d.v.z *= 0.4; d.age += dt * 3; } if (d.age >= d.life) d.on = false; }
           else if (d.mode === HANG) {
             d.v.multiplyScalar(Math.exp(-dt * 13)); d.p.addScaledVector(d.v, dt);
             if (level <= 0) { d.mode = FREE; d.age = 0; d.life = 0.7; } // let go of: it falls again
@@ -237,8 +481,8 @@ export async function rainSpear(town: Town): Promise<System> {
       for (let i = 0; i < ORBIT; i++) {
         const o = orbits[i], j = DROPS + i;
         if (level <= 0.08) { drops.mesh.setMatrixAt(j, matrix.makeScale(0, 0, 0)); drops.fade.array[j] = 0; continue; }
-        const u = o.turn + clock * o.speed, k = (o.at + clock * 0.12) % 1, r = HOLD.radius * o.far * (1 + 0.3 * Math.sin(u * 0.7));
-        b.crossVectors(axis, Y).normalize(); c.crossVectors(axis, b); a.copy(tail).addScaledVector(axis, k * length).addScaledVector(b, Math.cos(u) * r).addScaledVector(c, Math.sin(u) * r);
+        const u = o.turn + clock * o.speed, k = (o.at + clock * 0.12) % 1, R = radiusNow() * o.far * (1 + 0.3 * Math.sin(u * 0.7));
+        square(axis); a.copy(tail).addScaledVector(axis, k * length).addScaledVector(e1, Math.cos(u) * R).addScaledVector(e2, Math.sin(u) * R);
         drops.mesh.setMatrixAt(j, matrix.compose(a, camQ, scale.setScalar(o.size * Math.min(1, level * 2)))); drops.fade.array[j] = 0.9;
       }
       // Mist.
@@ -255,7 +499,7 @@ export async function rainSpear(town: Town): Promise<System> {
         const k = r.age / r.life, s = r.size * (1 - (1 - k) ** 3) + 0.05;
         ripples.mesh.setMatrixAt(i, matrix.compose(r.p, quat.identity(), scale.set(s, 1, s))); ripples.fade.array[i] = r.most * (1 - k) ** 1.5;
       }
-      for (const m of [drops, mist, ripples]) { m.mesh.instanceMatrix.needsUpdate = true; m.fade.needsUpdate = true; }
+      for (const m of [drops, mist, ripples, hoops, spikes, columns, glints]) { m.mesh.instanceMatrix.needsUpdate = true; m.fade.needsUpdate = true; } ((globalThis as any).SPEAR_MS ??= []).push(performance.now() - t0_);
     },
   };
 }

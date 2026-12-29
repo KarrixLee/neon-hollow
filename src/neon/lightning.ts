@@ -7,7 +7,7 @@ import { attribute, float, floor, fract, hash as hash0, mix, positionLocal, sin,
 import type { Town } from "../town.ts";
 import { breakBoard, type Board } from "../screens.ts";
 import { Effects, noise, rand } from "./effects.ts";
-import { FX, SPELL, TARGETS, hit, type Target } from "./fx.ts";
+import { FX, SPELL, TARGETS, hit, impact, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { boom, crackle, hum, ready, warm, zap } from "./sound.ts";
 
@@ -105,6 +105,9 @@ export async function lightning(town: Town): Promise<System> {
     return { point: eye.clone().addScaledVector(dir, 40) };
   }
 
+  /** Impact frames for a big blow, its lines running from `p`, if that is in sight. */
+  const flash = (p: THREE.Vector3) => { const s = p.clone().project(camera); if (s.z < 1 && Math.abs(s.x) < 1 && Math.abs(s.y) < 1) impact(3, new THREE.Vector2((s.x + 1) / 2, (1 - s.y) / 2)); };
+
   function strike(o: Thing, point: THREE.Vector3, damage = 1, power = 0, felt = true) {
     const eye = camera.position; if (felt) { hit(eye, point, (o.style === "car" ? 0.28 : 0.2) + power * 0.3, 0.06 + power * 0.05); fx.spray(point, 40, "spark", 7, 1.5); fx.spray(point, 1, "flash", 0); } else fx.spray(point, 10, "spark", 5, 1); crackle(eye.distanceTo(point));
     if (o.dead) return;
@@ -123,7 +126,7 @@ export async function lightning(town: Town): Promise<System> {
     if (o.dead || !o.mesh) return; o.dead = true; o.glow.value = 0;
     const eye = camera.position, centre = o.at.clone().setY(o.at.y + o.middle), car = o.style === "car", ground = net.height(o.at.x, o.at.z);
     if (car) {
-      hit(eye, centre, 1, 0.13, 30); void boom(eye.distanceTo(centre)); fx.blast.position.copy(centre).y += 1; fx.blast.intensity = 1800;
+      flash(centre); hit(eye, centre, 1, 0.13, 30); void boom(eye.distanceTo(centre)); fx.blast.position.copy(centre).y += 1; fx.blast.intensity = 1800;
       fx.spray(centre, 1, "core", 0); fx.spray(centre, 48, "fireball", 8, 2.5); fx.dust(centre.clone().setY(ground), 18, 7); fx.spray(centre, 90, "spark", 14, 4); fx.spray(centre, 40, "neon", 11, 3); fx.spray(centre, 60, "shard", 9, 3); fx.spray(centre, 50, "glass", 9, 3);
       fx.ring(centre.clone().setY(ground + 0.08), 9); fx.blastFrom(centre); fx.glitchAt(centre, 0.7); fx.mark(centre.clone().setY(ground + 0.03), 2.8);
       // A second pop a moment later: the glitch comes back, and more shards.
@@ -209,7 +212,7 @@ export async function lightning(town: Town): Promise<System> {
     for (let k = 1; k <= 8; k++) soon.push({ at: clock + k * 0.18, f: () => { const at = b.at.clone().addScaledVector(b.right, rand(-0.45, 0.45) * b.w).setY(b.at.y - b.h / 2); fx.spray(at, 12, "spark", 2, 0.4); if (k % 2) fx.spray(at, 6, "shard", 1.5, 0.5); } });
   };
   const burst = (thing: Thing | undefined, point: THREE.Vector3, power: number, target?: Target) => {
-    const eye = camera.position; if (target?.alive && target.at.distanceTo(point) < target.reach + 1.5) { point = target.at.clone(); target.struck(power, point, eye.clone()); } zap(eye.distanceTo(point), power);
+    const eye = camera.position; if (target?.alive && target.at.distanceTo(point) < target.reach + 1.5) { point = target.at.clone(); target.struck(power, point, eye.clone()); if (power >= 0.75) flash(point); } zap(eye.distanceTo(point), power);
     for (const t of TARGETS) if (t !== target && t.alive) { const d = t.at.distanceTo(point) - t.reach; if (d < 1.2 + 2.3 * power) t.struck(power * 0.5 * (1 - Math.max(0, d) / (1.2 + 2.3 * power)), t.at.clone(), eye.clone()); }
     breakAround(point, 1.2 + 2.3 * power, power, thing);
     fx.bolt(FX.palm, point, { calm: 3, width: 0.06 * (1 + power * 1.2), branches: 4 + Math.round(power * 5), life: 0.24 + power * 0.14 }); fx.flash.position.copy(point).y += 1.6; fx.flash.intensity = 420 * (1 + power * 0.7);

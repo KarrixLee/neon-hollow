@@ -94,10 +94,16 @@ export function spearHiss(level: number) {
 /** The spear is full. */
 export function spearReady() { const c = audio(); if (!c) return; const t = c.currentTime; plink(t, 900, 0.18); plink(t + 0.07, 1350, 0.14); plink(t + 0.14, 1800, 0.1); }
 /** The throw: a sharp wet whoosh. */
-export function spearThrow(power = 0) { const c = audio(); if (!c) return; const t = c.currentTime; rush(t, 0.35 + 0.15 * power, "bandpass", 3800, 450, 0.7 + 0.6 * power, 0.03, 1.2); rush(t, 0.12, "highpass", 2500, 5000, 0.35); }
+export function spearThrow(power = 0) { const c = audio(); if (!c) return; const t = c.currentTime; rush(t, 0.35 + 0.15 * power, "bandpass", 3800, 450, 0.7 + 0.6 * power, 0.03, 1.2); rush(t, 0.12, "highpass", 2500, 5000, 0.35); thump(t, 120, 38, 0.3 + 0.5 * power, 0.28); }
+/** A low blow under the water's noise: a sine that falls. */
+function thump(at: number, from: number, to: number, peak: number, long: number) {
+  if (!ctx || !out) return; const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(from, at); o.frequency.exponentialRampToValueAtTime(to, at + long);
+  g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(peak, at + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, at + long); o.connect(g).connect(out); o.start(at); o.stop(at + long + 0.02);
+}
 /** A splash, `distance` metres off. */
 export function splash(distance: number, power = 0) {
   const c = audio(); if (!c) return; const t = c.currentTime + Math.min(0.2, distance / 340), k = 0.35 + far(distance);
+  thump(t, 90, 30, (0.4 + 0.8 * power) * k, 0.35 + 0.35 * power);
   rush(t, 0.5 + 0.5 * power, "lowpass", 2600, 300, (0.6 + 0.8 * power) * k); rush(t + 0.02, 0.7 + 0.4 * power, "highpass", 3500, 1800, (0.2 + 0.25 * power) * k, 0.06);
   for (let i = 0; i < 4 + Math.round(8 * power); i++) plink(t + 0.08 + Math.random() * (0.4 + 0.4 * power), 600 + Math.random() * 1400, 0.07 * k * Math.random());
 }

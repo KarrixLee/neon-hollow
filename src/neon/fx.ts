@@ -21,7 +21,19 @@ export const FX = {
   busy: 0,
   /** Set by Lightning Arc, which owns what breaks in the street: strike everything breakable within `radius` metres of `point`, as hard as `power` (0 to 1). Other spells call it to break things too. */
   breakAt: undefined as undefined | ((point: THREE.Vector3, radius: number, power: number) => void),
+  /** How slow the world goes just now, 0 (not) to 1 (all but stopped); a spell that is gathered sets it each frame. The eye and the hands keep real time. */
+  slow: 0,
+  /** The player's dash (game.ts): `ready` 0 to 1 through its cooldown (1: can dash), `active` above 0 while dashing (1 falling to 0), when orbs miss. */
+  dash: { ready: 1, active: 0 },
 };
+
+/** Impact frames, as an anime draws a blow that lands: the picture goes to hard black and white (and its negative) for a few frames,
+ *  with lines that run out from `at` (where in the picture, 0 to 1, y down). Seldom: no sooner than 0.5 s after the last. */
+export const IMPACT = { frames: 0, at: new THREE.Vector2(0.5, 0.5), last: -9, strength: 1 };
+export function impact(frames = 4, at?: THREE.Vector2, strength = 1) {
+  const now = performance.now() / 1000; if (now - IMPACT.last < 0.5 && IMPACT.frames <= 0) return;
+  IMPACT.last = now; IMPACT.frames = Math.max(IMPACT.frames, frames); IMPACT.strength = strength; if (at) IMPACT.at.copy(at); else IMPACT.at.set(0.5, 0.5);
+}
 
 /** A hit at `from`, `strength` 0 to 1 as felt from right beside it: farther away it is felt less (half as much `far` metres on). */
 export function hit(eye: THREE.Vector3, from: THREE.Vector3, strength: number, stop = 0, far = 10) {
@@ -46,10 +58,16 @@ export const TARGETS: Target[] = [];
 /** The player is hit (there are no hit points): `strength` 0 to 1, from `from` in the world. The picture reddens and warps
  *  from that side, and the view jolts; it fades over a second or two. */
 export function hurt(from: THREE.Vector3, strength: number) {
-  HURT.amount = Math.min(1.5, HURT.amount + strength); HURT.from.copy(from); HURT.age = 0; FX.shake = Math.min(1, FX.shake + 0.35 * strength); FX.busy = Math.max(FX.busy, 2);
+  HURT.amount = Math.min(1.5, HURT.amount + strength); HURT.from.copy(from); HURT.age = 0; HURT.kick = Math.min(1.2, HURT.kick + strength); FX.shake = Math.min(1, FX.shake + 0.6 * strength); FX.stop = Math.max(FX.stop, 0.05 + 0.06 * strength); FX.busy = Math.max(FX.busy, 2);
+  impact(strength > 0.5 ? 4 : 3, undefined, 1);
 }
 /** How hurt the player is just now (it falls by itself, in picture.ts's owner), and from where. */
-export const HURT = { amount: 0, from: new THREE.Vector3(), age: 0 };
+/** What a curse does to the player, each 0 to 1, falling by itself (in game.ts): poison (a sick tint that throbs at the edges), slow (walking slows), dizzy (the view sways and doubles). A ghost adds to them with afflict(). */
+/** A shove of the player, metres a second along the ground (x, z), added by a blow; game.ts adds it to walking and lets it die away. */
+export const KNOCK = new THREE.Vector3();
+export const AFFLICT = { poison: 0, slow: 0, dizzy: 0 };
+export function afflict(kind: "poison" | "slow" | "dizzy", amount: number) { AFFLICT[kind] = Math.min(1, AFFLICT[kind] + amount); }
+export const HURT = { amount: 0, from: new THREE.Vector3(), age: 0, /** The jolt of the head, away from the hit: falls fast. */ kick: 0 };
 
 /** Which spell the hands hold: 0 Lightning Arc, 1 the next. A spell's FX.casts handler acts only when it is its own. */
 export const SPELL = { current: 0, count: 1 };

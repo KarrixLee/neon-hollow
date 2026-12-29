@@ -48,3 +48,125 @@ canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: bl
 #tune .preview i { font-style: normal; opacity: 0.75; margin-right: 2px; }
 #tune .preview button { flex: 1; padding: 4px 6px; }
 #tune .preview button.on { background: #1fd6ff; color: #04121a; border-color: #1fd6ff; }
+
+/* ---- Heads-up display (src/neon/hud.ts): neon line-work over the picture; nothing here takes the pointer. ---- */
+#hud { --hud-cyan: #5fe3ff; --hud-white: #eefaff; --hud-red: #ff2e68; --hud-yellow: #ffd84a; --hud-spear: #8a72ff; --hud-accent: var(--hud-cyan); --hud-split: 1px;
+  position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 3; color: var(--hud-white); font: 12px/1.35 ui-monospace, "Cascadia Mono", Consolas, "BIZ UDGothic", "Yu Gothic", Meiryo, monospace; letter-spacing: 0.1em;
+  text-shadow: calc(-1 * var(--hud-split)) 0 rgba(255, 46, 104, 0.55), var(--hud-split) 0 rgba(0, 224, 255, 0.55), 0 0 6px rgba(0, 0, 0, 0.9); transition: opacity 0.15s; }
+#hud.h-away { opacity: 0; visibility: hidden; }
+#hud b { font-weight: 700; }
+#hud .h-jolt { position: absolute; inset: 0; }
+
+/* Corner blocks: a faint scanned ground that fades inward, and two angled brackets. */
+#hud .h-box { position: absolute; top: 18px; padding: 9px 16px 10px; background: repeating-linear-gradient(0deg, rgba(95, 227, 255, 0.05) 0 1px, transparent 1px 3px), linear-gradient(var(--hud-fade), rgba(4, 10, 18, 0.55), rgba(4, 10, 18, 0)); animation: hud-flicker 7s steps(1) infinite; }
+#hud .h-box::before, #hud .h-box::after { content: ""; position: absolute; width: 26px; height: 14px; border: 0 solid var(--hud-cyan); filter: drop-shadow(0 0 3px var(--hud-cyan)); }
+#hud .h-place { --hud-fade: 90deg; left: 20px; min-width: 300px; }
+#hud .h-place::before { left: 0; top: 0; border-width: 2px 0 0 2px; }
+#hud .h-place::after { left: 0; bottom: 0; border-width: 0 0 1px 1px; width: 90px; }
+#hud .h-jp { font-size: 17px; font-weight: 700; letter-spacing: 0.14em; }
+#hud .h-sub { color: var(--hud-cyan); font-size: 11px; letter-spacing: 0.3em; margin-bottom: 5px; }
+#hud .h-row { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+#hud .h-clock { font-size: 15px; color: var(--hud-yellow); font-variant-numeric: tabular-nums; }
+#hud .h-dim { opacity: 0.55; font-size: 10px; margin-top: 2px; }
+#hud .h-dot { width: 7px; height: 7px; background: var(--hud-red); box-shadow: 0 0 8px var(--hud-red); animation: hud-blink 1.2s steps(1) infinite; }
+
+#hud .h-threat { --hud-fade: 270deg; right: 20px; min-width: 190px; text-align: right; animation-delay: -3.5s; }
+#hud .h-threat::before { right: 0; top: 0; border-width: 2px 2px 0 0; }
+#hud .h-threat::after { right: 0; bottom: 0; border-width: 0 1px 1px 0; width: 90px; }
+#hud .h-count { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+#hud .h-count span { font-size: 13px; font-weight: 700; }
+#hud .h-count small { display: block; font-size: 9px; letter-spacing: 0.28em; opacity: 0.65; font-weight: 400; }
+#hud .h-count b { font-size: 30px; line-height: 1.15; min-width: 2.2ch; color: var(--hud-cyan); display: inline-block; }
+#hud .h-purged b { font-size: 20px; color: var(--hud-white); }
+#hud .h-state { font-size: 10px; margin-top: 4px; color: var(--hud-cyan); opacity: 0.85; }
+#hud .h-danger .h-count:first-child b, #hud .h-danger .h-state { color: var(--hud-red); }
+#hud .h-danger::before, #hud .h-danger::after { border-color: var(--hud-red); filter: drop-shadow(0 0 3px var(--hud-red)); }
+
+/* The sight and its charge ring. */
+#hud .h-sight { position: absolute; left: 50%; top: 50%; width: 96px; height: 96px; margin: -48px 0 0 -48px; }
+#hud .h-sight svg { width: 96px; height: 96px; overflow: visible; fill: none; stroke: var(--hud-white); stroke-width: 1.4; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8)) drop-shadow(0 0 4px var(--hud-accent)); }
+#hud .h-point { fill: var(--hud-white); stroke: none; }
+#hud .h-lines { stroke-width: 2; transition: transform 0.12s; }
+#hud .h-spin { stroke: var(--hud-accent); stroke-width: 1; stroke-dasharray: 2 10 14 21.12; opacity: 0.7; animation: hud-spin 9s linear infinite; }
+#hud .h-track { stroke-width: 1; opacity: 0; }
+#hud .h-charge { stroke: var(--hud-accent); stroke-width: 3.2; stroke-dasharray: 100 100; stroke-dashoffset: 100; opacity: 0; }
+#hud .h-tick { stroke: var(--hud-white); opacity: 0; transform-box: view-box; }
+#hud .h-held .h-track { opacity: 0.22; }
+#hud .h-held .h-charge { opacity: 1; }
+#hud .h-held .h-tick { opacity: 0.35; }
+#hud .h-held .h-lines { transform: scale(0.72); }
+#hud .h-held .h-spin { opacity: 0.9; animation-duration: 2.2s; }
+#hud .h-half-on .h-half { opacity: 1; stroke: var(--hud-accent); stroke-width: 2.4; animation: hud-pulse 0.5s ease-out infinite; }
+#hud .h-full-on .h-half, #hud .h-full-on .h-full { opacity: 1; stroke: var(--hud-yellow); stroke-width: 2.4; animation: hud-pulse 0.32s ease-out infinite; }
+#hud .h-full-on .h-charge { stroke: var(--hud-yellow); }
+#hud .h-read { position: absolute; left: 92px; top: 56px; white-space: nowrap; opacity: 0; border-top: 1px solid var(--hud-accent); padding-top: 2px; }
+#hud .h-read b { display: block; font-size: 15px; color: var(--hud-accent); }
+#hud .h-read span { font-size: 9px; opacity: 0.75; }
+#hud .h-held .h-read { opacity: 1; }
+#hud .h-full-on .h-read b { color: var(--hud-yellow); }
+
+/* The spells, between the hands. */
+#hud .h-bar { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); display: flex; align-items: stretch; gap: 22px; }
+#hud .h-spells { display: flex; gap: 8px; }
+#hud .h-dash { display: grid; grid-template-columns: auto auto; align-content: center; align-items: center; gap: 3px 8px; min-width: 104px; padding: 5px 10px; background: rgba(4, 10, 18, 0.5); border-bottom: 2px solid var(--hud-cyan); }
+#hud .h-dash kbd { font: inherit; font-size: 10px; border: 1px solid currentColor; padding: 0 4px; justify-self: start; }
+#hud .h-dash b { font-size: 13px; letter-spacing: 0.2em; }
+#hud .h-dash span { display: block; font-size: 9px; color: var(--hud-cyan); letter-spacing: 0.18em; }
+#hud .h-cells { grid-column: 1 / -1; height: 5px; background: rgba(238, 250, 255, 0.14); mask: repeating-linear-gradient(90deg, #000 0 9px, transparent 9px 12px); }
+#hud .h-cells i { display: block; height: 100%; background: var(--hud-cyan); transform-origin: left; }
+#hud .h-dash.h-cool { border-bottom-color: rgba(238, 250, 255, 0.3); }
+#hud .h-dash.h-cool span { color: var(--hud-yellow); }
+#hud .h-dash.h-cool .h-cells i { background: var(--hud-yellow); }
+#hud .h-streaks { position: absolute; inset: 0; opacity: 0; background: repeating-conic-gradient(from 3deg, transparent 0 7deg, rgba(150, 235, 255, 0.55) 7deg 7.35deg, transparent 7.35deg 17deg); mask: radial-gradient(closest-side, transparent 55%, #000 115%); }
+#hud .h-slot { position: relative; display: flex; align-items: center; gap: 9px; min-width: 168px; padding: 7px 16px 7px 10px; opacity: 0.62; background: rgba(4, 10, 18, 0.5); clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); border-bottom: 1px solid rgba(238, 250, 255, 0.35); }
+#hud .h-slot.h-on { opacity: 1; border-bottom: 2px solid var(--hud-own); background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.05) 0 1px, transparent 1px 3px), linear-gradient(0deg, color-mix(in srgb, var(--hud-own) 28%, transparent), rgba(4, 10, 18, 0.6)); }
+#hud .h-slot.h-on::before { content: ""; position: absolute; left: 0; top: 0; width: 22px; height: 2px; margin-left: 10px; background: var(--hud-own); }
+#hud .h-slot kbd { font: inherit; font-size: 10px; border: 1px solid currentColor; padding: 0 4px; align-self: flex-start; }
+#hud .h-slot svg { width: 28px; height: 28px; fill: none; stroke: var(--hud-own); stroke-width: 1.6; stroke-linejoin: round; filter: drop-shadow(0 0 4px var(--hud-own)); }
+#hud .h-slot b { display: block; font-size: 15px; letter-spacing: 0.2em; }
+#hud .h-slot span { display: block; font-size: 9px; color: var(--hud-own); letter-spacing: 0.18em; white-space: nowrap; }
+
+/* Towards the ghosts out of view. */
+#hud .h-arrow { position: absolute; left: 0; top: 0; opacity: 0; }
+#hud .h-arrow.h-on { opacity: 0.9; }
+#hud .h-arrow i { position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; background: var(--hud-red); clip-path: polygon(30% 0, 100% 50%, 30% 100%, 52% 50%); }
+#hud .h-arrow span { position: absolute; top: 12px; left: -30px; width: 60px; text-align: center; font-size: 10px; color: var(--hud-red); }
+
+/* A hit: a bar and a warning on the side it came from. */
+#hud .h-warn { position: absolute; display: flex; align-items: center; justify-content: center; opacity: 0; }
+#hud .h-warn > div { display: flex; align-items: center; gap: 10px; padding: 5px 16px; background: rgba(40, 0, 12, 0.7); border: 1px solid var(--hud-red); color: #fff; white-space: nowrap; }
+#hud .h-warn b { font-size: 20px; color: var(--hud-red); letter-spacing: 0.3em; }
+#hud .h-left, #hud .h-right { top: 0; bottom: 0; width: 64px; }
+#hud .h-left { left: 0; border-left: 5px solid var(--hud-red); background: linear-gradient(90deg, rgba(255, 46, 104, 0.35), transparent); }
+#hud .h-right { right: 0; border-right: 5px solid var(--hud-red); background: linear-gradient(270deg, rgba(255, 46, 104, 0.35), transparent); }
+#hud .h-left > div, #hud .h-right > div { writing-mode: vertical-rl; padding: 16px 5px; }
+#hud .h-top, #hud .h-bottom { left: 0; right: 0; height: 56px; }
+#hud .h-top { top: 0; border-top: 5px solid var(--hud-red); background: linear-gradient(180deg, rgba(255, 46, 104, 0.35), transparent); }
+#hud .h-bottom { bottom: 0; border-bottom: 5px solid var(--hud-red); background: linear-gradient(0deg, rgba(255, 46, 104, 0.35), transparent); }
+#hud.h-hurt .h-box::before, #hud.h-hurt .h-box::after { border-color: var(--hud-red); }
+#hud.h-hurt .h-sight svg { filter: drop-shadow(var(--hud-split) 0 0 var(--hud-red)) drop-shadow(calc(-1 * var(--hud-split)) 0 0 var(--hud-cyan)); }
+
+@keyframes hud-flicker { 0%, 100% { opacity: 1; } 61% { opacity: 0.55; } 61.6% { opacity: 1; } 63% { opacity: 0.8; } 63.4% { opacity: 1; } }
+@keyframes hud-blink { 50% { opacity: 0.15; } }
+@keyframes hud-spin { to { transform: rotate(360deg); } }
+@keyframes hud-pulse { from { transform: scale(1.18); opacity: 0.55; } to { transform: scale(1); opacity: 1; } }
+
+/* With the display up: its sight takes the place of the dot, the frame rate moves below the place tag, and the spell and hand names are a tag over the spells. */
+body.hud-on #cross { display: none; }
+body.hud-on #stats { top: 118px; left: 20px; }
+body.hud-on #look { bottom: 108px; border-radius: 0; background: rgba(4, 10, 18, 0.6); border-left: 2px solid var(--glow); border-right: 2px solid var(--glow); color: #eefaff; font: 11px ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 0.24em; text-transform: uppercase; text-shadow: -1px 0 rgba(255, 46, 104, 0.7), 1px 0 rgba(0, 224, 255, 0.7); pointer-events: none; }
+/* Larger on large windows, so that the small print stays readable. */
+@media (min-width: 1500px) { #hud .h-box, #hud .h-bar, #hud .h-warn > div { zoom: 1.3; } #hud .h-sight { zoom: 1.2; } body.hud-on #stats { top: 152px; } body.hud-on #look { bottom: 138px; } }
+
+/* The curse's effects on the player, at the left, only while they last. */
+#hud .h-status { position: absolute; left: 20px; top: 58%; display: flex; flex-direction: column; gap: 6px; }
+#hud .h-chip { --hud-own: #8dff3a; visibility: hidden; display: flex; align-items: center; gap: 10px; min-width: 148px; padding: 4px 14px 5px 8px; border-left: 3px solid var(--hud-own); background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.05) 0 1px, transparent 1px 3px), linear-gradient(90deg, color-mix(in srgb, var(--hud-own) 30%, rgba(4, 10, 18, 0.75)), rgba(4, 10, 18, 0.25)); clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+#hud .h-chip.h-on { visibility: visible; }
+#hud .h-slow { --hud-own: #ffb02e; }
+#hud .h-dizzy { --hud-own: #b56bff; }
+#hud .h-chip > b { font-size: 22px; line-height: 1.2; color: var(--hud-own); }
+#hud .h-chip > div { flex: 1; }
+#hud .h-chip span { display: block; font-size: 10px; letter-spacing: 0.24em; }
+#hud .h-chip u { display: block; height: 3px; margin-top: 3px; background: rgba(238, 250, 255, 0.16); }
+#hud .h-chip i { display: block; height: 100%; background: var(--hud-own); transform-origin: left; }
+@media (min-width: 1500px) { #hud .h-status { zoom: 1.3; } }

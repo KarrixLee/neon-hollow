@@ -84,7 +84,11 @@ export const GRAB = { /** Where the ball sits: from the wrist to the palm (x), o
 export const PUSH = { at: v(0.12, -0.15, -0.44), F: v(-0.08, 0.95, -0.25), P: v(-0.15, 0, -1), curl: [-0.08, -0.08, -0.08, -0.08], spread: 0.15, thumb: 0.25, across: 0.1, rot: v(0, 0, 0), hold: 0.6 };
 export const BRACE = { off: v(-0.035, -0.045, -0.055), F: v(1, 0.43, 0.01), P: v(0.38, -1, 0.1), curl: [1, 1.05, 1.1, 1.15], spread: -0.03, thumb: 1.28, across: 0.27, rot: v(0, 0, 0) };
 /** Rain Spear: the right hand raised beside the head, closed round the shaft as round a javelin's (fields as GRAB's). */
-export const SPEAR_GRAB = { ball: v(0.72, 0.2, 0.028), at: v(0.19, -0.105, -0.37), F: v(-0.22, 0.93, 0.28), P: v(-0.96, -0.2, -0.12), curl: [1.05, 1.15, 1.22, 1.3], spread: -0.02, thumb: 0.75, across: 0.55, rot: v(0, 0, 0), knead: 0.15, kneadSpeed: 1, pull: 0, pullSize: 0.25 };
+export const SPEAR_GRAB = { ball: v(0.72, 0.2, 0.028), at: v(0.19, -0.105, -0.37), F: v(-0.22, 0.93, 0.28), P: v(-0.96, -0.2, -0.12), curl: [1.05, 1.15, 1.22, 1.3], spread: -0.02, thumb: 0.75, across: 0.55, rot: v(0, 0, 0), knead: 0.15, kneadSpeed: 1, pull: 0, pullSize: 0.25, /** The spear in the fist: degrees from running through it (tip out by the little finger): tilt (+ toward the wrist), turn (+ toward the palm side), roll (round the fist's own line). */ shaft: v(3, 20, 0), /** How far from its tail the hand holds it (0 to 1), and its length and thickness (1 as made). */ grip: 0.4, length: 1, thickness: 1, /** The spell's colour: a hue, degrees (232 is a deep ultramarine). */ hue: 232 };
+/** The right hand's frame in the world, filled every frame: where the fingers point, where the palm faces, and across the fist (palm x fingers: out by the little finger). */
+export const RIGHT = { along: new THREE.Vector3(), palm: new THREE.Vector3(), side: new THREE.Vector3() };
+/** A spell that colours the hands: they go to `a` and `b` by `amount` (0: their look's own). */
+export const TINT = { a: new THREE.Color(), b: new THREE.Color(), amount: 0 };
 /** Its release: the arm whips forward and down, the hand open, and holds there a moment (fields as PUSH's). */
 export const SPEAR_THROW = { at: v(0.12, -0.14, -0.48), F: v(-0.22, 0.25, -0.95), P: v(-0.35, -0.93, -0.12), curl: [0.12, 0.18, 0.26, 0.34], spread: 0.1, thumb: 0.2, across: 0.2, rot: v(0, 0, 0), hold: 0.4 };
 const SPELL_NAMES = ["Lightning Arc", "Rain Spear"];
@@ -141,6 +145,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
   let speed = 0, phase = 0, air = 0, rise = 0, dip = 0, dipV = 0, swayV = new THREE.Vector2(), kick = 0, kickV = 0, wasRunning = 0; const lagR = { at: new THREE.Vector3(), curl: [] as number[], ready: false }, lagL = { at: new THREE.Vector3(), curl: [] as number[], ready: false };
 
   return {
+    /* Real time: a spell that slows the world does not slow the hands that gather it. */ live: true,
     update(dt: number, g: Game) {
       if (PREVIEW.state) { const now = performance.now() / 1000; dt = Math.min(0.05, now - (previewAt || now)); previewAt = now; if (PREVIEW.state === "charge") { charge = 1; cast = -9; } else { charge = 0; cast = clock + dt - 0.45; lastPower = 1; } } else if (previewAt) { previewAt = 0; charge = 0; cast = -9; }
       game = g; clock += dt; const t = clock; g.camera.updateMatrixWorld();
@@ -205,6 +210,8 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       }
       view.matrix.copy(g.camera.matrixWorld); view.updateMatrixWorld(true);
       for (const h of [L, R]) { h.own.wrist.value.copy(h.wristRest).applyMatrix4(h.group.matrixWorld); h.own.along.value.copy(h.f).transformDirection(h.group.matrixWorld); h.own.side.value.copy(h.across).transformDirection(h.group.matrixWorld); }
+      RIGHT.along.copy(R.f).transformDirection(R.group.matrixWorld); RIGHT.palm.copy(R.p).transformDirection(R.group.matrixWorld); RIGHT.side.crossVectors(RIGHT.palm, RIGHT.along).normalize();
+      { const l = LOOKS[HANDS.look]; (shared.a.value as THREE.Color).set(l.a).lerp(TINT.a, TINT.amount); (shared.b.value as THREE.Color).set(l.b).lerp(TINT.b, TINT.amount); }
       held = holding || PREVIEW.state === "charge" ? Math.max(held, ch) : held * Math.exp(-dt * 7); const show = held > 0.02 && !spear && !(thrown && push > 0); orb.visible = sparks.visible = show;
       { const size = HANDS.size.value as number, palm = v3.copy(R.palmRest).applyMatrix4(R.group.matrixWorld), tips = cup.set(0, 0, 0); for (const b of R.tips) tips.add(b.getWorldPosition(m3v)); tips.divideScalar(R.tips.length);
         const normal = m3v.copy(R.p).transformDirection(R.group.matrixWorld); orb.position.copy(R.wristRest).applyMatrix4(R.group.matrixWorld).lerp(palm, grab.ball.x).lerp(tips, grab.ball.y).addScaledVector(normal, (grab.ball.z + (spear ? 0 : pulse * 0.3)) * size); view.worldToLocal(orb.position); }
