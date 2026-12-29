@@ -124,6 +124,11 @@ export function chainsBreak(distance: number) {
   for (let i = 0; i < 6; i++) plink(t + 0.05 + Math.random() * 0.4, 1200 + Math.random() * 1600, 0.04 * k);
 }
 
+/** The twirled spear going round: a soft rush of wet air, one a turn, long seconds of it. */
+export function whoosh(long = 0.4) { const c = audio(); if (!c) return; const t = c.currentTime; rush(t, long * 0.62, "bandpass", 450, 1500, 0.17, long * 0.3, 2.2); rush(t + long * 0.4, long * 0.55, "bandpass", 1500, 420, 0.12, 0.05, 2.2); }
+/** It stops dead in the hand: a clap of the grip and a drop's ring. */
+export function spearStop() { const c = audio(); if (!c) return; const t = c.currentTime; thump(t, 150, 60, 0.22, 0.12); rush(t, 0.07, "highpass", 3000, 5000, 0.2, 0.002); plink(t + 0.03, 1500, 0.07); }
+
 /** A splash, `distance` metres off. */
 export function splash(distance: number, power = 0) {
   const c = audio(); if (!c) return; const t = c.currentTime + Math.min(0.2, distance / 340), k = 0.35 + far(distance);

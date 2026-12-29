@@ -12,7 +12,8 @@ import { noise, rand } from "./effects.ts";
 import { FX, SPELL, TARGETS, hit, impact, quake, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, RIGHT, SPEAR_GRAB, TINT } from "./hands.ts";
-import { chains, chainsBreak, spearHiss, spearReady, spearThrow, splash } from "./sound.ts";
+import { IDLE_AT, SPEAR_IDLE, TWIRL, spearAt, twirlAngle, twirlSeconds } from "./idle.ts";
+import { chains, chainsBreak, spearHiss, spearReady, spearStop, spearThrow, splash, whoosh } from "./sound.ts";
 
 type N = any;
 const hash = hash0 as (x: N) => N;
@@ -579,6 +580,61 @@ export async function rainSpear(town: Town): Promise<System> {
     }, k => (0.008 + 0.022 * P) * (1 - k * 0.6), k => (1 - k) * fade, GLOW, 1.7, long * 0.6);
   }
 
+  /* The idle twirl (idle.ts). The wheel stands in a plane fixed to the eye: ahead runs in it and level, rise in it and up. */
+  const twirl = { grip: new THREE.Vector3(), tail: new THREE.Vector3(), tip: new THREE.Vector3(), axis: new THREE.Vector3(), ahead: new THREE.Vector3(), rise: new THREE.Vector3(), way: new THREE.Vector3(), flick: new THREE.Vector3(), turnQ: new THREE.Quaternion(), length: 0, r: 0, at: 0.5, start: 0, angle: 0, form: 0, wheel: 0, speed: 0, t: -1, clock: 0, turns: 0, stopped: false };
+  /** Works out where the twirled spear is, into the twirl record. */
+  function twirlHold() {
+    const t = SPEAR_IDLE.t, m = spearAt(t), T = TWIRL, DEG = Math.PI / 180;
+    twirl.length = T.length * SPEAR_GRAB.length; twirl.r = radiusNow() * 0.9; twirl.form = m.form; twirl.wheel = m.wheel; twirl.angle = m.angle;
+    // As the grip has it.
+    hold(twirl.length, 1);
+    twirl.ahead.set(-Math.sin(T.plane * DEG), 0, -Math.cos(T.plane * DEG)); twirl.rise.set(0, 1, 0).applyAxisAngle(twirl.ahead, T.lean * DEG);
+    twirl.ahead.applyQuaternion(camQ); twirl.rise.applyQuaternion(camQ);
+    // The wheel begins from where the spear already points, and ends there: the tip goes forward and down.
+    twirl.start = Math.atan2(axis.dot(twirl.rise), axis.dot(twirl.ahead)); const phi = twirl.start - m.angle;
+    twirl.way.set(0, 0, 0).addScaledVector(twirl.ahead, Math.cos(phi)).addScaledVector(twirl.rise, Math.sin(phi));
+    twirl.axis.copy(axis).lerp(twirl.way, m.wheel).normalize();
+    // The flick of the tip after the stop.
+    if (m.flick) twirl.axis.applyAxisAngle(twirl.flick.set(1, 0, 0).applyQuaternion(camQ), -m.flick * DEG);
+    twirl.grip.copy(grip).lerp(IDLE_AT.left, m.left);
+    twirl.at = SPEAR_GRAB.grip + (0.5 - SPEAR_GRAB.grip) * m.wheel;
+    twirl.tail.copy(twirl.grip).addScaledVector(twirl.axis, -twirl.at * twirl.length);
+    twirl.tip.copy(twirl.tail).addScaledVector(twirl.axis, twirl.length);
+    twirl.turnQ.setFromUnitVectors(Y, twirl.axis);
+  }
+  /** What the twirl flings and sounds: drops off both ends along the way they go, a whoosh a turn, a sharp stop. */
+  function twirlWater(dt: number) {
+    const t = SPEAR_IDLE.t, moved = t - twirl.t, running = SPEAR_IDLE.w >= 1 && moved > 0 && moved < 0.2;
+    twirl.speed = Math.min(1.5, Math.abs(twirlAngle(t) - twirlAngle(t - 0.03)) / 0.03 * TWIRL.rev / TAU);
+    const turns = Math.floor((twirlAngle(t) + Math.PI * 1.4) / TAU);
+    if (running && turns > twirl.turns && twirl.wheel > 0.3) whoosh(TWIRL.rev);
+    twirl.turns = turns;
+    if (running && twirl.t < spearAt(t).stop && t >= spearAt(t).stop) {
+      spearStop(); glint(twirl.tip, 0.13, 0.22); ringDrops(twirl.tip, twirl.axis, Math.round(34 * TWIRL.drops), 0.9, 0.0028, 0.4, 0.01); hoop(twirl.tip, twirl.axis, 0.015, 0.16, 0.22, 0.8); flash = Math.max(flash, 6);
+    }
+    twirl.t = t;
+    if (twirl.wheel < 0.3 || dt <= 0) return;
+    twirl.clock += dt * 150 * TWIRL.drops * twirl.speed * SPEAR_IDLE.w;
+    const phi = twirl.start - twirl.angle;
+    for (; twirl.clock >= 1; twirl.clock--) {
+      const end = Math.random() < 0.72 ? 1 : -1, far = end > 0 ? (1 - twirl.at) * twirl.length : twirl.at * twirl.length;
+      // Along the way the end is going, and a little outward.
+      a.set(0, 0, 0).addScaledVector(twirl.ahead, Math.sin(phi) * end).addScaledVector(twirl.rise, -Math.cos(phi) * end);
+      const d = drop(FREE, twirl.grip.x + twirl.axis.x * far * end, twirl.grip.y + twirl.axis.y * far * end, twirl.grip.z + twirl.axis.z * far * end, rand(0.0018, 0.0042), rand(0.22, 0.5), 3.5, 2.5);
+      d.v.copy(a).multiplyScalar(rand(0.9, 2.2)).addScaledVector(twirl.axis, end * rand(0.3, 1.1));
+    }
+  }
+  /* The ribbon each end draws: where that end was a little while ago, about where the grip is now. So it is a smear of the wheel, and can be scrubbed. */
+  let smear = 0, smearLong = 0;
+  const smearAt = (s: number, out: THREE.Vector3) => { const phi = twirl.start - twirlAngle(SPEAR_IDLE.t - s * smearLong); out.copy(twirl.grip).addScaledVector(twirl.ahead, Math.cos(phi) * smear).addScaledVector(twirl.rise, Math.sin(phi) * smear); };
+  const smearWide = (s: number) => Math.abs(smear) * 0.085 * (1 - s) + 0.002, smearBright = (s: number) => (1 - s) ** 1.6 * twirl.wheel * SPEAR_IDLE.w * Math.min(1, twirl.speed) * TWIRL.trail;
+  function smears() {
+    if (twirl.wheel <= 0.05 || TWIRL.trail <= 0) return;
+    smearLong = Math.min(TWIRL.rev * 0.45, SPEAR_IDLE.t - TWIRL.form); if (smearLong <= 0.01) return;
+    smear = (1 - twirl.at) * twirl.length * 0.97; trails.strip(34, eye, smearAt, smearWide, smearBright, GLOW, 2.6);
+    smear = -twirl.at * twirl.length * 0.97; trails.strip(34, eye, smearAt, smearWide, s => smearBright(s) * 0.6, DEEP, 2.6);
+  }
+
   let level = 0, rainClock = 0, dripClock = 0, full = false, clock = 0, wet = 0, tint = 0, slowing = false, before = performance.now();
   return {
     update(dt: number, _g: Game) {
@@ -588,6 +644,8 @@ export async function rainSpear(town: Town): Promise<System> {
       const preview = PREVIEW.state === "charge" && SPELL.current === ME;
       const charge = SPELL.current !== ME ? 0 : preview ? 1 : FX.charge;
       level = charge > 0 ? charge : 0;
+      // Previewed from the tuning panel while paused, the twirl's water runs on real time.
+      if (dt <= 0 && PREVIEW.state === "hold" && SPEAR_IDLE.t >= 0 && SPEAR_IDLE.scrub < 0) dt = real;
       spearHiss(preview ? 0 : level);
       // The world slows as it gathers; the eye gets wet; the hands take the spell's colour.
       if (level > 0 && !preview) { FX.slow = SLOW * Math.min(1, level * 1.4); slowing = true; } else if (slowing) { FX.slow = 0; slowing = false; }
@@ -616,6 +674,19 @@ export async function rainSpear(town: Town): Promise<System> {
         tip.copy(tail).addScaledVector(axis, length);
         light.position.copy(grip).addScaledVector(axis, 0.3);
       } else held.scale.setScalar(1e-4);
+      // The idle twirl: the spear forms in the hand, spins and is let go; a charge takes it over in a moment.
+      const twirling = SPEAR_IDLE.t >= 0 && SPELL.current === ME;
+      if (twirling) {
+        const w = SPEAR_IDLE.w;
+        twirlHold();
+        if (showing) {
+          held.position.lerp(twirl.tail, w); held.quaternion.slerp(twirl.turnQ, w); held.scale.lerp(scale.set(twirl.r, twirl.length, twirl.r), w); uForm.value += (twirl.form - uForm.value) * w; uGrip.value += (twirl.at - uGrip.value) * w;
+        } else {
+          held.position.copy(twirl.tail); held.quaternion.copy(twirl.turnQ); if (twirl.form > 0.005) held.scale.set(twirl.r, twirl.length, twirl.r); else held.scale.setScalar(1e-4);
+          uForm.value = twirl.form; uGrip.value = twirl.at; light.position.copy(twirl.grip);
+          twirlWater(dt);
+        }
+      } else twirl.t = -1;
       if (level > 0 && dt > 0) {
         dripClock += dt * (24 + 45 * level);
         for (; dripClock >= 1; dripClock--) { const k = rand(0.15, 0.95) * length; a.copy(tail).addScaledVector(axis, k); const d = drop(FREE, a.x, a.y, a.z, rand(0.0018, 0.0036), rand(0.25, 0.5), 5, 1); d.v.set(rand(-0.15, 0.15), rand(-0.3, 0.05), rand(-0.15, 0.15)); }
@@ -630,12 +701,13 @@ export async function rainSpear(town: Town): Promise<System> {
 
       locks.update(dt);
       for (const s of shots) { if (s.on && dt > 0) fly(s, dt); if (!s.on && s.trail > 0) s.trail = Math.max(0, s.trail - dt / 0.35); }
-      flash *= Math.exp(-dt * 7); light.intensity = Math.max(flash, showing ? 0.4 + 2 * shown * shown : 0);
+      flash *= Math.exp(-dt * 7); light.intensity = Math.max(flash, showing ? 0.4 + 2 * shown * shown : twirling ? 1.2 * twirl.form * SPEAR_IDLE.w : 0);
 
       // Ribbons.
       trails.begin();
       if (level > 0) streams(level, length);
       for (const s of shots) if (s.trail > 0) trail(s);
+      if (twirling && !showing) smears();
       trails.end();
 
       // Hoops: four that travel the shaft, spinning, and those loosed into the air.
