@@ -2,13 +2,13 @@
 // just under the guard, the left at its end. Standing, the left runs slowly along the flat of the blade and the loop ends in
 // a chiburi flick (F plays it at once); walking, both hold it ready. A click is one sharp cut (kesa-giri, kiri-age,
 // yoko-giri in turn), with a short cooldown between; held, it is drawn back to the right and fills with "sword qi", and let
-// go it throws a crescent wave of it (two crossed at full charge, and the picture itself is cut and breaks like glass:
-// picture.ts). What is animated is the blade's frame (grip point, blade direction, edge direction, camera space); the hands
+// go it throws a crescent wave of it (two crossed at full charge, which score the street as they go, and whoever stands
+// ahead is caught: a burst of cuts crosses each in a sphere of bent space, then the picture round them breaks, picture.ts). What is animated is the blade's frame (grip point, blade direction, edge direction, camera space); the hands
 // are placed on it (hands.ts asks `swordHand`). Everything is made at the start and kept in the scene.
 import * as THREE from "three/webgpu";
-import { abs, attribute, dot, exp, float, fract, mix, normalView, normalize, positionView, pow, sin, smoothstep, time, uniform, uv } from "three/tsl";
+import { abs, attribute, dot, exp, float, floor, fract, mix, normalView, normalize, positionView, pow, sin, smoothstep, step, time, uniform, uv, vec2 } from "three/tsl";
 import type { Town } from "../town.ts";
-import { GLASS_WARP, SWORD_SLICES, WARP } from "../picture.ts";
+import { CUT_SPHERES, CUT_TEARS, GLASS_WARP, SWORD_SLICES, WARP } from "../picture.ts";
 import { rand } from "./effects.ts";
 import { FX, INSPECT, SPELL, TARGETS, hit, impact, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
@@ -51,8 +51,11 @@ export const SWORD_CHARGE = { pose: key([0.125, -0.14, -0.351], [22, 48, 0]), en
 export const SWORD_TIMING = { windup: 0.15, beat: 0.1, swing: 0.065, follow: 0.26, cooldown: 0.5, settle: 0.6, combo: 1, release: 0.06, releaseHold: 0.32, trail: 0.16, lunge: 1.5 };
 /** The weight of a cut: the world's stop on a hit (s), the eye's nudge (degrees), the smear's width and the warped air. */
 export const SWORD_FEEL = { hitStop: 0.07, nudge: 2.6, smear: 1, warp: 1 };
-/** The screen cut of a full release: how many slashes (to 8), how far the shards part, seconds they hang, and its strength. */
-export const SWORD_GLASS = { cuts: 7, split: 1, hold: 0.25, strength: 1 };
+/** The world cut of a full release: how many cuts to each enemy (4 to 7), how many enemies (to 4), how wide the burst of
+ *  cuts is and how far ahead one can be caught (m), the seconds between cuts and after the last before the picture breaks,
+ *  how much the space is bent, how far the shards part, seconds they hang, the whole's strength, and how long the scar the
+ *  waves leave on the street lasts (s). */
+export const SWORD_GLASS = { cuts: 5, clusters: 4, size: 3.2, far: 22, stagger: 0.045, linger: 0.2, distort: 1, split: 1, hold: 0.25, strength: 1, scar: 2.2 };
 
 // ---------------------------------------------------------------- the blade's frame and its motion
 
@@ -291,9 +294,9 @@ function fittingMaterial() {
   m.opacityNode = float(0.6).add(rim.mul(0.4)).clamp(0, 1); return m;
 }
 /** Soft cards of light, each with its own strength: flames off the blade, embers, sparks. */
-function motes(most: number, order: number, depthTest: boolean) {
+function motes(most: number, order: number, depthTest: boolean, square_ = false) {
   const g = new THREE.PlaneGeometry(1, 1), fade = new THREE.InstancedBufferAttribute(new Float32Array(most), 1).setUsage(THREE.DynamicDrawUsage); g.setAttribute("aFade", fade);
-  const m = basic(true, depthTest), q: N = (uv() as N).sub(0.5).mul(2), soft: N = pow(float(1).sub(q.length()).clamp(0, 1), 1.6), a: N = attribute("aFade", "float");
+  const m = basic(true, depthTest), q: N = (uv() as N).sub(0.5).mul(2), soft: N = square_ ? step(abs(q.x).max(abs(q.y)), 0.82) : pow(float(1).sub(q.length()).clamp(0, 1), 1.6), a: N = attribute("aFade", "float");
   m.colorNode = mix(deep.mul(1.6), glow.mul(2), a).add(hot.mul(pow(soft, 3).mul(1.8))); m.opacityNode = soft.mul(a);
   const mesh = still_(new THREE.InstancedMesh(g, m, most), order); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const zero = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < most; i++) mesh.setMatrixAt(i, zero);
@@ -351,6 +354,67 @@ function ring() {
   return { mesh: still_(new THREE.Mesh(new THREE.RingGeometry(0.78, 1, 56, 1), m), 1003), fade, age: 9, at: v3() };
 }
 
+/** One cut of the full release, out in the world: a long thin blade of light drawn from one end to the other (uv.y 0 to 1
+ *  across it) and the thin sheet of its plane (uv.y 2 at the line to 3 at its far edge). Places are from `at`. */
+const SPAN = 20, BURSTS = 4, EACH = 7;
+function slashMaterial() {
+  const head = uniform(0), fade = uniform(0), flare = uniform(0), m = basic(true, true), u: N = uv(), t: N = time;
+  const behind: N = (head as N).sub(u.x), drawn: N = smoothstep(-0.004, 0.004, behind), tip: N = exp(behind.max(0).mul(-11)).mul((head as N).lessThan(0.999).select(float(1), float(0)));
+  const across: N = abs(u.y.mul(2).sub(1)).clamp(0, 1), core: N = smoothstep(0.42, 0.08, across), halo: N = pow(float(1).sub(across), 1.5);
+  const w: N = u.y.sub(2).clamp(0, 1), ends: N = pow(sin(u.x.mul(Math.PI)).clamp(0, 1), 0.6), streaks: N = sin(w.mul(31).add(u.x.mul(17)).sub(t.mul(23))).mul(0.3).add(0.7), isSheet: N = smoothstep(1.4, 1.6, u.y);
+  const blade: N = mix(deep.mul(1.8), glow.mul(1.7), halo).add(hot.mul(core.mul((flare as N).mul(4).add(1.5)).add(tip.mul(6))));
+  const sheet: N = mix(glow.mul(2.4), deep.mul(2), w).add(hot.mul(pow(float(1).sub(w), 9).mul(2)));
+  m.colorNode = mix(blade, sheet, isSheet);
+  const solid: N = core.add(halo.mul(0.5)).clamp(0, 1), thin: N = pow(float(1).sub(w), 2.2).mul(streaks).mul(ends).mul((flare as N).mul(0.5).add(tip).add(0.1));
+  m.opacityNode = mix(solid, thin, isSheet).mul(drawn).mul(fade).clamp(0, 1);
+  return { m, head, fade, flare };
+}
+function slash(look: ReturnType<typeof slashMaterial>) {
+  const g = new THREE.BufferGeometry(), pos = new THREE.BufferAttribute(new Float32Array((SPAN + 1) * 12), 3).setUsage(THREE.DynamicDrawUsage), uvs = new Float32Array((SPAN + 1) * 8), index: number[] = [];
+  for (let i = 0; i <= SPAN; i++) for (let s = 0; s < 2; s++) {
+    const base = s * (SPAN + 1) * 2 + i * 2;
+    uvs.set([i / SPAN, s * 2, i / SPAN, s * 2 + 1], base * 2);
+    if (i) index.push(base - 2, base - 1, base + 1, base - 2, base + 1, base);
+  }
+  g.setAttribute("position", pos); g.setAttribute("uv", new THREE.BufferAttribute(uvs, 2)); g.setIndex(index);
+  return { mesh: still_(new THREE.Mesh(g, look.m), 1002), pos, on: false, from: v3(), to: v3(), side: v3(), at: v3() };
+}
+/** The scar a wave scores in the street as it goes: a decal laid on the ground, `uv.x` metres along it, `uv.y` -1 to 1
+ *  across. A bright gouge with molten edges, scan lines beside it, circuit traces lighting outward, a pulse that runs its
+ *  length, and at the end it breaks up into blocks. */
+const SCAR = 110, STEP = 0.4, WIDE = 0.75;
+function scar() {
+  const g = new THREE.BufferGeometry(), pos = new THREE.BufferAttribute(new Float32Array(SCAR * 9), 3).setUsage(THREE.DynamicDrawUsage), uvs = new Float32Array(SCAR * 6), index: number[] = [];
+  for (let i = 0; i < SCAR; i++) {
+    for (let k = 0; k < 3; k++) uvs.set([i * STEP, k - 1], (i * 3 + k) * 2);
+    if (i) for (let k = 0; k < 2; k++) { const a = (i - 1) * 3 + k, b = i * 3 + k; index.push(a, b, b + 1, a, b + 1, a + 1); }
+  }
+  g.setAttribute("position", pos); g.setAttribute("uv", new THREE.BufferAttribute(uvs, 2)); g.setIndex(index);
+  const long = uniform(0), age = uniform(0), life = uniform(2), seed = uniform(0), m = basic(true, true), u: N = uv(), t: N = time, x: N = u.x, y: N = u.y, far: N = abs(y);
+  const dice = (cell: N, k: number): N => fract(sin(cell.x.mul(127.1).add(cell.y.mul(311.7)).add((seed as N).mul(74.7)).add(k)).mul(43758.5453));
+  // How long ago the wave was here: it travels 40 m a second, the world's time.
+  const since: N = (age as N).sub(x.div(40)).max(0), ends: N = smoothstep(0, 0.6, x).mul(smoothstep(0, 1.6, (long as N).sub(x)));
+  // The gouge: a thin core, ragged molten edges, cooling from white-orange to dark red.
+  const jag: N = sin(x.mul(11).add((seed as N))).mul(0.018).add(sin(x.mul(29)).mul(0.012)), mid: N = abs(y.add(jag));
+  const cool: N = smoothstep(0, (life as N).mul(0.8), since), core: N = smoothstep(0.07, 0.02, mid), molten: N = exp(mid.mul(-13));
+  const burn: N = mix(hot.mul(2.6), deep.mul(1.4), cool).mul(core).add(mix(glow.mul(1.3), deep.mul(0.8), cool).mul(molten));
+  // Two thin scan lines each side.
+  const line = (at: number): N => smoothstep(0.022, 0.006, abs(far.sub(at)));
+  const rails: N = line(0.24).add(line(0.34).mul(0.6)).mul(step(0.18, dice(floor(vec2(x.mul(2.2), y.sign())), 3)));
+  // Circuit traces: in cells beside the cut, a run along or a step outward with a pad at its end, lit as a pulse goes out.
+  const cell: N = floor(vec2(x.mul(3.2), y.mul(5))), f: N = fract(vec2(x.mul(3.2), y.mul(5))), kind: N = dice(cell, 11);
+  const along: N = smoothstep(0.1, 0.04, abs(f.y.sub(0.5))).mul(step(kind, 0.3)), out_: N = smoothstep(0.1, 0.04, abs(f.x.sub(0.5))).mul(step(0.3, kind)).mul(step(kind, 0.55)), pad: N = step(f.sub(0.5).abs().x.max(f.sub(0.5).abs().y), 0.18).mul(step(0.55, kind)).mul(step(kind, 0.64));
+  const reach: N = exp(far.sub(since.mul(1.6).fract()).mul(7).pow(2).negate()), traces: N = along.add(out_).add(pad).mul(smoothstep(0.34, 0.45, far)).mul(smoothstep(1, 0.6, far)).mul(reach.mul(1.6).add(0.25)).mul(smoothstep(0.02, 0.12, since));
+  // The scan pulse that runs its length after the wave has passed.
+  const at: N = (age as N).sub(0.25).mul(26), pulse: N = exp(x.sub(at).mul(1.4).pow(2).negate()).mul(step(0, at)).mul(smoothstep(0.62, 0.3, far));
+  // Glitching, then gone block by block.
+  const block: N = floor(vec2(x.mul(9), y.mul(7))), gone: N = smoothstep((life as N).mul(0.55), life as N, since), stays: N = step(gone, dice(block, 29).mul(0.98).add(0.01));
+  const flick: N = step(0.93, dice(block.add(floor(t.mul(14))), 41)).mul(molten.add(rails)).mul(1.5);
+  m.colorNode = burn.add(mix(glow.mul(1.5), deep.mul(1.8), cool).mul(rails)).add(mix(glow.mul(1.2), deep.mul(2), cool).mul(traces)).add(hot.mul(pulse.mul(1.4))).add(glow.mul(flick));
+  m.opacityNode = core.add(molten.mul(0.9)).add(rails.mul(0.8)).add(traces.mul(0.75)).add(pulse.mul(0.5)).add(flick).mul(ends).mul(stays).mul(step(since, life as N)).mul(step(x.div(40), age as N)).clamp(0, 1);
+  return { mesh: still_(new THREE.Mesh(g, m), 987), pos, long, age, life, seed, on: false, spark: 0, gone: 0, at: v3(), dir: v3() };
+}
+
 export async function sword(town: Town): Promise<System> {
   const scene = town.scene, camera = town.camera as THREE.PerspectiveCamera;
   const blade = still_(new THREE.Mesh(bladeShape(), bladeMaterial()), 996);
@@ -361,19 +425,25 @@ export async function sword(town: Town): Promise<System> {
   const habaki = still_(new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.03, 0.033).translate(0, 0.018, 0), fitting), 997);
   const pommel = still_(new THREE.Mesh(new THREE.CylinderGeometry(0.0165, 0.0135, 0.018, 20).translate(0, -0.262, 0), fitting), 997);
   const parts = [handle, blade, guard, ringOf, habaki, pommel];
-  const flames = motes(150, 1000, false), embers = motes(420, 1001, true);
+  const flames = motes(150, 1000, false), embers = motes(420, 1001, true), bits = motes(240, 1001, true, true);
   const trails = [trail(), trail(), trail()], rings = [ring(), ring(), ring(), ring()];
   const shape = waveShape(), waves = [0, 1, 2, 3].map(() => wave(shape));
+  const looks = Array.from({ length: EACH }, slashMaterial), slashes = Array.from({ length: BURSTS * EACH }, (_, i) => slash(looks[i % EACH])), scars = Array.from({ length: 4 }, scar);
+  let nextScar = 0;
+  for (const m of [...slashes.map(s => s.mesh), ...scars.map(s => s.mesh)]) { m.matrixAutoUpdate = false; m.matrix.makeScale(1e-4, 1e-4, 1e-4); scene.add(m); }
+  const net = town.net, floorAt = (x: number, z: number) => net.height(x, z) + (net.kind(x, z) === 1 ? 0.15 : 0);
   for (const m of [...parts, flames.mesh, ...trails.map(t => t.mesh)]) { m.matrixAutoUpdate = false; m.matrix.makeScale(1e-4, 1e-4, 1e-4); scene.add(m); }
   for (const m of [...waves.map(w => w.mesh), ...rings.map(r => r.mesh)]) { m.scale.setScalar(1e-4); scene.add(m); }
-  scene.add(embers.mesh);
+  scene.add(embers.mesh, bits.mesh);
   const light = new THREE.PointLight(0xff8a20, 0, 16, 2); light.castShadow = false; scene.add(light);
 
   const eye = camera.position, a = v3(), b = v3(), c = v3(), dir = v3(), q = new THREE.Quaternion(), camQ = new THREE.Quaternion(), S = v3(), P = v3(), f = frame(), held = frame();
   let nextTrail = 0, nextRing = 0, flash = 0, flameClock = 0, emberClock = 0, full = false, tint = 0, before = performance.now();
-  /** The screen cut under way: seconds since the release (-1: none), its lines, and what has happened of it. */
-  const glass = { t: -1, fell: false, lines: 0, slowing: false };
+  /** The world cut under way: seconds since the release (-1: none), the bursts (their middles), the cuts in each, and
+   *  what has happened of it. */
+  const glass = { t: -1, fell: false, slowing: false, bursts: 0, cuts: 0, from: v3(), at: Array.from({ length: BURSTS }, v3) };
 
+  const park = (m: THREE.Mesh) => { m.matrix.makeScale(1e-4, 1e-4, 1e-4); m.matrixWorldNeedsUpdate = true; };
   /** Sparks where it lands. */
   function sparks(at: THREE.Vector3, n: number, speed: number) {
     for (let i = 0; i < n; i++) { a.set(rand(-1, 1), rand(-0.7, 1), rand(-1, 1)).normalize().multiplyScalar(speed * rand(0.3, 1)); const s = rand(0.012, 0.05); embers.put(at.x, at.y, at.z, a.x, a.y + 1, a.z, rand(0.18, 0.55), s, s, 8); }
@@ -421,56 +491,181 @@ export async function sword(town: Town): Promise<System> {
   }
   events.release = power => {
     const whole = power >= 0.99;
-    if (whole) { launch(1, 0.62, 1); launch(1, -0.62, 1); } else launch(power, 0.2, 0.7 + 0.3 * power);
+    if (whole) { launch(1, 0.62, 1); launch(1, -0.62, 1); camera.getWorldDirection(dir); score(eye, dir, -0.7); score(eye, dir, 0.7); } else launch(power, 0.2, 0.7 + 0.3 * power);
     FX.shake = Math.min(1, FX.shake + (whole ? 0.6 : 0.22 + 0.15 * power)); FX.stop = Math.max(FX.stop, whole ? 0.12 : 0.03); FX.busy = Math.max(FX.busy, 2.5);
     uFlash.value = 1; flash = whole ? 260 : 120; a.copy(eye).addScaledVector(camera.getWorldDirection(dir), 1.5); light.position.copy(a);
     GLASS_WARP.flash.value = whole ? 0.8 : 0.25 * power;
     if (whole) { impact(4, undefined, 1); shatter(); }
   };
 
-  /** The screen is cut: slashes at random angles, then it breaks along them. */
+  /** Whoever stands ahead, nearest the crosshair first, gets a burst of cuts crossing through them; with nobody there, one
+   *  burst at the aim point. They are held while it is done, and fall apart as the picture breaks. */
   function shatter() {
-    const n = Math.max(1, Math.min(8, Math.round(SWORD_GLASS.cuts))), aspect = camera.aspect, turn = rand(0, Math.PI);
-    for (let i = 0; i < 8; i++) {
-      // Angles spread round the half turn and taken out of order, so that no two lie on top of one another.
-      const angle = turn + ((i * 3) % n + rand(-0.35, 0.35)) / n * Math.PI;
-      (GLASS_WARP.lines[i].value as THREE.Vector4).set(rand(-0.3, 0.3) * aspect, rand(-0.26, 0.26), -Math.sin(angle), Math.cos(angle));
+    const G = SWORD_GLASS, n = Math.max(4, Math.min(EACH, Math.round(G.cuts))), turn = rand(0, Math.PI);
+    camera.updateMatrixWorld(); camera.getWorldDirection(dir); camera.getWorldQuaternion(q);
+    const right = v3(1, 0, 0).applyQuaternion(q), up = v3(0, 1, 0).applyQuaternion(q), ahead = dir.clone();
+    const off = (k: Target) => { b.subVectors(k.at, eye); return b.dot(ahead) / (b.length() || 1); };
+    const foes = TARGETS.filter(k => k.alive && k.at.distanceTo(eye) < G.far && off(k) > 0.82).sort((x, y) => off(y) - off(x)).slice(0, Math.max(1, Math.min(BURSTS, Math.round(G.clusters))));
+    glass.from.copy(eye); glass.t = 0; glass.fell = false; glass.cuts = n; glass.bursts = Math.max(1, foes.length);
+    GLASS_WARP.count.value = 0; GLASS_WARP.split.value = 0; GLASS_WARP.fall.value = 0;
+    for (const s of slashes) { s.on = false; park(s.mesh); }
+    if (foes.length) foes.forEach((k, i) => glass.at[i].copy(k.at));
+    else { const at = glass.at[0].copy(eye).addScaledVector(ahead, 10); at.y = Math.max(at.y, floorAt(at.x, at.z) + 1.1); }
+    // Held from the first, so that the waves do not fell them before the cuts do.
+    for (const k of foes) k.bind?.(1.4, eye);
+    for (let c_ = 0; c_ < glass.bursts; c_++) {
+      const middle = glass.at[c_];
+      for (let j = 0; j < n; j++) {
+        const s = slashes[c_ * EACH + j];
+        // Angles spread round the half turn and taken out of order; each leans in depth.
+        const angle = turn + c_ * 0.9 + ((j * 3) % n + rand(-0.3, 0.3)) / n * Math.PI, lean = rand(0.15, 0.7) * (j % 2 ? 1 : -1);
+        const way = v3().addScaledVector(right, Math.cos(angle)).addScaledVector(up, Math.sin(angle)).addScaledVector(ahead, lean).normalize();
+        const long = G.size * rand(0.85, 1.3);
+        s.at.copy(middle).add(a.set(rand(-0.22, 0.22), rand(-0.3, 0.3), rand(-0.22, 0.22)));
+        s.from.copy(s.at).addScaledVector(way, -long / 2); s.to.copy(s.at).addScaledVector(way, long / 2);
+        // Drawn from either end.
+        if (Math.random() < 0.5) { a.copy(s.from); s.from.copy(s.to); s.to.copy(a); }
+        // The way its plane stands off the line, at a roll of its own.
+        s.side.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).addScaledVector(way, -s.side.dot(way)).normalize();
+        s.on = true; shapeSlash(s);
+      }
     }
-    glass.t = 0; glass.fell = false; glass.lines = n;
+  }
+  /** When the cut `j` of every burst is made, and when the picture breaks. */
+  const bornAt = (j: number) => 0.38 + j * Math.max(0, SWORD_GLASS.stagger), brokeAt = () => bornAt(glass.cuts) + SWORD_GLASS.linger;
+  /** The blade's strips, facing the eye as it was at the release. */
+  function shapeSlash(s: (typeof slashes)[number]) {
+    const way = b.subVectors(s.to, s.from).normalize(), wide = v3(), p = v3();
+    for (let i = 0; i <= SPAN; i++) {
+      const u = i / SPAN, belly = Math.sin(Math.PI * u) ** 0.55;
+      p.lerpVectors(s.from, s.to, u); wide.subVectors(p, glass.from); const d = wide.length(); wide.cross(way).normalize();
+      // Never thinner to the eye than a hair, however far.
+      const half = Math.max(0.028, d * 0.0038) * belly + 0.001;
+      p.sub(s.at);
+      for (let v = 0; v < 2; v++) { const k = i * 2 + v, off = v ? half : -half; s.pos.setXYZ(k, p.x + wide.x * off, p.y + wide.y * off, p.z + wide.z * off); }
+      for (let v = 0; v < 2; v++) { const k = (SPAN + 1) * 2 + i * 2 + v, off = v * belly * 0.3; s.pos.setXYZ(k, p.x + s.side.x * off, p.y + s.side.y * off, p.z + s.side.z * off); }
+    }
+    s.pos.needsUpdate = true;
+  }
+  /** Lays a scar on the street from `from` the way `way` goes, over the next 40 m. */
+  function score(from: THREE.Vector3, way: THREE.Vector3, side: number) {
+    const s = scars[nextScar]; nextScar = (nextScar + 1) % scars.length;
+    const flat = Math.hypot(way.x, way.z) || 1, fx = way.x / flat, fz = way.z / flat, rx = -fz, rz = fx;
+    s.at.set(from.x + rx * side + fx * 0.8, 0, from.z + rz * side + fz * 0.8); s.at.y = floorAt(s.at.x, s.at.z); s.dir.set(fx, 0, fz);
+    for (let i = 0; i < SCAR; i++) {
+      // The two part a little as they go.
+      const d = i * STEP, over = side * d * 0.06;
+      for (let k = 0; k < 3; k++) { const w = (k - 1) * WIDE, x = s.at.x + fx * d + rx * (w + over), z = s.at.z + fz * d + rz * (w + over); s.pos.setXYZ(i * 3 + k, x - s.at.x, floorAt(x, z) + 0.035 - s.at.y, z - s.at.z); }
+    }
+    s.pos.needsUpdate = true; s.on = true; s.age.value = 0; s.long.value = 0; s.gone = 0; s.spark = 0; s.seed.value = Math.random() * 60; s.life.value = Math.max(0.3, SWORD_GLASS.scar);
+  }
+  /** Moves the scars on by `dt` of the world's time: each grows behind its wave, throws sparks and smoke where it is being
+   *  cut, and sheds blocks of light. */
+  function scarring(dt: number) {
+    for (const s of scars) {
+      if (!s.on) { park(s.mesh); continue; }
+      const age = (s.age.value as number) + dt; s.age.value = age;
+      const head = Math.min((SCAR - 1) * STEP, age * 40), life = s.life.value as number; s.long.value = head;
+      if (age > life + head / 40) { s.on = false; park(s.mesh); continue; }
+      s.mesh.matrix.makeTranslation(s.at); s.mesh.matrixWorldNeedsUpdate = true;
+      // At the head: water and sparks off the wet street.
+      for (; s.gone < head; s.gone += 0.7) {
+        a.copy(s.at).addScaledVector(s.dir, s.gone); a.y = floorAt(a.x, a.z) + 0.05;
+        for (let k = 0; k < 3; k++) { const w = rand(0.012, 0.035); embers.put(a.x, a.y, a.z, rand(-1.6, 1.6), rand(1.2, 3.6), rand(-1.6, 1.6), rand(0.2, 0.55), w, w * rand(1, 2.5), 11); }
+        if (Math.random() < 0.2) embers.put(a.x, a.y, a.z, rand(-0.15, 0.15), rand(0.25, 0.7), rand(-0.15, 0.15), rand(0.5, 1.1), rand(0.12, 0.26), rand(0.25, 0.55));
+      }
+      // Behind it: data fragments that lift off and blink out, fewer as it cools.
+      s.spark += dt * 70 * Math.max(0, 1 - age / life);
+      for (; s.spark >= 1; s.spark--) {
+        a.copy(s.at).addScaledVector(s.dir, Math.random() * head); a.x += rand(-0.4, 0.4); a.z += rand(-0.4, 0.4); a.y = floorAt(a.x, a.z) + rand(0.05, 0.25);
+        const w = rand(0.02, 0.06); bits.put(a.x, a.y, a.z, 0, rand(0.15, 0.8), 0, rand(0.12, 0.4), w, w * (Math.random() < 0.3 ? 0.3 : 1));
+      }
+    }
+  }
+  /** When the cut `j` of every burst is made: whoever it goes through is held and struck. */
+  function appear(j: number) {
+    swordGlass(j === 0 ? 0.5 : 0.25); if (j % 2 === 0) swordSwish(2);
+    FX.shake = Math.min(1, FX.shake + 0.08);
+    for (let c_ = 0; c_ < glass.bursts; c_++) {
+      const s = slashes[c_ * EACH + j], way = v3().subVectors(s.to, s.from), long = way.length(); way.divideScalar(long || 1);
+      flash = Math.max(flash, 130); light.position.copy(s.at);
+      if (j === 0) { burstRing(glass.at[c_]); FX.breakAt?.(glass.at[c_].clone(), SWORD_GLASS.size / 2, 0.4); }
+      sparks(s.to, 6, 5);
+      for (const k of TARGETS.slice()) {
+        if (!k.alive) continue; b.subVectors(k.at, s.from); const on = Math.min(long, Math.max(0, b.dot(way))); b.addScaledVector(way, -on);
+        if (b.length() > 0.6 + k.reach * 0.5) continue;
+        const at = v3().copy(s.from).addScaledVector(way, on);
+        sparks(at, 14, 6); k.bind?.(1.2, eye); k.struck(0.3, at, eye.clone()); hit(eye, at, 0.18, 0.02, 25);
+      }
+    }
+  }
+  /** A burst's middle on the screen (from the middle of it, in heights, y down), and as z its radius there. False if behind. */
+  const burstSeen = (at: THREE.Vector3, out: THREE.Vector3) => {
+    if (!onScreen(at, out)) return false;
+    out.set(out.x - camera.aspect / 2, out.y - 0.5, Math.min(0.5, SWORD_GLASS.size / 2 / (out.z * 2 * Math.tan(camera.fov * DEG / 2))));
+    return true;
+  };
+  /** The picture's lines from the bursts' cuts, and the spots round which it breaks. */
+  function project() {
+    camera.updateMatrixWorld();
+    const aspect = camera.aspect;
+    for (let i = 0; i < 4; i++) {
+      const spot = GLASS_WARP.spots[i].value as THREE.Vector4;
+      if (i < glass.bursts && burstSeen(glass.at[i], e0)) spot.set(e0.x, e0.y, e0.z * 1.45, 0); else spot.set(0, 0, 0, 0);
+    }
+    for (let i = 0; i < 8; i++) {
+      const line = GLASS_WARP.lines[i].value as THREE.Vector4; line.set(9, 9, 1, 0);
+      const c_ = i % glass.bursts, j = Math.floor(i / glass.bursts), s = slashes[c_ * EACH + j]; if (j >= glass.cuts || !s.on || !onLine(s.from, s.to, a, b)) continue;
+      const x0 = a.x - aspect / 2, y0 = a.y - 0.5, dx = b.x - a.x, dy = b.y - a.y, long = Math.hypot(dx, dy); if (long < 0.02) continue;
+      const nx = -dy / long, ny = dx / long, off = x0 * nx + y0 * ny;
+      line.set(nx * off, ny * off, nx, ny);
+    }
   }
   function breaking(real: number) {
     if (glass.t < 0) return;
-    const was_ = glass.t; glass.t += real; const t = glass.t, G = SWORD_GLASS, begin = 0.1, each = 0.028, broke = begin + glass.lines * each + 0.03, fall = broke + G.hold, end = fall + 0.24;
-    const count = Math.max(0, Math.min(glass.lines, (t - begin) / each));
-    for (let i = 0; i < glass.lines; i++) if (was_ < begin + i * each && t >= begin + i * each) swordGlass(i === 0 ? 0.5 : 0.25);
-    const apart = t < broke ? 0 : 1 - Math.exp(-(t - broke) * 28), falling = smooth((t - fall) / 0.24);
-    GLASS_WARP.count.value = t < end ? count : 0;
-    GLASS_WARP.split.value = apart * G.split * (1 + falling * 0.8); GLASS_WARP.fall.value = falling; GLASS_WARP.strength.value = G.strength;
-    if (was_ < broke && t >= broke) { swordGlass(1); FX.shake = Math.min(1, FX.shake + 0.25); }
-    if (t > begin && t < fall) { FX.slow = 0.85; glass.slowing = true; } else if (glass.slowing) { FX.slow = 0; glass.slowing = false; }
-    // As the shards fall, all in view within 25 m take it.
+    const was_ = glass.t; glass.t += real; const t = glass.t, G = SWORD_GLASS, n = glass.cuts;
+    const broke = brokeAt(), fall = broke + G.hold, end = fall + 0.24, gone = end + 0.1;
+    for (let j = 0; j < n; j++) if (was_ < bornAt(j) && t >= bornAt(j)) appear(j);
+    for (let j = 0; j < EACH; j++) {
+      const look = looks[j], age = t - bornAt(j), after = t - broke, left = after < 0 ? 1 : Math.max(0, 1 - after / 0.3);
+      const x = clamp01(age / 0.06); look.head.value = 1 - (1 - x) ** 2;
+      look.fade.value = age < 0 ? 0 : left * G.strength * (after >= 0 ? 1 : 0.55 + 0.45 * Math.exp(-age * 10)); look.flare.value = after >= 0 ? Math.exp(-after * 12) : Math.exp(-age * 12);
+      for (let c_ = 0; c_ < BURSTS; c_++) {
+        const s = slashes[c_ * EACH + j];
+        if (!s.on || age < 0 || left <= 0) { park(s.mesh); continue; }
+        s.mesh.matrix.makeTranslation(s.at); s.mesh.matrixWorldNeedsUpdate = true;
+      }
+    }
+    if (was_ < broke && t >= broke) { project(); swordGlass(1); FX.shake = Math.min(1, FX.shake + 0.35); GLASS_WARP.flash.value = 0.2; }
+    const apart = t < broke ? 0 : 1 - Math.exp(-(t - broke) * 28), falling = smooth((t - fall) / 0.24), broken_ = t >= broke && t < end;
+    GLASS_WARP.count.value = broken_ ? 8 : 0;
+    GLASS_WARP.split.value = broken_ ? apart * G.split * (1 + falling * 0.8) : 0; GLASS_WARP.fall.value = broken_ ? falling : 0; GLASS_WARP.strength.value = G.strength;
+    // The bright seam along the break soon cools.
+    GLASS_WARP.seam.value = broken_ ? Math.exp(-(t - broke) * 9) : 0;
+    // The world all but stops from the last cut till the shards fall (the waves have had time to get away).
+    if (t > broke - G.linger && t < fall) { FX.slow = 0.85; glass.slowing = true; } else if (glass.slowing) { FX.slow = 0; glass.slowing = false; }
+    // As the shards fall, what was caught in a burst falls apart.
     if (!glass.fell && t >= fall) {
-      glass.fell = true; camera.getWorldDirection(dir); let any = false;
+      glass.fell = true; let any = false;
       for (const k of TARGETS.slice()) {
-        if (!k.alive) continue; b.subVectors(k.at, eye); const d = b.length(); if (d > 25 || (d > 2 && b.dot(dir) / d < 0.5)) continue;
+        if (!k.alive || !glass.at.some((at, i) => i < glass.bursts && at.distanceTo(k.at) < G.size / 2 + k.reach * 0.5)) continue;
         const at = k.at.clone(); sparks(at, 40, 7); burstRing(at); any = true; k.struck(1, at, eye.clone()); hit(eye, at, 0.5, 0.06, 30);
       }
       if (any) impact(4, undefined, 1);
       swordClank();
     }
-    if (t >= end) { glass.t = -1; GLASS_WARP.count.value = 0; GLASS_WARP.split.value = 0; GLASS_WARP.fall.value = 0; GLASS_WARP.flash.value = 0.75; }
+    if (t >= gone) { glass.t = -1; for (const s of slashes) { s.on = false; park(s.mesh); } }
   }
 
   FX.casts.push(power => { if (SPELL.current !== ME) return; if (power < 0.25) cut(); else release(power); });
   /* For testing. */ (globalThis as any).NEON_SWORD = { SWORD, waves, glass: shatter, cut, release, GLASS: SWORD_GLASS, FEEL: SWORD_FEEL, TIMING: SWORD_TIMING,
-    state: () => ({ act: act && { index: act.index, t: act.t, queued: act.queued }, combo, glass: glass.t, idle: idleClock }),
+    state: () => ({ act: act && { index: act.index, t: act.t, queued: act.queued }, combo, glass: glass.t, bursts: glass.t < 0 ? [] : glass.at.slice(0, glass.bursts).map(v => v.toArray().map(x => +x.toFixed(1))), targets: TARGETS.map(k => k.at.toArray().map(x => +x.toFixed(1))), idle: idleClock }),
     /** Holds the cut `index` (0 to 2, 3 the release) at `t` seconds of it, with its smear; false to let go. */
     freeze: (index: number | false, t = 0) => { if (index === false) { SWORD.frozen = false; act = undefined; for (const x of trails) x.age = 9; return; } act = start(index, 1); act.hit = true; act.t = t; SWORD.frozen = true; for (const x of trails) x.age = 9; if (t >= swingStart(index)) { events.swing(index); trails[(nextTrail + trails.length - 1) % trails.length].age = Math.min(t, swingEnd(index) + 0.02) - swingStart(index); } },
     /** Jumps the idle loop to `t` seconds. */ idle: (t: number) => { idleClock = t; still = 1; } };
 
   /** Puts a mesh of the view at `at`, turned `turn`, scaled. */
   const put = (m: THREE.Mesh, at: THREE.Vector3, turn: THREE.Quaternion, x: number, y: number, z: number) => { m.matrix.compose(at, turn, S.set(x, y, z)).premultiply(camera.matrixWorld); m.matrixWorldNeedsUpdate = true; };
-  const park = (m: THREE.Mesh) => { m.matrix.makeScale(1e-4, 1e-4, 1e-4); m.matrixWorldNeedsUpdate = true; };
   const inView = (m: THREE.Mesh) => { m.matrix.copy(camera.matrixWorld); m.matrixWorldNeedsUpdate = true; };
 
   // Just before the picture is taken: the heat over the blade (over what the fires have set), and the warped air along the
@@ -479,6 +674,15 @@ export async function sword(town: Town): Promise<System> {
   const p0 = v3(), p1 = v3(), e0 = v3(), e1 = v3(); let used = 0;
   /** A world point on the picture (x in heights of it, y down) and its depth (z). */
   const onScreen = (world: THREE.Vector3, out: THREE.Vector3) => { out.copy(world).applyMatrix4(camera.matrixWorldInverse); const depth = -out.z; if (depth < 0.15) return false; out.applyMatrix4(camera.projectionMatrix); out.set((out.x + 1) / 2 * camera.aspect, (1 - out.y) / 2, depth); return true; };
+  /** The same for a line that may pass behind the eye: cut off there first. False if none of it is ahead. */
+  const n0 = v3(), n1 = v3();
+  const onLine = (from: THREE.Vector3, to: THREE.Vector3, out0: THREE.Vector3, out1: THREE.Vector3) => {
+    n0.copy(from).applyMatrix4(camera.matrixWorldInverse); n1.copy(to).applyMatrix4(camera.matrixWorldInverse);
+    const NEAR = -0.3; if (n0.z > NEAR && n1.z > NEAR) return false;
+    if (n0.z > NEAR) n0.lerp(n1, (n0.z - NEAR) / (n0.z - n1.z)); else if (n1.z > NEAR) n1.lerp(n0, (n1.z - NEAR) / (n1.z - n0.z));
+    for (const [v, out] of [[n0, out0], [n1, out1]]) { v.applyMatrix4(camera.projectionMatrix); out.set((v.x + 1) / 2 * camera.aspect, (1 - v.y) / 2, 0); }
+    return true;
+  };
   const slice = (from: THREE.Vector3, to: THREE.Vector3, k0: number, k1: number, wide: number) => {
     if (used >= SWORD_SLICES.length || k0 + k1 <= 0.01 || !onScreen(from, e0) || !onScreen(to, e1)) return;
     const half = (depth: number) => Math.min(0.09, wide / (depth * 2 * Math.tan(camera.fov * DEG / 2)));
@@ -499,6 +703,23 @@ export async function sword(town: Town): Promise<System> {
         const at = (u: number, out: THREE.Vector3) => { const g = (u - 0.5) * 2.5; return out.set(Math.sin(g) * 2.1, (Math.cos(g) - 1) * 1.26 + 0.4, (1 - Math.cos(g)) * 1.3 + 0.5).multiplyScalar(size).applyQuaternion(w.mesh.quaternion).add(w.pos); };
         for (let k = 0; k < 4; k++) slice(at(k / 4, p0), at((k + 1) / 4, p1), much, much, 0.3 * size);
       }
+    }
+    // Space is bent in a sphere round each burst, and torn along each of its cuts, till the picture breaks there.
+    const G = SWORD_GLASS, broke = brokeAt(), left = 1 - clamp01((glass.t - broke) / 0.3), since = glass.t - bornAt(0);
+    for (let i = 0; i < CUT_SPHERES.length; i++) {
+      const ball = CUT_SPHERES[i].value as THREE.Vector4; ball.set(0, 0, 0, 0);
+      if (glass.t < 0 || i >= glass.bursts || since < 0 || left <= 0 || !burstSeen(glass.at[i], e0)) continue;
+      ball.set(e0.x + camera.aspect / 2, e0.y + 0.5, e0.z * (1.15 - 0.55 * Math.exp(-since * 16)), (0.8 + 0.5 * Math.exp(-since * 9)) * left * G.distort);
+    }
+    for (let i = 0; i < CUT_TEARS.length; i++) {
+      const T = CUT_TEARS[i]; T.look.value.set(0, 0, 0.05, 0);
+      if (glass.t < 0) continue;
+      const c_ = i % glass.bursts, j = Math.floor(i / glass.bursts), s = slashes[c_ * EACH + j], age = glass.t - bornAt(j);
+      if (j >= glass.cuts || !s.on || age < 0 || left <= 0 || !onLine(s.from, p1.lerpVectors(s.from, s.to, looks[j].head.value as number), e0, e1) || !burstSeen(glass.at[c_], p0)) continue;
+      T.line.value.set(e0.x, e0.y, e1.x, e1.y);
+      // As big as its burst is to the eye; hard as it is made, then it holds, still trembling.
+      const big = Math.min(1.2, Math.max(0.35, p0.z * 4));
+      T.look.value.set((0.75 + 0.7 * Math.exp(-age * 9)) * left * G.distort * big, age, (0.022 + 0.025 * Math.exp(-age * 7)) * big, 0);
     }
     for (let i = used; i < SWORD_SLICES.length; i++) SWORD_SLICES[i].look.value.set(0, 0, 0.01, 0.01);
   });
@@ -576,7 +797,7 @@ export async function sword(town: Town): Promise<System> {
         if (!lit) { light.position.copy(w.pos); flash = Math.max(flash, 90); lit = true; }
         if (w.gone >= 40) w.on = false;
       }
-      embers.update(dt, camQ);
+      embers.update(dt, camQ); bits.update(dt, camQ); scarring(dt);
       breaking(real);
       GLASS_WARP.flash.value = (GLASS_WARP.flash.value as number) > 0.004 ? (GLASS_WARP.flash.value as number) * Math.exp(-real * 13) : 0;
 
