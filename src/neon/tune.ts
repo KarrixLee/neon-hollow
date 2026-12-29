@@ -8,7 +8,7 @@ import { HANDS } from "./hands.ts";
 import type { Town } from "../town.ts";
 
 /** Our own night: darker than TokyoRT's photographic one, with rain that shows mostly where light catches it. */
-export const LOOK = { exposure: 0.5, neon: 2.2, boards: 0.35, cityGlow: 0.18, rainOpacity: 0.09, rainBright: 0.28, cyber: 0.45, blur: 0.35, hands: 3, handsApart: 1.28, handsReach: 1, handsSize: 1 };
+export const LOOK = { exposure: 0.5, neon: 2.2, boards: 0.35, cityGlow: 0.18, rainOpacity: 0.09, rainBright: 0.28, cyber: 0.45, blur: 0.35, hands: 3, handsApart: 1.17, handsReach: 0.81, handsSize: 0.87 };
 type Key = keyof typeof LOOK;
 const RANGES: Record<Key, [label: string, min: number, max: number, step: number]> = {
   exposure: ["Night exposure", 0.1, 1.2, 0.01], neon: ["Neon brightness (signs, screens, lamps)", 0.5, 5, 0.05], boards: ["Ad boards and sign faces", 0, 2, 0.01], cityGlow: ["Glow of the clouds", 0, 1.5, 0.01],
