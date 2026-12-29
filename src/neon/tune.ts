@@ -6,7 +6,7 @@ import { RAIN } from "../rain.ts";
 import { SKY } from "../sky.ts";
 import { BLUR, GRADE, REFLECT } from "../picture.ts";
 import { world } from "../material.ts";
-import { STUDIO, BRACE, CARD_BACK, CARD_CATCH, CARD_CHEST, CARD_COCK, CARD_FOLLOW, CARD_SWEEP, CARD_FANNED, CARD_THROW, CARD_TOSS, CARD_TWIRL, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, SPEAR_THROW } from "./hands.ts";
+import { STUDIO, BRACE, CARD_BACK, CARD_CATCH, CARD_CHEST, CARD_COCK, CARD_FOLLOW, CARD_SWEEP, CARD_FANNED, CARD_THROW, CARD_TOSS, CARD_TWIRL, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, SPEAR_THROW, fingerLayer, type Fingers } from "./hands.ts";
 import type { Idle } from "./idle.ts";
 import { BURST, CARD, CARD_FAN, CARD_GRAB, CARD_KEYS, CARD_MOTION, FLOURISH, flourishMarks, throwRelease, throwSeconds } from "./cards.ts";
 import { SPELL } from "./fx.ts";
@@ -27,10 +27,10 @@ const GROUPS: [title: string, keys: Key[]][] = [
   ["Camera", ["blur"]],
   ["Hands", ["hands", "handsApart", "handsReach", "handsSize"]],
 ];
-/* A new name whenever the defaults change, so that values saved from older ones do not hide them. */ const STORE = "neon.look.4", POSE_STORE = "neon.pose.1";
+/* A new name whenever the defaults change, so that values saved from older ones do not hide them. */ export const STORE = "neon.look.4", POSE_STORE = "neon.pose.1";
 
 /* The poses: each field a vector, a list of curls, or a number, written into GRAB and BRACE in place (hands.ts reads them every frame). */
-type Pose = { [key: string]: THREE.Vector3 | number[] | number | Pose };
+export type Pose = { [key: string]: THREE.Vector3 | number[] | number[][] | number | Pose };
 type Range = [min: number, max: number, step: number];
 /** A pose field: its key, a heading over its sliders (for a number, its label), each slider's range, and each slider's name. */
 type Field = [key: string, label: string, ranges: Range | Range[], names?: string[]];
@@ -49,7 +49,7 @@ const withCard = (hand: object, at: object) => new Proxy({} as Pose, {
   ownKeys: () => [...Object.keys(hand).filter(k => k !== "card"), "card"], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
 });
 const CARD_SECTION = "card";
-const POSES: [name: string, title: string, pose: Pose, fields: Field[]][] = [
+export const POSES: [name: string, title: string, pose: Pose, fields: Field[]][] = [
   ["grab", "Spell grip (right hand round the ball)", GRAB as unknown as Pose, [ROT, ["at", "Right wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.1, 0.005], [-0.6, 0, 0.005]], XYZ],
     ["ball", "Ball on the palm", [[0, 1, 0.01], [0, 1, 0.01], [-0.02, 0.08, 0.005]], ["Wrist→palm", "→Fingertips", "Off palm"]],
     ...FINGERS, ["knead", "Fingers moving: amount", [0, 3, 0.01]], ["kneadSpeed", "Fingers moving: speed", [0, 3, 0.01]], ["pull", "Pull round the ball: strength", [0, 3, 0.01]], ["pullSize", "Pull round the ball: size", [0.05, 0.6, 0.01]], ...DIRECTION]],
@@ -84,6 +84,8 @@ const POSES: [name: string, title: string, pose: Pose, fields: Field[]][] = [
     ["energy", "Hand motion: all of it", [0, 2, 0.05]], ["dip", "Anticipation: depth (m)", [0, 0.1, 0.002]], ["reach", "Flick and reach across (m)", [0, 0.15, 0.005]], ["lift", "Left rises to meet it (m)", [0, 0.12, 0.005]], ["give", "Catch: give (m)", [0, 0.08, 0.002]], ["drift", "Right drifts to the middle (m)", [0, 0.15, 0.005]], ["snap", "Wrist snap (degrees)", [0, 70, 1]], ["roll", "Wrist roll under the twirl (degrees)", [0, 80, 1]], ["walk", "Fingers walking (amount)", [0, 0.8, 0.01]], ["lag", "Fingers trail by (s each)", [0, 0.09, 0.002]], ["overshoot", "Overshoot and settle", [0, 3, 0.05]], ["arcHand", "Bow of the hand's path (m)", [0, 0.08, 0.002]],
     ["arc", "Toss arc height (m)", [0, 0.25, 0.005]], ["turns", "Thumb twirl: turns", [0, 5, 1]], ["spin", "Fingertip spin: turns a second", [0, 15, 0.5]], ["min", "Seconds between flourishes: least", [1, 30, 0.5]], ["max", "Seconds between flourishes: most", [1, 60, 0.5]]]],
 ];
+/* A hand pose's finger-by-finger sliders (hands.ts's Fingers). */
+const DIGITS = ["Thumb", "Index", "Middle", "Ring", "Pinky"], JOINTS = ["base", "middle", "tip"], BEND: Range = [-0.6, 1.6, 0.01], SIDE: Range = [-0.6, 0.6, 0.01], SWUNG: Range = [-1, 1, 0.01];
 /* The idles (idle.ts), one section each: timing, then the key hand poses, each under its own key. */
 const posed = (key: string, what: string): Field[] => [[key + ".at", what + ": wrist (m)", [[-0.4, 0.4, 0.005], [-0.4, 0.15, 0.005], [-0.7, 0, 0.005]], XYZ], [key + ".F", what + ": fingers point", UNIT, XYZ], [key + ".P", what + ": palm faces", UNIT, XYZ], [key + ".curl", what + ": fingers", CURL, ["Index curl", "Middle curl", "Ring curl", "Pinky curl"]]];
 POSES.push(
@@ -100,26 +102,42 @@ POSES.push(
 const IDLES: Record<string, Idle> = { spearTwirl: SPEAR_IDLE, knuckle: SPARK_IDLE };
 const AXES = ["x", "y", "z"] as const;
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
-const plain = (p: Pose): any => Object.fromEntries(Object.entries(p).map(([k, x]) => [k, x instanceof THREE.Vector3 ? [r3(x.x), r3(x.y), r3(x.z)] : Array.isArray(x) ? x.map(r3) : typeof x === "object" ? plain(x) : r3(x)]));
-function write(p: Pose, saved: any) {
+const list = (x: any[]): any[] => x.map(c => (Array.isArray(c) ? list(c) : r3(c)));
+export const plain = (p: Pose): any => Object.fromEntries(Object.entries(p).map(([k, x]) => [k, x instanceof THREE.Vector3 ? [r3(x.x), r3(x.y), r3(x.z)] : Array.isArray(x) ? list(x) : typeof x === "object" ? plain(x) : r3(x)]));
+/** Numbers of a saved list into a pose's, lists within lists too; what is missing or not a number stays. */
+function fill(x: any[], s: unknown) { if (Array.isArray(s)) s.forEach((c: unknown, i: number) => { if (i >= x.length) return; if (Array.isArray(x[i])) fill(x[i], c); else if (Number.isFinite(c)) x[i] = c; }); }
+export function write(p: Pose, saved: any) {
   if (!saved || typeof saved !== "object") return;
   for (const [k, x] of Object.entries(p)) {
     const s = saved[k];
     if (x instanceof THREE.Vector3) { if (Array.isArray(s) && s.length === 3 && s.every(Number.isFinite)) x.fromArray(s); }
-    else if (Array.isArray(x)) { if (Array.isArray(s)) s.forEach((c: unknown, i: number) => { if (i < x.length && Number.isFinite(c)) x[i] = c as number; }); }
+    else if (Array.isArray(x)) fill(x, s);
     else if (typeof x === "object") write(x, s);
     else if (Number.isFinite(s)) p[k] = s;
   }
 }
-const poseJSON = () => JSON.stringify(Object.fromEntries(POSES.map(([name, , pose]) => [name, plain(pose)])));
+export const poseJSON = () => JSON.stringify(Object.fromEntries(POSES.map(([name, , pose]) => [name, plain(pose)])));
+/** Hand poses are those with curls: they have the finger-by-finger layer. */
+export const isHand = (fields: Field[]) => fields.some(f => f[0] === "curl");
+let poseDefaults: any[] | undefined;
+/** Writes what is saved (a string as the panel saves it; null: nothing is) over the poses. */
+export function followSaved(text: string | null) {
+  try { const saved = text ? JSON.parse(text) : undefined; POSES.forEach(([name, , pose], i) => write(pose, saved ? saved[name] : poseDefaults?.[i])); } catch { /* not ours */ }
+}
+/** Takes the poses' defaults (what hands.ts and cards.ts start with), then writes the saved ones over them; gives the defaults, in POSES' order. */
+export function loadPoses() {
+  if (!poseDefaults) {
+    for (const [, , pose, fields] of POSES) if (isHand(fields)) fingerLayer(pose as unknown as Fingers);
+    const defaults = POSES.map(([, , pose]) => plain(pose)); followSaved(localStorage.getItem(POSE_STORE)); poseDefaults = defaults;
+  }
+  return poseDefaults;
+}
 
 export function tune(town: Town) {
   const look = { ...LOOK, ...(() => { try { return JSON.parse(localStorage.getItem(STORE) ?? "{}"); } catch { return {}; } })() } as typeof LOOK;
   const apply = () => { REFLECT.strength.value = look.reflect; REFLECT.rough.value = look.reflectBlur; town.exposure = look.exposure; (world.lamps as any).value = look.neon; (world.boards as any).value = look.boards; HANDS.bright.value = look.hands; HANDS.apart = look.handsApart; HANDS.reach = look.handsReach; HANDS.size.value = look.handsSize; SKY.cityGlow = look.cityGlow; RAIN.opacity.value = look.rainOpacity; RAIN.bright.value = look.rainBright; GRADE.amount.value = look.cyber; BLUR.amount.value = look.blur; localStorage.setItem(STORE, JSON.stringify(look)); };
   apply();
-  /* The poses' defaults are what hands.ts starts with, taken before the saved ones are written over them. */
-  const poseDefaults = POSES.map(([, , pose]) => plain(pose));
-  try { const saved = JSON.parse(localStorage.getItem(POSE_STORE) ?? "{}"); for (const [name, , pose] of POSES) write(pose, saved[name]); } catch { /* nothing saved, or not ours */ }
+  const poseDefaults = loadPoses();
   const savePose = () => { localStorage.setItem(POSE_STORE, poseJSON()); };
 
   const panel = document.createElement("section"); panel.id = "tune"; panel.className = "panel side"; panel.hidden = true;
@@ -154,6 +172,20 @@ export function tune(town: Town) {
     CARD.looping = name === "cardMotion" && !!state; CARD.momentPower = label.endsWith("fan") ? 1 : 0;
     CARD.momentStyle = name === "cardChest" || name === "cardSweep" || label.startsWith("Play B") ? 1 : 0;
     CARD.moment = !state ? -1 : name === "cardCock" ? throwRelease(0) - CARD_MOTION.snap : name === "cardThrow" ? throwRelease(0) : name === "cardFollow" ? throwRelease(0) + CARD_MOTION.follow + CARD_MOTION.hold * 0.5 : name === "cardChest" ? throwRelease(0, 1) - CARD_MOTION.sweepSnap : name === "cardSweep" ? throwRelease(0, 1) : name === "cardMotion" ? 0 : -1;
+  };
+  const fold = (into: HTMLElement, title: string) => { const box = document.createElement("details"), head = document.createElement("summary"); head.textContent = title; box.append(head); into.append(box); return box; };
+  /** One folding list per digit: its three joints, its splay, and for the thumb its swing. */
+  const fingerSliders = (into: HTMLElement, pose: Required<Fingers>) => {
+    const all = fold(into, "Fingers, joint by joint");
+    DIGITS.forEach((digit, d) => {
+      const box = fold(all, digit), joints = pose.joints[d];
+      JOINTS.forEach((joint, k) => slider(box, `${digit}: ${joint}`, BEND, () => joints[k], v => { joints[k] = v; savePose(); }));
+      if (d) slider(box, `${digit}: splay (+ to thumb)`, SIDE, () => pose.splay[d], v => { pose.splay[d] = v; savePose(); });
+      else {
+        slider(box, "Thumb: swing to palm", SWUNG, () => pose.swing, v => { pose.swing = v; savePose(); });
+        slider(box, "Thumb: swing sideways (+ out)", SWUNG, () => pose.splay[0], v => { pose.splay[0] = v; savePose(); });
+      }
+    });
   };
   let swept = 0;
   for (const [pname, title, pose, fields] of POSES) {
@@ -190,6 +222,7 @@ export function tune(town: Town) {
       if (x instanceof THREE.Vector3) AXES.forEach((a, i) => slider(group, names?.[i] ?? a, range(i), () => x[a], v => { x[a] = v; savePose(); }, true));
       else (x as number[]).forEach((_, i) => slider(group, names?.[i] ?? String(i), range(i), () => (x as number[])[i], v => { (x as number[])[i] = v; savePose(); }, true));
     }
+    if (isHand(fields)) fingerSliders(box, pose as unknown as Required<Fingers>);
     box.append(button("Copy pose", b => copied(b, poseJSON())));
   }
 
@@ -202,7 +235,9 @@ export function tune(town: Town) {
   /* The idle card swap, played now as it plays in the game: the flourish section's own Play button, which runs it even while paused. */ const swap = button("Play card swap", () => holds.find(h => h.textContent === "Play flourish")?.click());
   /* The city or a plain backdrop behind the hands. */ const scenery = button("Background: city", b => { STUDIO.on = !STUDIO.on; b.textContent = STUDIO.on ? "Background: plain" : "Background: city"; b.classList.toggle("on", STUDIO.on); });
   /* For tuning in peace: no ghost or brute comes, and those there go. */ let calm = false; const enemies = button("Enemies: on", b => { calm = !calm; b.textContent = calm ? "Enemies: off" : "Enemies: on"; b.classList.toggle("on", calm); const G = (globalThis as any).NEON_GHOSTS, B = (globalThis as any).NEON_BRUTES; if (calm) { G?.clear?.(); B?.clear?.(); } else { G?.resume?.(); B?.resume?.(); } });
+  /* The posing page: the joints dragged on the hand itself. What it saves shows here at once. */ const posing = button("Pose hands…", () => { window.open("pose.html", "neon-pose"); });
+  addEventListener("storage", e => { if (e.key !== POSE_STORE) return; followSaved(e.newValue); for (const put of refresh) put(); });
   const foot = document.createElement("div"); foot.className = "foot"; foot.append(enemies, scenery, swap, copy, reset);
-  panel.append(foot, out); show(); document.body.append(panel);
+  panel.append(posing, foot, out); show(); document.body.append(panel);
   return { toggle: () => { panel.hidden = !panel.hidden; if (panel.hidden) hold(""); } };
 }

@@ -225,7 +225,7 @@ export async function lightning(town: Town): Promise<System> {
 
   // The idle knuckle roll (idle.ts): a little ball as the one that is thrown, and small arcs of its own, filled into one mesh.
   const small = (k: number, size: number) => { const m = glowOf(k); m.depthTest = false; const mesh = plain(new THREE.Mesh(new THREE.SphereGeometry(size, 12, 8), m)); mesh.renderOrder = 1001; mesh.frustumCulled = false; return mesh; };
-  const coin = new THREE.Group(); coin.add(small(5, 1), small(0.3, 2.3)); coin.scale.setScalar(1e-4); scene.add(coin);
+  const coin = new THREE.Group(); coin.add(small(5, 1), small(0.3, 2.3)); coin.renderOrder = 1001; coin.scale.setScalar(1e-4); scene.add(coin);
   const ARCS = 14, KNOTS = 6, arcPos = new Float32Array(ARCS * (KNOTS - 1) * 12), arcGeometry = new THREE.BufferGeometry(), arcIndex = new Uint16Array(ARCS * (KNOTS - 1) * 6);
   for (let i = 0; i < ARCS * (KNOTS - 1); i++) arcIndex.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6);
   const arcAttr = new THREE.BufferAttribute(arcPos, 3).setUsage(THREE.DynamicDrawUsage); arcGeometry.setAttribute("position", arcAttr); arcGeometry.setIndex(new THREE.BufferAttribute(arcIndex, 1));
@@ -265,11 +265,11 @@ export async function lightning(town: Town): Promise<System> {
     lastPart = m.part;
     // The arcs, drawn anew some twenty-five times a second.
     arcNext -= dt;
-    if (arcNext <= 0 || t < lastSpark) {
+    if (arcNext <= 0 || dt <= 0 || t < lastSpark) {
       arcNext = 0.04; arcCount = 0; arcPos.fill(0);
       if (m.part === BURST) {
-        const far = (0.025 + 0.06 * Math.min(1, x * 2.5)) * KNUCKLE.size, fade = 1 - x;
-        for (let i = 0; i < ARCS; i++) { end.set(rand(-1, 1), rand(-0.6, 1), rand(-1, 1)).normalize(); p1.copy(at).addScaledVector(end, far * rand(0.5, 1.2)); end.copy(p1); if (Math.random() < fade) arc(at, end, 0.008, 0.0011 * fade); }
+        const far = (0.035 + 0.09 * Math.min(1, x * 2.5)) * KNUCKLE.size, fade = 1 - x;
+        for (let i = 0; i < ARCS; i++) { end.set(rand(-1, 1), rand(-0.6, 1), rand(-1, 1)).normalize(); p1.copy(at).addScaledVector(end, far * rand(0.5, 1.2)); end.copy(p1); if (Math.random() < fade) arc(at, end, 0.011, 0.002 * fade); }
         // And from fingertip to fingertip as they fling open.
         if (x < 0.5) for (let i = 1; i < 4; i++) if (Math.random() < 0.6) { arcCount = Math.min(arcCount, ARCS - 1); arc(FX.tips[i], FX.tips[i + 1], 0.006, 0.0008); }
       } else if (m.part !== BACK && size > 0) {
@@ -330,6 +330,7 @@ export async function lightning(town: Town): Promise<System> {
         // A broken hydrant: a jet of water, falling as spray.
         if (o.fountain > 0) { o.fountain -= dt; const f = Math.min(1, o.fountain / 4); if (Math.random() < dt * 90 * f) fx.spray(o.at.clone().setY(o.at.y + 0.6), 1, "water", 1.2 * f, 9 * f + 2); }
       }
+      idleSpark(dt);
       fx.update(dt);
     },
   };

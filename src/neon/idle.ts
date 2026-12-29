@@ -13,18 +13,18 @@ const pose = (at: THREE.Vector3, F: THREE.Vector3, P: THREE.Vector3, curl: numbe
  *  turned to face the eye (degrees), `lean` its tip to the side. `spin`, `pass`, `catch`: the right hand spinning, the right hand at
  *  the pass, the left hand taking it. */
 export const TWIRL = {
-  form: 0.24, rev: 0.4, spins: 2, left: 1, settle: 0.5, out: 0.3, plane: 50, lean: 6, length: 0.9, flick: 22, wrist: 1, fingers: 1, drops: 1, trail: 1, min: 6, max: 10,
-  spin: pose(v(0.17, -0.11, -0.46), v(-0.3, 0.55, -0.78), v(-0.95, 0.05, 0.3), [0.55, 0.65, 0.8, 0.95], 0.12, 0.35, 0.4),
-  pass: pose(v(0.055, -0.13, -0.47), v(-0.75, 0.4, -0.55), v(-0.35, 0.2, 0.9), [0.3, 0.4, 0.55, 0.7], 0.18, 0.25, 0.25),
-  catch: pose(v(-0.055, -0.14, -0.46), v(0.4, 0.55, -0.73), v(0.92, 0.05, 0.4), [0.65, 0.75, 0.9, 1.05], 0.08, 0.4, 0.4),
+  form: 0.24, rev: 0.4, spins: 2, left: 1, settle: 0.5, out: 0.3, plane: 56, lean: 6, length: 0.75, flick: 22, wrist: 1, fingers: 1, drops: 1, trail: 1, min: 6, max: 10,
+  spin: pose(v(0.18, -0.11, -0.6), v(-0.3, 0.55, -0.78), v(-0.95, 0.05, 0.3), [0.55, 0.65, 0.8, 0.95], 0.12, 0.35, 0.4),
+  pass: pose(v(0.075, -0.125, -0.59), v(-0.75, 0.4, -0.55), v(-0.35, 0.2, 0.9), [0.3, 0.4, 0.55, 0.7], 0.06, 0.25, 0.25),
+  catch: pose(v(-0.07, -0.14, -0.57), v(0.4, 0.55, -0.73), v(0.92, 0.05, 0.4), [0.65, 0.75, 0.9, 1.05], 0.08, 0.4, 0.4),
 };
 /** Lightning's knuckle roll. Seconds: `appear` the spark in the palm, `turn` the hand over, `hop` from one knuckle to the next
  *  (six of them), `snap` shut, `burst` open, `back` to rest. `size`: of the spark; `lift`: how high it hops (m). */
 export const KNUCKLE = {
   appear: 0.24, turn: 0.18, hop: 0.1, snap: 0.14, burst: 0.26, back: 0.24, size: 1, lift: 0.022, height: 0.019, min: 8, max: 14,
-  palm: pose(v(0.095, -0.115, -0.34), v(-0.3, 0.5, -0.8), v(-0.2, 0.8, 0.55), [0.4, 0.45, 0.5, 0.55], 0.14, 0.35, 0.3),
+  palm: pose(v(0.095, -0.115, -0.34), v(-0.3, 0.5, -0.8), v(-0.2, 0.8, 0.55), [0.4, 0.45, 0.5, 0.55], 0.06, 0.35, 0.3),
   roll: pose(v(0.085, -0.09, -0.32), v(-0.35, 0.72, -0.6), v(0.05, -0.62, -0.78), [0.5, 0.55, 0.62, 0.7], 0.08, 0.5, 0.45),
-  open: pose(v(0.085, -0.095, -0.36), v(-0.3, 0.75, -0.6), v(-0.25, 0.55, 0.8), [-0.06, -0.05, -0.02, 0.02], 0.3, 0.1, 0.05),
+  open: pose(v(0.085, -0.095, -0.36), v(-0.3, 0.9, -0.32), v(-0.15, 0.25, 0.95), [-0.06, -0.05, -0.02, 0.02], 0.02, 0.1, 0.05),
 };
 /** The hand half turned over, and shut on the spark. */
 const KNUCKLE_MID = pose(v(0.09, -0.095, -0.325), v(-0.35, 0.65, -0.68), v(-0.96, 0.1, -0.12), [0.45, 0.5, 0.58, 0.66]);
@@ -142,3 +142,4 @@ export function idleHand(right: boolean, ready: IdlePose, toward: Toward) {
   }
   return undefined;
 }
+/* For testing. */ (globalThis as any).NEON_IDLE = { SPEAR_IDLE, SPARK_IDLE, TWIRL, KNUCKLE };
