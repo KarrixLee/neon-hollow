@@ -115,7 +115,7 @@ export const world = {
   /** 0 by day, 1 at night. */ night: uniform(0),
   /** 0 dry, 1 after rain. */ wet: uniform(0),
   /** Light inside rooms by day, relative to lamps at night. */ rooms: uniform(0.06),
-  /** Radiance of a lamp of full strength. */ lamps: uniform(1),
+  /** Radiance of a lamp of full strength. */ lamps: uniform(1), /** Of that, what faces of signs and boards give: 1 is as bright as lamps. */ boards: uniform(1),
   /** The air between: what it adds where nothing else is seen, and one over the metres in which it takes two thirds. */
   /* The first is the same all round; the others turn with the angle from the sun, once to three times. */
   haze: Array.from({ length: 8 }, () => uniform(new THREE.Vector3())), thick: uniform(1 / 9000),
@@ -437,7 +437,7 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     If(id.equal(int(EMISSIVE)), () => {
       // Faces of signs: years of soot run down them, `cavity` says how many; it stops light from within as well.
       const film: N = (instanced ? float(0) : paint.g.mul(streak.mul(0.75).add(slow.mul(0.5))).clamp(0, 0.85) as N).toVar(); base.mulAssign(mix(vec3(1), vec3(0.42, 0.38, 0.31), film)); rough.assign(mix(rough, 0.7, film));
-      glow.assign(tint.mul(paint.a.mul(paint.a)).mul(world.lamps).mul(mix(float(LAMP_DAY), float(LAMP_NIGHT), world.night)).mul(film.mul(-0.75).add(1)));
+      glow.assign(tint.mul(paint.a.mul(paint.a)).mul(world.lamps).mul(world.boards).mul(mix(float(LAMP_DAY), float(LAMP_NIGHT), world.night)).mul(film.mul(-0.75).add(1)));
     });
     If(id.equal(int(BEAM)), () => {
       let on: N = tint.mul(paint.a.mul(paint.a)).mul(world.night).mul(LAMP_NIGHT);
@@ -473,7 +473,7 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
       // Every vehicle has a number of its own, and picks its plates and its firm from the sheet by it.
       if (instanced) { const own: N = fract(piece.w.mul(97.31)), /* Who takes passengers for money has green ones, whatever the car. */ hired: N = piece.w.greaterThanEqual(1), rows: N = select(at.y.greaterThan(0.5).and(hired.not()), float(4), float(2)), kin: N = select(hired, select(at.y.greaterThan(0.5), float(-0.75), select(at.y.greaterThan(0.25), float(-0.25), float(0))), float(0)), n: N = floor(own.mul(rows).mul(4)); at.addAssign(select(sheet.equal(int(PLATES)), vec2(n.mod(4).div(4), floor(n.div(4)).div(-8).add(kin)), select(firm, vec2(0, floor(own.mul(STRIPE.count)).div(-STRIPE.count)), vec2(0)))); }
       const g: N = (texture(signs, at) as N).depth(sheet).toVar(), c: N = g.rgb.pow(2.2);
-      base.assign(c.mul(tint).mul(select(firm, float(1), float(0.9)))); rough.assign(0.35); metal.assign(0); ao.assign(1); glow.assign(c.mul(tint).mul(paint.a).mul(world.lamps).mul(mix(float(0.12), float(2.2), world.night)));
+      base.assign(c.mul(tint).mul(select(firm, float(1), float(0.9)))); rough.assign(0.35); metal.assign(0); ao.assign(1); glow.assign(c.mul(tint).mul(paint.a).mul(world.lamps).mul(world.boards).mul(mix(float(0.12), float(2.2), world.night)));
     });
     /** How much of road paint there is. */ const painted: N = float(0).toVar();
     if (!instanced) If(paintOn, () => {
