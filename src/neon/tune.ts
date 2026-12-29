@@ -7,7 +7,7 @@ import { SKY } from "../sky.ts";
 import { BLUR, GRADE, REFLECT } from "../picture.ts";
 import { world } from "../material.ts";
 import { STUDIO, BRACE, CARD_BACK, CARD_CATCH, CARD_FANNED, CARD_THROW, CARD_TOSS, CARD_TWIRL, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, SPEAR_THROW } from "./hands.ts";
-import { CARD, CARD_FAN, CARD_GRAB, CARD_KEYS, FLOURISH, flourishMarks } from "./cards.ts";
+import { BURST, CARD, CARD_FAN, CARD_GRAB, CARD_KEYS, FLOURISH, flourishMarks } from "./cards.ts";
 import { SPELL } from "./fx.ts";
 import type { Town } from "../town.ts";
 
@@ -63,6 +63,7 @@ const POSES: [name: string, title: string, pose: Pose, fields: Field[]][] = [
   ["cardFan", "Sakura Cards: fan (full charge)", withCard(CARD_FANNED, CARD_FAN.card), [...card("card", "Fan in the fingers"), ...HAND]],
   ["cardFanCards", "Sakura Cards: fan spread", CARD_FAN as unknown as Pose, [["angle", "Degrees between cards", [0, 30, 0.5]]]],
   ["cardThrow", "Sakura Cards: throw (follow-through)", withCard(CARD_THROW, CARD_KEYS.throw), [["hold", "Hold for (seconds)", [0.05, 2, 0.05]], ...card("card", "Where the card leaves from"), ...HAND]],
+  ["cardBurst", "Sakura Cards: burst", BURST as unknown as Pose, [["size", "Burst size", [0.4, 2, 0.05]], ["count", "Petal count", [0.25, 2, 0.05]], ["hang", "Hang time (s)", [0.5, 4, 0.05]], ["glitch", "Glitch-out length (s)", [0.05, 1.2, 0.05]]]],
   ["cardToss", "Sakura Cards flourish: right toss (wind-up)", withCard(CARD_TOSS, CARD_KEYS.toss), [...card("card"), ...HAND]],
   ["cardCatch", "Sakura Cards flourish: left catch", withCard(CARD_CATCH, CARD_KEYS.catch), [...card("card"), ...HAND]],
   ["cardTwirl", "Sakura Cards flourish: left twirl", withCard(CARD_TWIRL, CARD_KEYS.twirl), [...card("card"), ...HAND]],
@@ -127,9 +128,9 @@ export function tune(town: Town) {
     const box = section(title);
     const row = document.createElement("div"); row.className = "preview"; row.append(Object.assign(document.createElement("i"), { textContent: "Hold the hands:" }));
     const cards = pname.startsWith(CARD_SECTION), flourish = ["cardToss", "cardCatch", "cardTwirl", "cardBack"].includes(pname);
-    const states: [string, typeof PREVIEW.state][] = !cards ? [["Off", ""], ["Charging", "charge"], ["Release", "push"]] : flourish ? [["Off", ""], ["Show this moment", "hold"]] : pname === "cardFlourish" ? [["Off", ""], ["Play flourish", "hold"]] : pname === "cardHold" ? [["Off", ""], ["Holding", "hold"]] : pname === "cardThrow" ? [["Off", ""], ["Release", "push"]] : [["Off", ""], ["Fan", "charge"]];
+    const burst = pname === "cardBurst", states: [string, typeof PREVIEW.state][] = burst ? [["Off", ""], ["Show a hit", "hold"], ["Show a kill", "hold"]] : !cards ? [["Off", ""], ["Charging", "charge"], ["Release", "push"]] : flourish ? [["Off", ""], ["Show this moment", "hold"]] : pname === "cardFlourish" ? [["Off", ""], ["Play flourish", "hold"]] : pname === "cardHold" ? [["Off", ""], ["Holding", "hold"]] : pname === "cardThrow" ? [["Off", ""], ["Release", "push"]] : [["Off", ""], ["Fan", "charge"]];
     for (const [label, state] of states) {
-      const b = button(label, () => { /* A section shows its own spell. */ if (state) SPELL.current = cards ? 2 : pname.startsWith("spear") ? 1 : 0; CARD.scrub = flourish && state ? at(pname) : -1; if (pname === "cardFlourish" && state) CARD.play = true; hold(state, b); });
+      const b = button(label, () => { /* A section shows its own spell. */ if (state) SPELL.current = cards ? 2 : pname.startsWith("spear") ? 1 : 0; CARD.scrub = flourish && state ? at(pname) : -1; if (pname === "cardFlourish" && state) CARD.play = true; hold(state, b); if (burst && state) (globalThis as any).NEON_CARDS?.preview(label === "Show a kill"); });
       b.dataset.state = state; holds.push(b); row.append(b);
     }
     box.append(row); hold("");
