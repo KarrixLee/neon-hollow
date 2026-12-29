@@ -35,20 +35,20 @@ export const SWORD_GRIP = { angle: v3(14, 0, 0), palm: v3(0.85, 0.03, 0), gap: 0
 /** Standing: the blade held across the view, and the left hand's way along it (shares of the blade's length; `off` how far
  *  off its flat, m; seconds out, back and at rest; `turn` degrees the wrist turns now and then). The loop ends with a
  *  chiburi: `flick` where the blade is snapped to, and how long the flick and the way back take. */
-export const SWORD_IDLE = { pose: key([0.18, -0.16, -0.45], [22, -52, 78]), from: 0.08, to: 0.8, off: 0.022, out: 3.2, back: 1.5, rest: 0.9, turn: 70, flick: key([0.27, -0.2, -0.4], [78, 62, 90]), flickFor: 1.1, curl: [0.06, 0.04, 0.9, 1.05], thumb: 0.65, across: 0.45, spread: 0.02 };
+export const SWORD_IDLE = { pose: key([0.14, -0.125, -0.351], [22, -52, 78]), from: 0.08, to: 0.8, off: 0.022, out: 4.6, back: 2.3, rest: 1.4, turn: 70, flick: key([0.211, -0.156, -0.312], [78, 62, 90]), flickFor: 1.45, curl: [0.06, 0.04, 0.9, 1.05], thumb: 0.65, across: 0.45, spread: 0.02 };
 /** Ready: walking as in chudan (the point at the foe's throat), running with it low and trailing. */
-export const SWORD_READY = { walk: key([0.11, -0.21, -0.4], [52, -16, 0]), run: key([0.22, -0.23, -0.36], [72, 38, 20]) };
+export const SWORD_READY = { walk: key([0.086, -0.164, -0.312], [52, -16, 0]), run: key([0.172, -0.179, -0.28], [72, 38, 20]) };
 /** The three cuts: from, to, and how much further forward the blade leans halfway (degrees). */
 export const SWORD_CUTS = [
-  { from: key([0.21, -0.04, -0.36], [-18, 48, 0]), to: key([-0.05, -0.25, -0.4], [52, -118, 0]), bow: 40 },
-  { from: key([-0.05, -0.24, -0.38], [30, -115, 0]), to: key([0.2, -0.06, -0.39], [14, 52, 0]), bow: 52 },
-  { from: key([0.24, -0.13, -0.36], [2, 100, 0]), to: key([-0.1, -0.13, -0.4], [12, -102, 0]), bow: 74 },
+  { from: key([0.164, -0.031, -0.28], [-18, 48, 0]), to: key([-0.039, -0.195, -0.312], [52, -118, 0]), bow: 40 },
+  { from: key([-0.039, -0.187, -0.296], [30, -115, 0]), to: key([0.156, -0.047, -0.305], [14, 52, 0]), bow: 52 },
+  { from: key([0.187, -0.101, -0.28], [2, 100, 0]), to: key([-0.078, -0.101, -0.312], [12, -102, 0]), bow: 74 },
 ];
 /** Gathering: drawn back up to the right (between hasso and waki-gamae, so that the blade stays in sight); and where the release ends. */
-export const SWORD_CHARGE = { pose: key([0.16, -0.18, -0.45], [22, 48, 0]), end: key([-0.13, -0.19, -0.42], [44, -106, 0]), bow: 58 };
+export const SWORD_CHARGE = { pose: key([0.125, -0.14, -0.351], [22, 48, 0]), end: key([-0.101, -0.148, -0.328], [44, -106, 0]), bow: 58 };
 /** Seconds: into the cut's start, the beat held there, the swing, the recoil past its end, the cooldown before the next cut
  *  (from the swing's end) and the way back; how long a combo waits; the release's swing and hold; the trail; the lunge (m). */
-export const SWORD_TIMING = { windup: 0.065, beat: 0.055, swing: 0.06, follow: 0.13, cooldown: 0.3, settle: 0.3, combo: 1, release: 0.06, releaseHold: 0.32, trail: 0.16, lunge: 1.5 };
+export const SWORD_TIMING = { windup: 0.15, beat: 0.1, swing: 0.065, follow: 0.26, cooldown: 0.5, settle: 0.6, combo: 1, release: 0.06, releaseHold: 0.32, trail: 0.16, lunge: 1.5 };
 /** The weight of a cut: the world's stop on a hit (s), the eye's nudge (degrees), the smear's width and the warped air. */
 export const SWORD_FEEL = { hitStop: 0.07, nudge: 2.6, smear: 1, warp: 1 };
 /** The screen cut of a full release: how many slashes (to 8), how far the shards part, seconds they hang, and its strength. */
@@ -322,9 +322,9 @@ function trail() {
   g.setAttribute("position", pos); g.setAttribute("uv", new THREE.BufferAttribute(uvs, 2)); g.setIndex(index);
   const head = uniform(0), fade = uniform(0), m = basic(true), u: N = uv(), behind: N = (head as N).sub(u.x);
   // Only what the blade has passed, the newest brightest, thinned at its ends to a crescent, streaked along its way.
-  const shape: N = smoothstep(0, 0.02, behind).mul(float(1).sub(behind.mul(0.85)).clamp(0, 1)), band: N = smoothstep(float(1).sub(sin(u.x.mul(Math.PI).clamp(0, Math.PI))).mul(0.6), 0.9, u.y);
-  const streaks: N = sin(u.y.mul(61)).mul(sin(u.y.mul(23).add(u.x.mul(3)))).mul(0.3).add(0.8);
-  m.colorNode = mix(deep.mul(2), glow.mul(2.1), u.y).add(hot.mul(pow(u.y, 9).mul(2.4))); m.opacityNode = shape.mul(band).mul(streaks).mul(fade).clamp(0, 1);
+  const shape: N = smoothstep(0, 0.015, behind).mul(float(1).sub(behind.mul(1.6)).clamp(0, 1).pow(1.6)), band: N = pow(u.y, 2.2).mul(smoothstep(1, 0.93, u.y).mul(0.6).add(0.4));
+  const streaks: N = sin(u.y.mul(47).add(u.x.mul(9))).mul(0.15).add(0.85);
+  m.colorNode = mix(deep.mul(2), glow.mul(2.1), u.y).add(hot.mul(pow(u.y, 9).mul(2.4))); m.opacityNode = shape.mul(band).mul(streaks).mul(fade).mul(0.8).clamp(0, 1);
   return { mesh: still_(new THREE.Mesh(g, m), 1001), pos, head, fade, age: 9, swing: 0.06 };
 }
 /** A wave of sword qi: a crescent about 4 m across, seen from behind as an arc, its middle leading. */
@@ -383,7 +383,7 @@ export async function sword(town: Town): Promise<System> {
   events.swing = index => {
     swordSwish(index);
     const t = trails[nextTrail]; nextTrail = (nextTrail + 1) % trails.length; t.age = 0; t.swing = swingEnd(index) - swingStart(index);
-    const K = cutOf(index), L = SWORD_GRIP.length, inner = 1.02 - Math.min(1.1, 0.75 * SWORD_FEEL.smear);
+    const K = cutOf(index), L = SWORD_GRIP.length, /* A crescent along the outer part of the blade, not a fan from the hilt. */ inner = 1.02 - Math.min(0.9, 0.42 * SWORD_FEEL.smear);
     for (let i = 0; i < TRAIL; i++) {
       swung(K, i / (TRAIL - 1), f);
       for (let v = 0; v < 2; v++) { a.copy(f.at).addScaledVector(f.b, SWORD_GRIP.hold + L * (v ? 1.06 : inner)); t.pos.setXYZ(i * 2 + v, a.x, a.y, a.z); }
@@ -523,8 +523,8 @@ export async function sword(town: Town): Promise<System> {
       if (shown > 0.01) {
         turnOf(held, q); const L = SWORD_GRIP.length, grown = smooth(shown), W = SWORD_GRIP.width;
         a.copy(held.at).addScaledVector(held.b, SWORD_GRIP.hold);
-        // In the swing itself the smear stands for the blade.
-        if (SWORD.smearing) park(blade); else put(blade, a, q, W, L * grown, W);
+        // The blade stays in sight through the swing, the smear behind it.
+        put(blade, a, q, W, L * grown, W);
         for (const m of [guard, ringOf, habaki, handle, pommel]) put(m, a, q, grown, 1, grown);
         inView(flames.mesh);
       } else { for (const m of parts) park(m); park(flames.mesh); }
