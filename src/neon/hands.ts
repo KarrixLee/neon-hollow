@@ -7,7 +7,7 @@ import { abs, dot, float, floor, fract, hash as hash0, mix, normalView, normaliz
 import type { Game, System } from "./game.ts";
 import { FX, SPELL } from "./fx.ts";
 import { WARP } from "../picture.ts";
-import { CARD, CARD_GRAB, CARD_LEFT, flourishMarks } from "./cards.ts";
+import { CARD, CARD_GRAB, CARD_LEFT, FLOURISH, flourishMarks, flourishSeconds } from "./cards.ts";
 
 type N = any;
 const hash = hash0 as (x: N) => N;
@@ -104,13 +104,81 @@ export const CARD_TWIRL = { at: v(-0.11, -0.155, -0.37), F: v(0.25, 0.92, -0.3),
 type CardPose = { at: THREE.Vector3; F: THREE.Vector3; P: THREE.Vector3; rot: THREE.Vector3; curl: number[]; spread: number; thumb: number; across: number };
 /** Where a hand is in the flourish at `k`: from one pose to the next (undefined: whatever it would otherwise do), `x` of the way. */
 function cardKey(right: boolean, k: number): { a?: CardPose; b?: CardPose; x: number } {
-  const m = flourishMarks(), end = m.back + (1 - m.back) * 0.85;
+  const m = flourishMarks(), end = m.back + (m.settle - m.back) * 0.85;
   const keys: [number, CardPose | undefined][] = right
     ? [[0, undefined], [m.toss, CARD_TOSS], [m.toss + (m.catch - m.toss) * 0.6, CARD_BACK], [m.catch, CARD_GRAB], [m.back, CARD_GRAB], [end, CARD_BACK], [1, undefined]]
-    : [[0, undefined], [m.toss + (m.catch - m.toss) * 0.5, CARD_CATCH], [m.twirl, CARD_CATCH], [m.twirl + (m.back - m.twirl) * 0.2, CARD_TWIRL], [m.twirl + (m.back - m.twirl) * 0.85, CARD_TWIRL], [m.back, CARD_CATCH], [m.back + (1 - m.back) * 0.4, CARD_CATCH], [1, undefined]];
+    : [[0, undefined], [m.toss + (m.catch - m.toss) * 0.5, CARD_CATCH], [m.twirl, CARD_CATCH], [m.twirl + (m.back - m.twirl) * 0.2, CARD_TWIRL], [m.twirl + (m.back - m.twirl) * 0.85, CARD_TWIRL], [m.back, CARD_CATCH], [m.back + (m.settle - m.back) * 0.4, CARD_CATCH], [1, undefined]];
   let i = 0; while (i < keys.length - 2 && k >= keys[i + 1][0]) i++;
   const [from, a] = keys[i], [to, b] = keys[i + 1];
-  return { a, b, x: smooth(clamp01((k - from) / (to - from || 1))) };
+  return { a, b, x: ease(k, from, to) };
+}
+/** 0 before `a`, 1 after `b`, and between them leaving and arriving at rest. */
+const ease = (s: number, a: number, b: number) => { const x = clamp01((s - a) / (b - a || 1e-3)); return x * x * x * (x * (x * 6 - 15) + 10); };
+/** Up at `a`..`b`, down again at `c`..`d`. */
+const during = (s: number, a: number, b: number, c: number, d: number) => ease(s, a, b) * (1 - ease(s, c, d));
+/** What is left of a knock at `at`: sharp to 1 in `tau` seconds, then dying away. */
+const knock = (s: number, at: number, tau = 0.065) => { const u = (s - at) / tau; return u > 0 ? u * Math.exp(1 - u) : 0; };
+/** A hand that has run past where it was going at `at`, swinging back and settling. */
+const ring = (s: number, at: number) => { const u = s - at; return u > 0 ? Math.sin(u * 22) * Math.exp(-u / 0.13) : 0; };
+const moved = { at: new THREE.Vector3(), rot: new THREE.Vector3(), curl: [0, 0, 0, 0], spread: 0, thumb: 0, across: 0 };
+/** What a hand does on top of the flourish's poses, at `k` (0 to 1): a move of the wrist (camera space, m), a turn of it (degrees:
+ *  x + fingers toward the eye, y, z + fingers to the left), and what the fingers add. Of `k` alone, so the scrub shows any moment. */
+function flourishMotion(right: boolean, k: number) {
+  const F = FLOURISH, m = flourishMarks(), T = flourishSeconds(), s = k * T, TAU = Math.PI * 2;
+  /* When: the right lets go, the left catches, the twirl begins, the left lets go, the right catches. */
+  const go = m.toss * T, got = m.catch * T, spin = m.twirl * T, flick = m.back * T, home = (m.back + (m.settle - m.back) * 0.85) * T;
+  const { at, rot, curl } = moved, over = F.overshoot; at.set(0, 0, 0); rot.set(0, 0, 0); curl.fill(0); moved.spread = moved.thumb = moved.across = 0;
+  const move = (w: number, x: number, y: number, z: number) => { at.x += x * w; at.y += y * w; at.z += z * w; };
+  const turn = (w: number, x: number, y: number, z: number) => { rot.x += x * w; rot.y += y * w; rot.z += z * w; };
+  /* Each finger is a little later than the one before it, and all of them later than the wrist. */
+  const fingers = (f: (t: number, i: number) => number) => { for (let i = 0; i < 4; i++) curl[i] += f(s - F.lag * (i + 1), i); };
+  if (right) {
+    // The toss: sinks and cocks back, whips across toward the left, and trails open.
+    const wind = during(s, 0, go * 0.8, go * 0.78, go + 0.06), whip = during(s, go * 0.76, go + 0.07, go + 0.08, go + 0.36);
+    move(wind, F.reach * 0.55, -F.dip, F.dip * 0.6); turn(wind, F.snap * 0.6, -8, -F.snap * 0.8);
+    move(whip, -F.reach * 0.6, F.dip * 0.55, -F.reach * 0.5); turn(whip, -F.snap * 0.7, F.snap * 0.45, F.snap * 0.75);
+    move(ring(s, go + 0.11) * over, -0.008, 0.004, 0); turn(ring(s, go + 0.11) * over, 0, 0, F.snap * 0.22);
+    fingers((t, i) => (i < 2 ? 0.22 : 0.15) * during(t, go * 0.2, go * 0.75, go * 0.78, go) - (i < 2 ? 0.2 : 0.75) * during(t, go - 0.03, go + 0.07, go + 0.2, go + 0.55));
+    moved.thumb += 0.2 * wind - 0.3 * whip; moved.spread += 0.2 * during(s, go - 0.02, go + 0.08, go + 0.22, go + 0.55);
+    // Waiting while the left plays: it comes to the middle, opens, and its fingers will not keep still.
+    const wait = during(s, got - 0.04, spin + 0.45, flick - 0.05, home - 0.06), bob = Math.sin((s - spin) * TAU * 0.85);
+    move(wait, -F.drift, 0.012 + 0.008 * bob, -0.01); turn(wait, -6 + 4 * bob, 10, 6 + 5 * Math.sin((s - spin) * TAU * 0.6));
+    fingers((t, i) => wait * ((i < 2 ? 0.02 : -0.4) + F.walk * (i < 2 ? 0.6 : 0.8) * Math.sin(t * TAU * 1.7 - i * 1.2)));
+    moved.thumb += wait * (-0.15 + 0.18 * Math.sin(s * TAU * 1.7 + 1.5)); moved.spread += 0.12 * wait;
+    // The catch: reaching out for it, and giving with it.
+    const meet = during(s, flick + 0.02, home - 0.02, home + 0.03, home + 0.3), give = knock(s, home);
+    move(meet, -F.reach * 0.3, F.lift * 0.6, -0.018); turn(meet, -10, 6, F.snap * 0.3);
+    move(give, F.give * 0.7, -F.give, F.give * 0.6); turn(give, F.snap * 0.45, -4, -F.snap * 0.35);
+    move(ring(s, home + 0.12) * over, 0, 0.007, 0); turn(ring(s, home + 0.12) * over, -4, 0, 3);
+    fingers((t, i) => -(i < 2 ? 0.2 : 0.4) * during(t, flick, home - 0.08, home - 0.04, home + 0.02) + (i < 2 ? 0.22 : 0.3) * knock(t, home - 0.02, 0.08));
+  } else {
+    // Rising to meet it: a small dip first, then up and across toward the card, opening, and closing on it.
+    const ready = during(s, 0, go * 0.7, go * 0.7, go + 0.08), meet = during(s, go * 0.6, got - 0.04, got + 0.02, got + 0.3), give = knock(s, got);
+    move(ready, -0.012, -F.dip * 0.7, 0.008); turn(ready, 10, 0, 8);
+    move(meet, F.reach * 0.25, F.lift, -0.025); turn(meet, -12, -8, -F.snap * 0.25);
+    move(give, -F.give * 0.7, -F.give, F.give * 0.6); turn(give, F.snap * 0.5, 4, F.snap * 0.4);
+    move(ring(s, got + 0.11) * over, 0.004, 0.009, 0); turn(ring(s, got + 0.11) * over, -5, 0, -4);
+    fingers((t, i) => -(i < 2 ? 0.3 : 0.65) * during(t, go - 0.04, got - 0.1, got - 0.05, got + 0.02) + (i < 2 ? 0.22 : 0.35) * knock(t, got - 0.025, 0.08));
+    moved.thumb += -0.3 * meet + 0.3 * give; moved.spread += 0.2 * during(s, go, got - 0.08, got - 0.04, got + 0.06);
+    // Under the twirl the wrist rolls with the card; under the spin it stirs and bobs, the fingers walking to keep it.
+    const x = clamp01((s - spin) / (flick - spin || 1e-3)), t0 = s - spin, round = TAU * ease(x, 0, 0.45), play = during(s, spin - 0.05, spin + 0.18, flick - 0.3, flick - 0.1), flat = during(x, 0.4, 0.55, 0.8, 0.92);
+    turn(1, F.roll * 0.35 * (1 - Math.cos(round)) * 0.5, -F.roll * 0.8 * (1 - Math.cos(round)) * 0.5, F.roll * Math.sin(round));
+    move(1, 0.014 * Math.sin(round), 0.012 * (1 - Math.cos(round)) * 0.5, 0);
+    move(flat, 0.011 * Math.sin(t0 * TAU * 1.5), 0.008 + 0.009 * Math.sin(t0 * TAU * 2.1), 0.008 * Math.cos(t0 * TAU * 1.5)); turn(flat, F.roll * 0.25 * Math.cos(t0 * TAU * 1.5), 0, F.roll * 0.3 * Math.sin(t0 * TAU * 1.5));
+    /* The index bears the spinning card: it walks less. */ fingers((t, i) => play * F.walk * (i === 0 ? 1 - 0.75 * flat : 1) * Math.sin((t - spin) * TAU * 2.2 - i * 1.5));
+    moved.thumb += play * 0.22 * Math.sin(t0 * TAU * 2.2 + 1.4); moved.across += play * 0.18 * Math.sin(t0 * TAU * 1.1); moved.spread += play * 0.1 * Math.sin(t0 * TAU * 1.6);
+    // The toss back: cocks, flicks it away, and follows it open.
+    const wind = during(s, flick - 0.26, flick - 0.08, flick - 0.07, flick + 0.04), whip = during(s, flick - 0.05, flick + 0.09, flick + 0.15, flick + 0.5);
+    move(wind, -F.reach * 0.35, -F.dip * 0.8, 0.012); turn(wind, F.snap * 0.45, 8, F.snap * 0.7);
+    move(whip, F.reach * 0.35, F.dip * 0.7, -F.reach * 0.45); turn(whip, -F.snap * 0.7, -F.snap * 0.35, -F.snap * 0.75);
+    move(ring(s, flick + 0.12) * over, 0.007, 0.004, 0); turn(ring(s, flick + 0.12) * over, 0, 0, -F.snap * 0.2);
+    fingers((t, i) => 0.25 * during(t, flick - 0.22, flick - 0.08, flick - 0.07, flick) - (i < 2 ? 0.25 : 0.7) * during(t, flick - 0.02, flick + 0.08, flick + 0.2, flick + 0.55));
+    moved.thumb += -0.25 * whip; moved.spread += 0.2 * whip;
+  }
+  // Nothing of it is left at either end.
+  const whole = F.energy * during(s, 0, 0.06, T - 0.16, T);
+  at.multiplyScalar(whole); rot.multiplyScalar(whole); for (let i = 0; i < 4; i++) curl[i] *= whole; moved.spread *= whole; moved.thumb *= whole; moved.across *= whole;
+  return moved;
 }
 const SPELL_NAMES = ["Lightning Arc", "Rain Spear", "Sakura Cards"];
 const euler = new THREE.Euler(), turned = (d: THREE.Vector3, r: THREE.Vector3) => d.clone().applyEuler(euler.set(r.x * DEG, r.y * DEG, r.z * DEG)), DEG = Math.PI / 180;
@@ -233,16 +301,21 @@ export async function hands(scene: THREE.Scene): Promise<System> {
         }
         if (flourishing > 0 && cards) {
           const { a, b, x } = cardKey(side > 0, flourishAt), w = flourishing;
-          if (a && b) { toward(a, w); toward(b, x * w); } else if (a) toward(a, (1 - x) * w); else if (b) toward(b, x * w);
-          // The fingers work the card as it turns.
-          if (side < 0) { const m = flourishMarks(); if (flourishAt > m.twirl && flourishAt < m.back) curl = curl.map((c, i) => c + Math.sin((flourishAt - m.twirl) / (m.back - m.twirl) * 19 + i * 1.7) * (i < 2 ? 0.1 : 0.04) * w); }
+          // The gait goes on under the poses: each is taken with its sway added.
+          const gait = v(across8, side * breathe - bounce * 0.007 * moving + dip - 0.05 * running * air, kick - side * swing * 0.012 * moving);
+          const to = (p: CardPose, much: number) => toward({ ...p, at: p.at.clone().add(gait) }, much);
+          if (a && b) { to(a, w); to(b, x * w); at.y += Math.sin(x * Math.PI) * FLOURISH.arcHand * Math.min(1, a.at.distanceTo(b.at) * 20) * w; } else if (a) to(a, (1 - x) * w); else if (b) to(b, x * w);
+          // And the hands' own moving: throwing, reaching, giving, working the card.
+          const move = flourishMotion(side > 0, flourishAt), r = move.rot.multiplyScalar(w);
+          at.addScaledVector(move.at, w); F.copy(turned(F, r)); P.copy(turned(P, r));
+          curl = curl.map((c, i) => Math.max(-0.22, Math.min(1.5, c + move.curl[i] * w))); spread += move.spread * w; thumb = Math.max(0, thumb + move.thumb * w); across += move.across * w;
         }
         // The cast (right hand): a palm strike that the gait gives way to.
         if (side > 0 && push > 0) { at.lerp(out.at, push).add(v(Math.sin(t * 43), Math.sin(t * 51), 0).multiplyScalar(0.004 * pulse)); F.lerp(turned(out.F, out.rot), push); P.lerp(turned(out.P, out.rot), push); curl = curl.map((c, i) => c + (out.curl[i] - c) * push); spread += (out.spread - spread) * push; thumb += (out.thumb - thumb) * push; across += (out.across - across) * push; }
         /* A throw goes over the top: up a little before it comes forward. */ if (side > 0 && thrown && cs >= 0 && cs < 0.16) at.y += Math.sin(cs / 0.16 * Math.PI) * 0.05;
         // Follow-through: the hand trails what it is asked a little, and each finger settles a moment after the one before.
         const lag = side > 0 ? lagR : lagL, ka = 1 - Math.exp(-dt * GAIT.follow); if (!lag.ready) { lag.at.copy(at); lag.curl = curl.slice(); lag.ready = true; }
-        lag.at.lerp(at, ka); lag.curl = lag.curl.map((c, i) => c + (curl[i] - c) * (1 - Math.exp(-dt * (16 - i * 2.2))));
+        /* In a flourish the hand keeps closer to what it is asked, or its snaps are smoothed away. */ lag.at.lerp(at, 1 - (1 - ka) ** (1 + flourishing)); lag.curl = lag.curl.map((c, i) => c + (curl[i] - c) * (1 - Math.exp(-dt * (16 - i * 2.2))));
         const placed = lag.at.clone().add(v(sway.x, sway.y, 0)).multiply(v(HANDS.apart, 1, HANDS.reach)); if (side > 0) rightAt.copy(placed); place(h, placed, F, P); pose(h, { curl: lag.curl, spread, thumb, across });
       }
       view.matrix.copy(g.camera.matrixWorld); view.updateMatrixWorld(true);

@@ -68,7 +68,8 @@ const POSES: [name: string, title: string, pose: Pose, fields: Field[]][] = [
   ["cardTwirl", "Sakura Cards flourish: left twirl", withCard(CARD_TWIRL, CARD_KEYS.twirl), [...card("card"), ...HAND]],
   ["cardBack", "Sakura Cards flourish: right catch back", withCard(CARD_BACK, CARD_KEYS.back), [...card("card"), ...HAND]],
   ["cardFlourish", "Sakura Cards flourish: timing and playback", FLOURISH as unknown as Pose, [
-    ["windup", "Right hand winds up (s)", [0.05, 1.5, 0.01]], ["toss", "Card flies to the left (s)", [0.1, 1.5, 0.01]], ["catch", "Left hand settles (s)", [0, 1.5, 0.01]], ["twirl", "Twirl and fingertip spin (s)", [0.3, 5, 0.05]], ["back", "Card flies back (s)", [0.1, 1.5, 0.01]],
+    ["windup", "Right hand winds up (s)", [0.05, 1.5, 0.01]], ["toss", "Card flies to the left (s)", [0.1, 1.5, 0.01]], ["catch", "Left hand settles (s)", [0, 1.5, 0.01]], ["twirl", "Twirl and fingertip spin (s)", [0.3, 5, 0.05]], ["back", "Card flies back (s)", [0.1, 1.5, 0.01]], ["settle", "Hands settle after (s)", [0.1, 1.5, 0.01]],
+    ["energy", "Hand motion: all of it", [0, 2, 0.05]], ["dip", "Anticipation: depth (m)", [0, 0.1, 0.002]], ["reach", "Flick and reach across (m)", [0, 0.15, 0.005]], ["lift", "Left rises to meet it (m)", [0, 0.12, 0.005]], ["give", "Catch: give (m)", [0, 0.08, 0.002]], ["drift", "Right drifts to the middle (m)", [0, 0.15, 0.005]], ["snap", "Wrist snap (degrees)", [0, 70, 1]], ["roll", "Wrist roll under the twirl (degrees)", [0, 80, 1]], ["walk", "Fingers walking (amount)", [0, 0.8, 0.01]], ["lag", "Fingers trail by (s each)", [0, 0.09, 0.002]], ["overshoot", "Overshoot and settle", [0, 3, 0.05]], ["arcHand", "Bow of the hand's path (m)", [0, 0.08, 0.002]],
     ["arc", "Toss arc height (m)", [0, 0.25, 0.005]], ["turns", "Thumb twirl: turns", [0, 5, 1]], ["spin", "Fingertip spin: turns a second", [0, 15, 0.5]], ["min", "Seconds between flourishes: least", [1, 30, 0.5]], ["max", "Seconds between flourishes: most", [1, 60, 0.5]]]],
 ];
 const AXES = ["x", "y", "z"] as const;
@@ -121,7 +122,7 @@ export function tune(town: Town) {
   // Holding the hands in one state while they are tuned: the pause menu steps aside so they can be seen.
   const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state, shown?: HTMLButtonElement) => { PREVIEW.state = state; if (!state) CARD.scrub = -1; const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", shown ? b === shown : !state && b.dataset.state === ""); };
   /** The scrub slider's value, and where in the flourish each of its poses is seen. */
-  let scrub = 0; const at = (name: string) => { const m = flourishMarks(); return name === "cardToss" ? m.toss * 0.98 : name === "cardCatch" ? (m.catch + m.twirl) / 2 : name === "cardTwirl" ? m.twirl + (m.back - m.twirl) * 0.65 : m.back + (1 - m.back) * 0.84; };
+  let scrub = 0; const at = (name: string) => { const m = flourishMarks(); return name === "cardToss" ? m.toss * 0.98 : name === "cardCatch" ? (m.catch + m.twirl) / 2 : name === "cardTwirl" ? m.twirl + (m.back - m.twirl) * 0.65 : m.back + (m.settle - m.back) * 0.84; };
   for (const [pname, title, pose, fields] of POSES) {
     const box = section(title);
     const row = document.createElement("div"); row.className = "preview"; row.append(Object.assign(document.createElement("i"), { textContent: "Hold the hands:" }));
