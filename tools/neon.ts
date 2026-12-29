@@ -1,0 +1,47 @@
+// Neon Hollow, as patch serves it.   node tools/neon.ts build | city | size | serve | all
+//   build  out/neon: the page (web/neon) and the program (web/neon/start.ts and src), bundled.
+//   city   out/neon/city: what a browser reads of the baked city (tools/web-pack.ts, then web-deflate.ts for the large files).
+//   size   the release's size by part, against patch's 2 GB.
+//   serve  out/neon on http://127.0.0.1:8080 with patch's game host headers, and byte ranges (206) as the city's stream needs.
+import { spawnSync } from "node:child_process"; import { createReadStream, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"; import { createServer } from "node:http"; import { createRequire } from "node:module"; import { extname, join, normalize, relative } from "node:path";
+const root = join(import.meta.dirname, ".."), out = join(root, "out/neon"), city = join(root, "city"), LIMIT = 2 * 1024 ** 3;
+const { build } = createRequire(join(root, "engine/package.json"))("esbuild") as { build(o: object): Promise<{ metafile: { outputs: Record<string, { entryPoint?: string }> } }> };
+
+async function make() {
+  if (existsSync(out)) for (const f of readdirSync(out)) if (f !== "city") rmSync(join(out, f), { recursive: true, force: true });
+  mkdirSync(join(out, "assets"), { recursive: true });
+  const r = await build({ entryPoints: [join(root, "web/neon/start.ts")], bundle: true, splitting: true, format: "esm", target: "es2022", outdir: join(out, "assets"), entryNames: "[name]-[hash]", chunkNames: "[name]-[hash]", minify: true, metafile: true, logLevel: "warning", absWorkingDir: root });
+  const start = Object.entries(r.metafile.outputs).find(([, o]) => o.entryPoint?.endsWith("neon/start.ts"))![0].split("/").pop()!;
+  writeFileSync(join(out, "index.html"), readFileSync(join(root, "web/neon/index.html"), "utf8").replace('src="start.js"', `src="assets/${start}"`));
+  cpSync(join(root, "web/neon/neon.css"), join(out, "neon.css"));
+  console.log(`out/neon: program ${(bytes(join(out, "assets")) / 1e6).toFixed(2)} MB`);
+}
+function pack() {
+  const to = join(out, "city"), run = (...a: string[]) => { const r = spawnSync(process.execPath, a, { cwd: root, stdio: "inherit" }); if (r.status) throw new Error(`${a[0]} failed`); };
+  mkdirSync(to, { recursive: true });
+  run(join(root, "tools/web-pack.ts"), city, to, "--without", "tesla,crown");
+  run(join(root, "tools/web-deflate.ts"), city, to, "near", "far", "side", "afar", "whole", "index", "kit", "movers");
+}
+function bytes(p: string): number { if (!existsSync(p)) return 0; const s = statSync(p); return s.isDirectory() ? readdirSync(p).reduce((a, f) => a + bytes(join(p, f)), 0) : s.size; }
+function size() {
+  const all = bytes(out), parts = readdirSync(join(out, "city")).map(f => [f, bytes(join(out, "city", f))] as const).sort((a, b) => b[1] - a[1]).slice(0, 12);
+  for (const [f, b] of parts) console.log(`${(b / 1e6).toFixed(1).padStart(9)} MB  city/${f}`);
+  console.log(`release ${(all / 1e9).toFixed(2)} GB of patch's 2 GB (${(100 * all / LIMIT).toFixed(0)} %)${all > LIMIT ? " — TOO BIG" : ""}`);
+}
+function serve() {
+  const types: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".wasm": "application/wasm", ".ogg": "audio/ogg", ".mp3": "audio/mpeg", ".wav": "audio/wav" };
+  // patch's game host headers, from its guide (pch guide, "Play-test it first").
+  const headers = { "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline' blob: https://fonts.googleapis.com; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'", "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp", "Cross-Origin-Resource-Policy": "same-origin", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes" };
+  const server = createServer((req, res) => {
+    let path = normalize(decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname)).replace(/^([/\\])+/, ""); if (path === "" || path.endsWith("/") || path.endsWith("\\")) path += "index.html";
+    const file = join(out, path); if (relative(out, file).startsWith("..") || !existsSync(file) || statSync(file).isDirectory()) { res.writeHead(404, headers).end("Not found"); return; }
+    const total = statSync(file).size, type = types[extname(file).toLowerCase()] ?? "application/octet-stream", m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+    if (m) { const a = m[1] ? +m[1] : total - +m[2], b = m[1] && m[2] ? Math.min(+m[2], total - 1) : total - 1; if (a > b || a >= total) { res.writeHead(416, { ...headers, "Content-Range": `bytes */${total}` }).end(); return; } res.writeHead(206, { ...headers, "Content-Type": type, "Content-Range": `bytes ${a}-${b}/${total}`, "Content-Length": b - a + 1, "Cache-Control": "no-cache" }); createReadStream(file, { start: a, end: b }).pipe(res); return; }
+    res.writeHead(200, { ...headers, "Content-Type": type, "Content-Length": total, "Cache-Control": "no-cache" }); createReadStream(file).pipe(res);
+  });
+  let port = Number(process.env.PORT) || 8080; server.on("error", (e: NodeJS.ErrnoException) => { if (e.code !== "EADDRINUSE" || process.env.PORT) throw e; server.listen(++port, "127.0.0.1"); });
+  server.on("listening", () => console.log(`Neon Hollow: http://127.0.0.1:${port}/`)); server.listen(port, "127.0.0.1");
+}
+const what = process.argv[2];
+if (what === "build" || what === "all") await make(); if (what === "city" || what === "all") pack(); if (what === "size" || what === "all") size(); if (what === "serve") serve();
+if (!["build", "city", "size", "serve", "all"].includes(what)) { console.error("node tools/neon.ts build | city | size | serve | all"); process.exitCode = 2; }

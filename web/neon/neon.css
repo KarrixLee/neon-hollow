@@ -1,0 +1,17 @@
+:root { --ink: #e8f4ff; --glow: #5fe3ff; --hot: #ff3d7f; --dim: rgba(8, 10, 16, 0.78); }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #05070b; color: var(--ink); font: 15px/1.4 system-ui, "Segoe UI", sans-serif; }
+canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+[hidden] { display: none !important; }
+#cross { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--glow); box-shadow: 0 0 8px var(--glow); pointer-events: none; opacity: 0.85; }
+#stats { position: fixed; left: 12px; top: 10px; margin: 0; padding: 6px 9px; background: var(--dim); border-radius: 6px; font: 12px/1.35 ui-monospace, Consolas, monospace; pointer-events: none; }
+#wait { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: radial-gradient(circle at 50% 45%, #10172a 0%, #05070b 70%); }
+#wait b { font-size: 44px; letter-spacing: 0.32em; color: var(--glow); text-shadow: 0 0 18px var(--glow), 0 0 42px var(--hot); }
+#wait span { opacity: 0.8; } #wait small { opacity: 0.55; letter-spacing: 0.08em; }
+.panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 300px; padding: 22px 26px; background: var(--dim); border: 1px solid rgba(95, 227, 255, 0.35); border-radius: 10px; box-shadow: 0 0 30px rgba(95, 227, 255, 0.18); display: flex; flex-direction: column; gap: 10px; backdrop-filter: blur(6px); }
+.panel > b { font-size: 22px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--glow); }
+.panel button { font: inherit; color: var(--ink); background: rgba(95, 227, 255, 0.08); border: 1px solid rgba(95, 227, 255, 0.4); border-radius: 6px; padding: 9px 14px; cursor: pointer; text-align: left; }
+.panel button:hover, .panel button:focus-visible { background: rgba(95, 227, 255, 0.22); outline: none; }
+.panel label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; opacity: 0.85; }
+.panel dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 6px 0 0; font-size: 13px; opacity: 0.8; } .panel dt { color: var(--glow); }
+#credits { position: fixed; right: 10px; bottom: 6px; font-size: 11px; opacity: 0.55; } #credits a { color: inherit; }

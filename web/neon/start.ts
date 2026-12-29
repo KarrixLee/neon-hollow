@@ -1,0 +1,10 @@
+// Neon Hollow's page: checks for WebGPU, says so plainly if there is none, then starts the game.
+const $ = (s: string) => document.querySelector<HTMLElement>(s)!;
+function sorry(title: string, why: string) { $("#wait").setAttribute("hidden", ""); $("#sorry b").textContent = title; $("#sorry p").textContent = why; $("#sorry").removeAttribute("hidden"); }
+const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" }).catch(() => null);
+if (!adapter) sorry("WebGPU is not available", "Neon Hollow needs a browser with WebGPU: a current Chrome or Edge on a PC, or Safari 26 and later.");
+else {
+  addEventListener("unhandledrejection", e => { if (!$("#wait").hasAttribute("hidden")) sorry("The game did not start", String(e.reason?.message ?? e.reason).slice(0, 300)); });
+  await import("../../src/neon/game.ts").catch(e => { console.error(e); sorry("The game did not start", String(e?.message ?? e).slice(0, 300)); });
+}
+export {};
