@@ -43,6 +43,7 @@ type Ghost = {
   nextDash: number; orbit: number; twitch: number; held: number; offset: THREE.Vector3;
   /** Seconds till it steps out of the line of a charged spell (< 0: it has not noticed), and whether it has made up its mind about this charge. */ dodge: number; marked: boolean;
   /** A curse-caster, not an Echo; and what it is casting (1 a miasma, 2 a whisper). */ hex: boolean; spell: number;
+  /** Seconds still held fast (Rain Spear's chains); whether the next blow is the one that bound it; and whether that blow felled it, so that it breaks when let go. */ bound: number; pinned: boolean; doomed: boolean;
   /** Shots of this cast still to come, and seconds to the next; where the shot is aimed. */ shots: number; shotIn: number; aimed: THREE.Vector3; line: THREE.Mesh; ring: THREE.Mesh;
 };
 type Orb = { group: THREE.Group; cross: THREE.Mesh[]; trail: THREE.Mesh[]; past: THREE.Vector3[]; level: { value: number }; v: THREE.Vector3; origin: THREE.Vector3; owner?: Ghost; power: number; age: number; life: number; state: "free" | "held" | "flying"; /** It went by while the player was dashing: it can no longer hurt. */ grazed: boolean };
@@ -271,8 +272,8 @@ export async function ghosts(town: Town): Promise<System> {
     const line = lit(rod, lineMat, 12, { value: 0 }), ring = lit(loop, hex ? curseMat : ringMat, 12, { value: 0 });
     if (hex) group.scale.setScalar(1.07); line.visible = ring.visible = false;
     const g: Ghost = { group, body, look, arms, head, spine, rest, eyes, busy: false, target: { at: new THREE.Vector3(), reach: 0.7, alive: false, struck: () => {} }, hp: 0, age: 0, dying: -1, next: 0, cast: -1, yaw: 0, jolt: 0, tear: 0, raise: 0, phase: Math.random() * 6.28,
-      hex, spell: 0, mesh, bones: mesh.skeleton.bones, at: new THREE.Vector3(), from: new THREE.Vector3(), to: new THREE.Vector3(), t: -1, dur: 0.14, images: 0, lunge: false, nextDash: 0, orbit: 1, twitch: 1, held: 0, offset: new THREE.Vector3(), dodge: -1, marked: false, shots: 0, shotIn: 0, aimed: new THREE.Vector3(), line, ring };
-    g.target.struck = power => struck(g, power);
+      hex, spell: 0, mesh, bones: mesh.skeleton.bones, at: new THREE.Vector3(), from: new THREE.Vector3(), to: new THREE.Vector3(), t: -1, dur: 0.14, images: 0, lunge: false, bound: 0, pinned: false, doomed: false, nextDash: 0, orbit: 1, twitch: 1, held: 0, offset: new THREE.Vector3(), dodge: -1, marked: false, shots: 0, shotIn: 0, aimed: new THREE.Vector3(), line, ring };
+    g.target.struck = power => struck(g, power); g.target.bind = seconds => bind(g, seconds);
     scene.add(group); return g;
   };
   for (let k = 0; k < EACH; k++) for (let b = 0; b < BODIES.length; b++) list.push(make(b));
@@ -362,6 +363,7 @@ export async function ghosts(town: Town): Promise<System> {
     const used = (b: number) => list.filter(g => g.busy && g.body === b).length; free.sort((a, b) => used(a.body) - used(b.body) || Math.random() - 0.5);
     const g = free[0], p = g.group.position.set(x, floorAt(x, z), z);
     g.at.copy(p); g.t = -1; g.lunge = false; g.nextDash = rand(1.2, 3); g.orbit = Math.random() < 0.5 ? -1 : 1; g.twitch = rand(0.5, 2); g.held = 0; g.offset.set(0, 0, 0); g.dodge = -1; g.marked = false; g.shots = 0; g.spell = 0; Object.assign(g.look, { dash: 0, sx: 0, sz: 0 });
+    g.bound = 0; g.pinned = g.doomed = false; g.group.rotation.z = 0;
     if (hex) g.nextDash = rand(3, 6);
     g.busy = true; g.hp = 1; g.age = 0; g.dying = -1; g.cast = -1; g.next = rand(1.4, 3.5); g.jolt = 0; g.tear = 1; g.raise = 0;
     g.yaw = Math.atan2(camera.position.x - x, camera.position.z - z); g.group.rotation.y = g.yaw; g.group.visible = true; Object.assign(g.look, { fade: 0, glitch: 1, charge: 0, gone: 0 });
@@ -370,16 +372,43 @@ export async function ghosts(town: Town): Promise<System> {
   }
   const uncast = (g: Ghost) => { if (g.hex) for (const o of hexOrbs) if (o.held && o.group.userData.owner === g) freeHex(o); g.spell = 0; if (g.orb?.state === "held") freeOrb(g.orb); g.orb = undefined; g.cast = -1; g.shots = 0; g.line.visible = g.ring.visible = false; };
   const freeHex = (o: HexOrb) => { o.live = o.held = false; o.level.value = 0; o.group.visible = false; };
-  const leave = (g: Ghost) => { const i = TARGETS.indexOf(g.target); if (i >= 0) TARGETS.splice(i, 1); g.target.alive = false; uncast(g); g.t = -1; g.look.dash = g.look.sx = g.look.sz = 0; };
+  const leave = (g: Ghost) => { const i = TARGETS.indexOf(g.target); if (i >= 0) TARGETS.splice(i, 1); g.target.alive = false; uncast(g); g.t = -1; g.bound = 0; g.pinned = g.doomed = false; g.group.rotation.z = 0; g.look.dash = g.look.sx = g.look.sz = 0; };
   const respawns: number[] = [];
   function struck(g: Ghost, power: number) {
     if (!g.busy || g.dying >= 0) return;
     g.hp -= (0.35 + 0.65 * Math.min(1, Math.max(0, power))) * (g.hex ? 0.5 : 1); g.tear = 1.3; g.jolt = 1; burst(g.target.at, 8 + Math.round(power * 14));
-    // A hit breaks its cast.
-    uncast(g); g.next = Math.max(g.next, rand(1.5, 3)); g.t = -1; g.lunge = false; g.at.copy(g.group.position); g.offset.set(0, 0, 0); g.look.dash = g.look.sx = g.look.sz = 0; g.nextDash = Math.min(g.nextDash, rand(0.4, 1.2));
+    const pinned = g.pinned; g.pinned = false;
+    // A hit breaks its cast. (One held fast stays where it is held.)
+    uncast(g); g.next = Math.max(g.next, rand(1.5, 3)); g.t = -1; g.lunge = false; if (g.bound <= 0) g.at.copy(g.group.position); g.offset.set(0, 0, 0); g.look.dash = g.look.sx = g.look.sz = 0; g.nextDash = Math.min(g.nextDash, rand(0.4, 1.2));
     if (g.hp > 0.001) return;
+    // Felled by the very blow that chained it: it breaks only when the chains do. Any other blow ends it at once.
+    if (pinned && g.bound > 0) { g.doomed = true; return; }
+    die(g);
+  }
+  function die(g: Ghost) {
     g.dying = 0; leave(g); if (g.hex) { scatter(g.target.at, 90, 0.3, 0.9, 1.6, 0.9); for (let i = 0; i < 18; i++) miasma(g.target.at.x + rand(-0.3, 0.3), g.target.at.y + rand(-0.8, 0.6), g.target.at.z + rand(-0.3, 0.3), rand(-0.6, 0.6), rand(0.2, 1.2), rand(-0.6, 0.6), rand(0.8, 1.8), rand(0.3, 0.7), 0.6, 1.4); } burst(g.target.at, g.hex ? 12 : 36); fx.spray(g.target.at, 30, "spark", 5, 1); sound("die", g.target.at); respawns.push(clock + rand(3, 6));
   }
+
+  /** Held fast: whatever it was doing is broken off, and it stays where it is. */
+  function bind(g: Ghost, seconds: number) {
+    if (!g.busy || g.dying >= 0) return;
+    uncast(g); g.t = -1; g.lunge = false; g.dodge = -1; g.marked = false; g.look.dash = g.look.sx = g.look.sz = 0; g.look.charge = 0; g.raise = 0; g.offset.set(0, 0, 0); g.held = 0;
+    if (g.bound <= 0) g.at.copy(g.group.position);
+    g.bound = Math.max(g.bound, seconds); g.pinned = true;
+  }
+  /** While it is held: it wrenches against the chains, shaking and tearing, and cannot get away. */
+  const strain = (g: Ghost, dt: number) => {
+    g.bound -= dt;
+    const wrench = Math.pow(Math.abs(Math.sin(clock * 7.3 + g.phase)), 3), p = g.group.position;
+    p.set(g.at.x + rand(-0.025, 0.025), g.at.y + rand(-0.012, 0.012) + 0.03 * wrench, g.at.z + rand(-0.025, 0.025));
+    g.group.rotation.z = Math.sin(clock * 31 + g.phase) * 0.045 + Math.sin(clock * 7.3 + g.phase) * 0.07;
+    g.jolt = 0.35 + 0.8 * wrench; g.tear = Math.max(g.tear, 0.45 + 0.6 * wrench);
+    g.target.at.set(g.at.x, g.at.y + 1.05, g.at.z);
+    if (Math.random() < dt * 14) crackle(g.target.at, 2, 0.3, 0.7, 1.2, 0.2, 0.9);
+    if (g.bound > 0) return;
+    g.bound = 0; g.pinned = false; g.group.rotation.z = 0;
+    if (g.doomed) die(g); else { g.next = Math.max(g.next, rand(0.8, 1.6)); g.nextDash = rand(0.3, 0.9); }
+  };
 
   /** Points `bone` (whose child is `child`) along `dir`, in the ghost's own space. */
   const aim = (g: Ghost, bone: THREE.Bone, child: THREE.Object3D, dir: THREE.Vector3) => {
@@ -503,7 +532,7 @@ export async function ghosts(town: Town): Promise<System> {
     glyphMesh.instanceMatrix.needsUpdate = puffMesh.instanceMatrix.needsUpdate = true; glyphMesh.instanceColor!.needsUpdate = puffMesh.instanceColor!.needsUpdate = true;
   };
   function castNow(which?: "miasma" | "whisper") {
-    const g = list.find(g => g.busy && g.dying < 0 && g.cast < 0 && g.t < 0 && g.hex === !!which);
+    const g = list.find(g => g.busy && g.dying < 0 && g.bound <= 0 && g.cast < 0 && g.t < 0 && g.hex === !!which);
     if (g) { if (g.hex) curse(g, which); else start(g); }
   }
   const inFlight = (g: Ghost) => orbs.some(o => o.state !== "free" && o.owner === g);
@@ -627,7 +656,7 @@ export async function ghosts(town: Town): Promise<System> {
   (globalThis as any).NEON_GHOSTS = {
     list: () => list.filter(g => g.busy), orbs, images, clouds, hexOrbs, spawn: (x: number, z: number, kind?: "echo" | "hexer") => spawn(x, z, kind), /** An Echo fires, or with a spell named, a hexer casts it. */ castNow: (which?: "miasma" | "whisper") => castNow(which), clear, resume: () => { want = 4; }, hurt: 0, cursed: 0,
     /** For testing: makes ghost `i` of list() blink (all of them with no `i`), or lunge. */
-    dash: (i?: number, lunge = false) => { const busy = list.filter(g => g.busy && g.dying < 0); let n = 0; for (const g of i === undefined ? busy : busy.slice(i, i + 1)) { if (g.cast >= 0 || g.t >= 0) continue; const to = place(g, lunge); if (to) { dash(g, to, lunge); n++; } } return n; },
+    dash: (i?: number, lunge = false) => { const busy = list.filter(g => g.busy && g.dying < 0); let n = 0; for (const g of i === undefined ? busy : busy.slice(i, i + 1)) { if (g.bound > 0 || g.cast >= 0 || g.t >= 0) continue; const to = place(g, lunge); if (to) { dash(g, to, lunge); n++; } } return n; },
   };
 
   return {
@@ -674,6 +703,11 @@ export async function ghosts(town: Town): Promise<System> {
         // Left far behind: gone, and another comes nearer.
         if (far > 45) { burst(g.target.at, 16); leave(g); g.busy = false; g.group.visible = false; continue; }
         const appear = Math.min(1, g.age / APPEAR);
+        if (g.bound > 0) {
+          strain(g, dt);
+          if (g.bound > 0) { look.fade = appear * (Math.random() < 0.12 ? 0.5 : 1); look.glitch = Math.min(1.5, g.tear); pose(g); for (const e of g.eyes) { (e.userData.level as { value: number }).value = appear; e.scale.setScalar(0.0072); } }
+          continue;
+        }
         // Turned to the player.
         let turn = Math.atan2(dx, dz) - g.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); g.yaw += turn * (1 - Math.exp(-dt * 9)); g.group.rotation.y = g.yaw;
         if (appear >= 1) watch(g, dt);
