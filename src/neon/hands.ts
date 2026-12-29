@@ -72,7 +72,15 @@ function place(h: Hand, wrist: THREE.Vector3, F: THREE.Vector3, P: THREE.Vector3
   h.group.quaternion.setFromRotationMatrix(m4.makeBasis(F, P, F.clone().cross(P)).multiply(h.src.clone().transpose()));
   h.group.position.copy(wrist).sub(h.wristRest.clone().applyQuaternion(h.group.quaternion));
 }
-const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), mix3 = (a: THREE.Vector3, b: THREE.Vector3, t: number) => a.clone().lerp(b, t), smooth = (x: number) => x * x * (3 - 2 * x);
+const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), clamp01 = (x: number) => Math.min(1, Math.max(0, x)), mix3 = (a: THREE.Vector3, b: THREE.Vector3, t: number) => a.clone().lerp(b, t), smooth = (x: number) => x * x * (3 - 2 * x);
+
+/** Where each hand rests, in the camera's space: wide apart, so the middle of the picture is free. Curls fall off index to pinky, as a relaxed hand's do. */
+const REST_R = { at: v(0.205, -0.2, -0.32), F: v(-0.2, 0.85, -0.5), P: v(-0.45, 0.05, -1), curl: [0.22, 0.3, 0.4, 0.5], spread: 0.12, thumb: 0.25, across: 0.35 };
+const REST_L = { at: v(-0.235, -0.21, -0.34), F: v(0.5, 0.55, -0.65), P: v(0.85, 0.15, -0.15), curl: [0.7, 0.85, 0.95, 1.05], spread: 0.04, thumb: 0.5, across: 0.4 };
+/** A knife hand: fingers straight and together, the last joints barely bent. */ const KNIFE = [-0.04, -0.04, -0.02, 0.02];
+/** The gait's numbers: steps a second walking and sprinting, how far a hand swings (m), how high a sprinting hand chops, how quickly a hand follows (1/s). */
+export const GAIT = { walkSteps: 1.85, runSteps: 2.9, walkSwing: 0.03, runSwing: 0.1, runRise: 0.13, follow: 22 };
+/** Anime timing: quick through the middle of a swing, a hold at either end. */ const snap = (x: number) => Math.sign(x) * Math.pow(Math.abs(x), 0.45);
 
 /** Loads the hands into `scene`; resolves to the system that moves them. */
 export async function hands(scene: THREE.Scene): Promise<System> {
@@ -98,7 +106,9 @@ export async function hands(scene: THREE.Scene): Promise<System> {
     HANDS.look = (HANDS.look + 1) % LOOKS.length; localStorage.setItem("neon.hands", String(HANDS.look)); apply();
     label.textContent = `Hands · ${LOOKS[HANDS.look].name}`; label.hidden = false; clearTimeout(hide); hide = setTimeout(() => { label.hidden = true; }, 1400) as unknown as number;
   });
-  let trigger = false, heading = NaN, tilt = 0; const sway = new THREE.Vector2(), last = new THREE.Vector3(); let pace = 0;
+  let trigger = false, heading = NaN, tilt = 0; const sway = new THREE.Vector2(), last = new THREE.Vector3();
+  // The gait: smoothed speed, the phase of the stride, how much in the air, and the dip of a landing (a spring).
+  let speed = 0, phase = 0, air = 0, rise = 0, dip = 0, dipV = 0; const lagR = { at: new THREE.Vector3(), curl: [] as number[], ready: false }, lagL = { at: new THREE.Vector3(), curl: [] as number[], ready: false };
 
   return {
     update(dt: number, g: Game) {
@@ -108,13 +118,37 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       if (Number.isNaN(heading)) { heading = g.heading; tilt = g.tilt; last.copy(g.at); }
       const turn = g.heading - heading, nod = g.tilt - tilt; heading = g.heading; tilt = g.tilt; const k = 1 - Math.exp(-dt * 9);
       sway.x += (Math.max(-0.035, Math.min(0.035, -turn * 0.5)) - sway.x) * k; sway.y += (Math.max(-0.03, Math.min(0.03, -nod * 0.4)) - sway.y) * k;
-      const speed = dt > 0 ? Math.hypot(g.at.x - last.x, g.at.z - last.z) / dt : 0; last.copy(g.at); pace += dt * Math.min(speed, 7) * 1.6; const step = Math.min(1, speed / 6) * 0.006, walk = Math.sin(pace) * step, walk2 = Math.abs(Math.cos(pace)) * step;
-      const s = t - cast, push = s < 0 ? 0 : s < 0.09 ? smooth(s / 0.09) : s < 0.6 ? 1 - smooth((s - 0.09) / 0.51) : 0; shared.flash.value = push * 0.35;
-      const b = Math.sin(t * 1.4) * 0.004 + walk2, b2 = Math.sin(t * 1.2 + 1) * 0.004 - walk2, idle = Math.sin(t * 2.1) * 0.05, off = v(sway.x + walk, sway.y, 0);
-      place(R, mix3(v(0.15, -0.2 + b, -0.31), v(0.11, -0.15, -0.42), push).add(off), mix3(v(-0.2, 0.85, -0.5), v(-0.08, 0.95, -0.25), push), mix3(v(-0.45, 0.05, -1), v(-0.15, 0, -1), push));
-      pose(R, { curl: [0.22, 0.3, 0.4, 0.5].map(c => (c + idle) * (1 - push) - 0.08 * push), spread: 0.12 + push * 0.12, thumb: 0.25 - push * 0.2, across: 0.35 - push * 0.3 });
-      place(L, mix3(v(-0.19, -0.205 + b2, -0.34), v(-0.21, -0.24, -0.31), push).add(off), v(0.5, 0.55, -0.65), v(0.85, 0.15, -0.15));
-      pose(L, { curl: [0.7, 0.85, 0.95, 1.05].map(c => c + idle * 0.5 + push * 0.2), spread: 0.04, thumb: 0.5, across: 0.4 });
+      // The gait. Speed from how far the eye went; the stride's phase runs with the feet.
+      const flat = dt > 0 ? Math.hypot(g.at.x - last.x, g.at.z - last.z) / dt : 0, vy = dt > 0 ? (g.at.y - last.y) / dt : 0; last.copy(g.at); speed += (Math.min(flat, 8) - speed) * (1 - Math.exp(-dt * 8));
+      const moving = smooth(clamp01((speed - 0.3) / 2.2)), running = smooth(clamp01((speed - 3.8) / 2)), walking = moving * (1 - running);
+      phase += dt * Math.PI * (GAIT.walkSteps + (GAIT.runSteps - GAIT.walkSteps) * running); const swing = Math.sin(phase), bounce = Math.abs(Math.cos(phase));
+      // In the air, and the landing: a spring that dips the hands and lets them come back.
+      const up = Math.abs(vy) > 0.9 ? 1 : 0, was = air; air += (up - air) * (1 - Math.exp(-dt * (up ? 10 : 6))); rise = Math.min(rise, vy);
+      if (was > 0.5 && up === 0) { dipV -= Math.min(0.7, 0.18 - rise * 0.06); rise = 0; } dipV += (-dip * 170 - dipV * 17) * dt; dip += dipV * dt;
+      const cs = t - cast, push = cs < 0 ? 0 : cs < 0.09 ? smooth(cs / 0.09) : cs < 0.6 ? 1 - smooth((cs - 0.09) / 0.51) : 0; shared.flash.value = push * 0.35;
+      const still = 1 - moving, breathe = Math.sin(t * 1.4) * 0.004 * still, idle = Math.sin(t * 2.1) * 0.05 * still;
+      for (const side of [1, -1]) {
+        const h = side > 0 ? R : L, rest = side > 0 ? REST_R : REST_L, at = rest.at.clone(), F = rest.F.clone(), P = rest.P.clone();
+        let curl = rest.curl.map(c => c + idle * (side > 0 ? 1 : 0.5)), spread = rest.spread, thumb = rest.thumb, across = rest.across;
+        at.y += side > 0 ? breathe : -breathe;
+        // Walking: a small swing against the other hand, forward and a little up, and the bob of each step.
+        const w = side * swing; at.add(v(0, w * 0.008 - bounce * 0.007, -w * GAIT.walkSwing).multiplyScalar(walking)); curl = curl.map(c => c - walking * 0.06);
+        // Sprinting like an anime hero: flat knife hands, fingers together, thumb along the index, palms in; each chops up into view, holds, and snaps back.
+        if (running > 0) {
+          const u = snap(side * swing), fwd = Math.max(u, 0), knife = { at: v(side * (0.2 - 0.035 * fwd), -0.25 + GAIT.runRise * u - bounce * 0.012, -0.34 - GAIT.runSwing * u), F: v(-side * 0.12, 0.45 + 0.35 * u, -0.85 + 0.12 * u), P: v(-side, -0.05, 0.08) };
+          at.lerp(knife.at, running); F.lerp(knife.F, running); P.lerp(knife.P, running);
+          curl = curl.map((c, i) => c + (KNIFE[i] - c) * running); spread += (-0.07 - spread) * running; thumb += (0.35 - thumb) * running; across += (0.6 * h.hand - across) * running;
+        }
+        // Jumping: the hands rise and open a little; landing dips them.
+        at.add(v(side * 0.02 * air, 0.045 * air + dip, 0)); curl = curl.map(c => c * (1 - 0.5 * air)); spread += 0.12 * air;
+        // The cast (right hand): a palm strike that the gait gives way to.
+        if (side > 0 && push > 0) { at.lerp(v(0.13, -0.15, -0.43), push); F.lerp(v(-0.08, 0.95, -0.25), push); P.lerp(v(-0.15, 0, -1), push); curl = curl.map(c => c * (1 - push) - 0.08 * push); spread += push * 0.12; thumb -= push * 0.2; across -= push * 0.3; }
+        if (side < 0 && push > 0) at.add(v(-0.02, -0.035, 0.03).multiplyScalar(push)), curl = curl.map(c => c + push * 0.2);
+        // Follow-through: the hand trails what it is asked a little, and each finger settles a moment after the one before.
+        const lag = side > 0 ? lagR : lagL, ka = 1 - Math.exp(-dt * GAIT.follow); if (!lag.ready) { lag.at.copy(at); lag.curl = curl.slice(); lag.ready = true; }
+        lag.at.lerp(at, ka); lag.curl = lag.curl.map((c, i) => c + (curl[i] - c) * (1 - Math.exp(-dt * (16 - i * 2.2))));
+        place(h, lag.at.clone().add(v(sway.x, sway.y, 0)), F, P); pose(h, { curl: lag.curl, spread, thumb, across });
+      }
       view.matrix.copy(g.camera.matrixWorld); view.updateMatrixWorld(true);
       for (const h of [L, R]) { h.own.wrist.value.copy(h.wristRest).applyMatrix4(h.group.matrixWorld); h.own.along.value.copy(h.f).transformDirection(h.group.matrixWorld); h.own.side.value.copy(h.across).transformDirection(h.group.matrixWorld); }
       orb.position.copy(R.palmRest).applyMatrix4(R.group.matrix).add(v3.copy(R.p).applyQuaternion(R.group.quaternion).multiplyScalar(0.045 + push * 0.3)); orb.scale.setScalar((1 + 0.15 * Math.sin(t * 9)) * (1 + push * 1.5)); orb.updateMatrix();
