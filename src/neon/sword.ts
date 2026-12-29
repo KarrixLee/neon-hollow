@@ -40,9 +40,9 @@ export const SWORD_IDLE = { pose: key([0.133, -0.028, -0.16], [16, -76, -90]), f
 export const SWORD_READY = { walk: key([-0.06, -0.1, -0.27], [22, 84, 50]), run: key([-0.05, -0.095, -0.28], [18, 90, 50]) };
 /** The three cuts: from, to, and how much further forward the blade leans halfway (degrees). */
 export const SWORD_CUTS = [
-  { from: key([0.164, -0.031, -0.28], [-18, 48, 0]), to: key([-0.039, -0.37, -0.312], [52, -118, 0]), bow: 40 },
-  { from: key([-0.039, -0.187, -0.296], [30, -115, 0]), to: key([0.156, -0.26, -0.305], [14, 52, 0]), bow: 52 },
-  { from: key([0.187, -0.101, -0.28], [2, 100, 0]), to: key([-0.078, -0.315, -0.312], [12, -102, 0]), bow: 74 },
+  { from: key([0.164, -0.031, -0.28], [-18, 48, 0]), to: key([-0.039, -0.37, -0.312], [52, -118, 0]), bow: -2 },
+  { from: key([-0.039, -0.187, -0.296], [30, -115, 0]), to: key([0.156, -0.26, -0.305], [14, 52, 0]), bow: 20 },
+  { from: key([0.187, -0.101, -0.28], [2, 100, 0]), to: key([-0.078, -0.315, -0.312], [12, -102, 0]), bow: 39 },
 ];
 /** Gathering: drawn back up to the right (between hasso and waki-gamae, so that the blade stays in sight); and where the release ends. */
 export const SWORD_CHARGE = { pose: key([0.125, -0.14, -0.351], [22, 48, 0]), end: key([-0.101, -0.148, -0.328], [44, -106, 0]), bow: 58 };
@@ -50,7 +50,7 @@ export const SWORD_CHARGE = { pose: key([0.125, -0.14, -0.351], [22, 48, 0]), en
  *  (from the swing's end) and the way back; how long a combo waits; the release's swing and hold; the trail; the lunge (m). */
 export const SWORD_TIMING = { windup: 0.15, beat: 0.1, swing: 0.065, follow: 0.26, cooldown: 0.5, settle: 0.6, combo: 1, release: 0.06, releaseHold: 0.32, trail: 0.16, lunge: 1.5 };
 /** The weight of a cut: the world's stop on a hit (s), the eye's nudge (degrees), the smear's width and the warped air. */
-export const SWORD_FEEL = { hitStop: 0.07, nudge: 2.6, smear: 1, warp: 1 };
+export const SWORD_FEEL = { hitStop: 0.07, nudge: 2.6, smear: 1, warp: 1, /** How long the air a cut warped stays warped (s), well after its smear is gone. */ air: 0.6 };
 /** The world cut of a full release: how many cuts to each enemy (4 to 7), how many enemies (to 4), how wide the burst of
  *  cuts is and how far ahead one can be caught (m), the seconds between cuts and after the last before the picture breaks,
  *  how much the space is bent, how far the shards part, seconds they hang, the whole's strength, and how long the scar the
@@ -335,7 +335,7 @@ function trail() {
   const shape: N = smoothstep(0, 0.015, behind).mul(float(1).sub(behind.mul(1.6)).clamp(0, 1).pow(1.6)), band: N = pow(u.y, 2.2).mul(smoothstep(1, 0.93, u.y).mul(0.6).add(0.4));
   const streaks: N = sin(u.y.mul(47).add(u.x.mul(9))).mul(0.15).add(0.85);
   m.colorNode = mix(deep.mul(2), glow.mul(2.1), u.y).add(hot.mul(pow(u.y, 9).mul(2.4))); m.opacityNode = shape.mul(band).mul(streaks).mul(fade).mul(0.8).clamp(0, 1);
-  return { mesh: still_(new THREE.Mesh(g, m), 1001), pos, head, fade, age: 9, swing: 0.06 };
+  return { mesh: still_(new THREE.Mesh(g, m), 1001), pos, head, fade, air: 0, age: 9, swing: 0.06 };
 }
 /** A wave of sword qi: a crescent about 4 m across, seen from behind as an arc, its middle leading. */
 function waveShape() {
@@ -701,7 +701,7 @@ export async function sword(town: Town): Promise<System> {
     used = 0; const W = SWORD_FEEL.warp;
     if (W > 0) {
       for (const t of trails) {
-        const head = t.head.value as number, much = (t.fade.value as number) * W; if (much <= 0.01) continue;
+        const head = t.head.value as number, much = t.air * W; if (much <= 0.01) continue;
         const at = (s: number, out: THREE.Vector3) => out.fromBufferAttribute(t.pos, Math.round(clamp01(s) * (TRAIL - 1)) * 2 + 1).applyMatrix4(camera.matrixWorld);
         const top = Math.min(1, head);
         for (let k = 0; k < 4; k++) slice(at(top * k / 4, p0), at(top * (k + 1) / 4, p1), much * (0.3 + 0.17 * k), much * (0.47 + 0.17 * k), 0.03);
@@ -772,6 +772,7 @@ export async function sword(town: Town): Promise<System> {
         if (!SWORD.frozen) t.age += real * (FX.stop > 0 ? 0.3 : 1);
         const x = clamp01(t.age / t.swing), after = Math.max(0, t.age - t.swing);
         t.head.value = x ** 3 + after * 1.4; t.fade.value = t.age < 9 && after < SWORD_TIMING.trail ? 1 - after / SWORD_TIMING.trail : 0;
+        const airFor = Math.max(SWORD_TIMING.trail, SWORD_FEEL.air); t.air = t.age < 9 && after < airFor ? (1 - after / airFor) ** 1.5 : 0;
         if ((t.fade.value as number) > 0) inView(t.mesh); else park(t.mesh);
       }
       camera.getWorldQuaternion(camQ);
