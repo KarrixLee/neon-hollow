@@ -29,7 +29,7 @@ const place = (roll = 0): CardPlace => ({ offset: v3(), rot: v3(0, 0, roll), siz
  *  along the fingers (0: upright in the picture), `lift` how far its middle is past the fingertips, in card heights. */
 export const CARD_GRAB = { ball: v3(0.72, 0.6, 0.02), at: v3(0.155, -0.165, -0.255), F: v3(-0.2, 0.95, -0.25), P: v3(-0.55, 0.05, -0.83), curl: [0.04, 0.02, 1.15, 1.2], spread: -0.05, thumb: 0.55, across: 0.3, rot: v3(), knead: 0, kneadSpeed: 1, pull: 0, pullSize: 0.25, follow: 0.34, lift: 0.35, card: { offset: v3(0.01, -0.018, 0.1), rot: v3(16, -38, -8), size: 0.58 } };
 /** The card at each other moment: fanned (`angle` degrees between neighbours), and at the flourish's four keys. */
-export const CARD_FAN = { angle: 13, /* Smaller, since the fan is held close. */ card: { ...place(), size: 0.6 } };
+export const CARD_FAN = { angle: 13, /* Smaller, since the fan is held close. */ card: { ...place(), size: 0.85 } };
 export const CARD_KEYS = { toss: place(), catch: place(), twirl: place(), back: place(), throw: { offset: v3(0.098, 0, 0.072), rot: v3(-10, -28, -5), size: 1 } };
 /** The flourish: how long each part lasts (seconds: the right hand winds up, the card flies over, settles in the left, is twirled
  *  and spun, flies back, the hands settle), how high the tosses arc (m), how many turns the thumb twirl makes and how many turns a
