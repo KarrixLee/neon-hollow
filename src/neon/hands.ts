@@ -400,7 +400,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
           }
         }
         // Spirit Blade: both hands go where the sword is (the right leads; the left is laid on it after).
-        if (drawn > 0) { const p = swordHand(side, h, HANDS.size.value as number); p.at.x /= HANDS.apart; p.at.z /= HANDS.reach; if (side < 0) { p.at.x -= sway.x; p.at.y -= sway.y; } p.at.y += dip - 0.05 * air; toward(p, smooth(drawn) * (side < 0 ? smooth(SWORD.both) : 1)); }
+        if (drawn > 0) { const p = swordHand(side, h, HANDS.size.value as number); p.at.x /= HANDS.apart; p.at.z /= HANDS.reach; if (side < 0) { p.at.x -= sway.x; p.at.y -= sway.y; } p.at.y += dip - 0.05 * air; toward(p, smooth(drawn) * (side < 0 ? smooth(SWORD.both) : 1)); if (side < 0) at.y -= smooth(drawn) * (1 - smooth(SWORD.both)) * 0.5; }
         if (idling > 0) {
           const gait = v(across8, side * breathe - bounce * 0.007 * moving + dip - 0.05 * running * air, kick - side * swing * 0.012 * moving);
           const move = idleHand(side > 0, SPEAR_GRAB, (p, w) => toward({ ...p, at: p.at.clone().add(gait) }, w));

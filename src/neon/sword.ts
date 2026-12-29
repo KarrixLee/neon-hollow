@@ -36,13 +36,13 @@ export const SWORD_GRIP = { reverse: 1, angle: v3(14, 0, 0), palm: v3(0.85, 0.03
  *  off its flat, m; seconds out, back and at rest; `turn` degrees the wrist turns now and then). The loop ends with a
  *  chiburi: `flick` where the blade is snapped to, and how long the flick and the way back take. */
 export const SWORD_IDLE = { pose: key([0.133, -0.028, -0.16], [16, -76, -90]), from: 0.08, to: 0.8, off: 0.022, out: 4.6, back: 2.3, rest: 1.4, turn: 70, flick: key([0.211, -0.156, -0.312], [78, 62, 90]), flickFor: 1.45, curl: [0.06, 0.04, 0.9, 1.05], thumb: 0.65, across: 0.45, spread: 0.02 };
-/** Ready (standing and walking): held in reverse grip low on the right, the blade flat and pointing in across the view, edge up, the back of the hand to the eye; running, lower. */
-export const SWORD_READY = { walk: key([0.15, -0.115, -0.27], [30, -82, -90]), run: key([0.18, -0.17, -0.28], [22, -100, -90]) };
+/** Ready (standing and walking): one hand, in reverse grip, low and left of the middle (where the left hand would be), the back of the hand up, the blade out by the little finger and across to the right; running, lower. */
+export const SWORD_READY = { walk: key([-0.06, -0.1, -0.27], [22, 84, 50]), run: key([-0.05, -0.095, -0.28], [18, 90, 50]) };
 /** The three cuts: from, to, and how much further forward the blade leans halfway (degrees). */
 export const SWORD_CUTS = [
-  { from: key([0.164, -0.031, -0.28], [-18, 48, 0]), to: key([-0.039, -0.195, -0.312], [52, -118, 0]), bow: 40 },
-  { from: key([-0.039, -0.187, -0.296], [30, -115, 0]), to: key([0.156, -0.047, -0.305], [14, 52, 0]), bow: 52 },
-  { from: key([0.187, -0.101, -0.28], [2, 100, 0]), to: key([-0.078, -0.101, -0.312], [12, -102, 0]), bow: 74 },
+  { from: key([0.164, -0.031, -0.28], [-18, 48, 0]), to: key([-0.039, -0.37, -0.312], [52, -118, 0]), bow: 40 },
+  { from: key([-0.039, -0.187, -0.296], [30, -115, 0]), to: key([0.156, -0.26, -0.305], [14, 52, 0]), bow: 52 },
+  { from: key([0.187, -0.101, -0.28], [2, 100, 0]), to: key([-0.078, -0.315, -0.312], [12, -102, 0]), bow: 74 },
 ];
 /** Gathering: drawn back up to the right (between hasso and waki-gamae, so that the blade stays in sight); and where the release ends. */
 export const SWORD_CHARGE = { pose: key([0.125, -0.14, -0.351], [22, 48, 0]), end: key([-0.101, -0.148, -0.328], [44, -106, 0]), bow: 58 };
@@ -55,7 +55,7 @@ export const SWORD_FEEL = { hitStop: 0.07, nudge: 2.6, smear: 1, warp: 1 };
  *  cuts is and how far ahead one can be caught (m), the seconds between cuts and after the last before the picture breaks,
  *  how much the space is bent, how far the shards part, seconds they hang, the whole's strength, and how long the scar the
  *  waves leave on the street lasts (s). */
-export const SWORD_GLASS = { cuts: 5, clusters: 4, size: 3.2, far: 22, stagger: 0.045, linger: 0.2, distort: 1, split: 1, hold: 0.25, strength: 1, scar: 2.2 };
+export const SWORD_GLASS = { cuts: 7, clusters: 4, size: 7, far: 26, stagger: 0.022, linger: 0.9, distort: 1, split: 1, hold: 0.25, strength: 1, scar: 2.2 };
 
 // ---------------------------------------------------------------- the blade's frame and its motion
 
@@ -154,7 +154,7 @@ export function swordStep(dt: number, gait: { moving: number; running: number; s
   SWORD.along = c < I.out ? I.from + (I.to - I.from) * smooth(out) : I.to + (I.from - I.to) * smooth(home);
   const glideWant = act || charge > 0 || c > I.out + I.back ? 0 : k * smooth(c / 0.5) * (1 - 0.35 * Math.sin(Math.PI * home));
   SWORD.glide += (glideWant - SWORD.glide) * (1 - Math.exp(-dt * (act || charge > 0 ? 30 : 7)));
-  const bothWant = act || charge > 0 || SWORD.stance > 0 || still > 0.05 || SWORD_GRIP.reverse < 0.5 ? 1 : 0;
+  /* In reverse grip the sword is the right hand's alone: the left comes only to wipe the blade (F). */ const bothWant = still > 0.05 || SWORD_GRIP.reverse < 0.5 ? 1 : 0;
   SWORD.both += (bothWant - SWORD.both) * (1 - Math.exp(-dt * (bothWant ? 22 : 6)));
   // Gathering: drawn back, trembling.
   if (SWORD.stance > 0) {
@@ -435,7 +435,7 @@ export async function sword(town: Town): Promise<System> {
   const flames = motes(150, 1000, false), embers = motes(420, 1001, true), bits = motes(240, 1001, true, true);
   const trails = [trail(), trail(), trail()], rings = [ring(), ring(), ring(), ring()];
   const shape = waveShape(), waves = [0, 1, 2, 3].map(() => wave(shape));
-  const looks = Array.from({ length: EACH }, slashMaterial), slashes = Array.from({ length: BURSTS * EACH }, (_, i) => slash(looks[i % EACH])), scars = Array.from({ length: 4 }, scar);
+  const looks = Array.from({ length: BURSTS * EACH }, slashMaterial), slashes = Array.from({ length: BURSTS * EACH }, (_, i) => slash(looks[i])), scars = Array.from({ length: 4 }, scar);
   let nextScar = 0;
   for (const m of [...slashes.map(s => s.mesh), ...scars.map(s => s.mesh)]) { m.matrixAutoUpdate = false; m.matrix.makeScale(1e-4, 1e-4, 1e-4); scene.add(m); }
   const net = town.net, floorAt = (x: number, z: number) => net.height(x, z) + (net.kind(x, z) === 1 ? 0.15 : 0);
@@ -539,7 +539,8 @@ export async function sword(town: Town): Promise<System> {
     }
   }
   /** When the cut `j` of every burst is made, and when the picture breaks. */
-  const bornAt = (j: number) => 0.38 + j * Math.max(0, SWORD_GLASS.stagger), brokeAt = () => bornAt(glass.cuts) + SWORD_GLASS.linger;
+  /* Knife by knife: the cut j of the burst c is the (j x bursts + c)th to be made, all in one quick run. */
+  const bornAt = (j: number, c = 0) => 0.3 + (j * Math.max(1, glass.bursts) + c) * Math.max(0, SWORD_GLASS.stagger), brokeAt = () => bornAt(glass.cuts) + SWORD_GLASS.linger;
   /** The blade's strips, facing the eye as it was at the release. */
   function shapeSlash(s: (typeof slashes)[number]) {
     const way = b.subVectors(s.to, s.from).normalize(), wide = v3(), p = v3();
@@ -590,10 +591,10 @@ export async function sword(town: Town): Promise<System> {
     }
   }
   /** When the cut `j` of every burst is made: whoever it goes through is held and struck. */
-  function appear(j: number) {
-    swordGlass(j === 0 ? 0.5 : 0.25); if (j % 2 === 0) swordSwish(2);
-    FX.shake = Math.min(1, FX.shake + 0.08);
-    for (let c_ = 0; c_ < glass.bursts; c_++) {
+  function appear(j: number, only: number) {
+    swordGlass(j === 0 && only === 0 ? 0.5 : 0.22); if ((j * glass.bursts + only) % 2 === 0) swordSwish(2);
+    FX.shake = Math.min(1, FX.shake + 0.05);
+    for (let c_ = only; c_ <= only; c_++) {
       const s = slashes[c_ * EACH + j], way = v3().subVectors(s.to, s.from), long = way.length(); way.divideScalar(long || 1);
       flash = Math.max(flash, 130); light.position.copy(s.at);
       if (j === 0) { burstRing(glass.at[c_]); FX.breakAt?.(glass.at[c_].clone(), SWORD_GLASS.size / 2, 0.4); }
@@ -632,12 +633,12 @@ export async function sword(town: Town): Promise<System> {
     if (glass.t < 0) return;
     const was_ = glass.t; glass.t += real; const t = glass.t, G = SWORD_GLASS, n = glass.cuts;
     const broke = brokeAt(), fall = broke + G.hold, end = fall + 0.24, gone = end + 0.1;
-    for (let j = 0; j < n; j++) if (was_ < bornAt(j) && t >= bornAt(j)) appear(j);
+    for (let j = 0; j < n; j++) for (let c_ = 0; c_ < glass.bursts; c_++) if (was_ < bornAt(j, c_) && t >= bornAt(j, c_)) appear(j, c_);
     for (let j = 0; j < EACH; j++) {
-      const look = looks[j], age = t - bornAt(j), after = t - broke, left = after < 0 ? 1 : Math.max(0, 1 - after / 0.3);
-      const x = clamp01(age / 0.06); look.head.value = 1 - (1 - x) ** 2;
-      look.fade.value = age < 0 ? 0 : left * G.strength * (after >= 0 ? 1 : 0.55 + 0.45 * Math.exp(-age * 10)); look.flare.value = after >= 0 ? Math.exp(-after * 12) : Math.exp(-age * 12);
       for (let c_ = 0; c_ < BURSTS; c_++) {
+        const look = looks[c_ * EACH + j], age = t - bornAt(j, c_), after = t - broke, left = after < 0 ? 1 : Math.max(0, 1 - after / 0.3);
+        const x = clamp01(age / 0.035); look.head.value = 1 - (1 - x) ** 2;
+        look.fade.value = age < 0 ? 0 : left * G.strength * (after >= 0 ? 1 : 0.6 + 0.4 * Math.exp(-age * 10)); look.flare.value = after >= 0 ? Math.exp(-after * 12) : Math.exp(-age * 12);
         const s = slashes[c_ * EACH + j];
         if (!s.on || age < 0 || left <= 0) { park(s.mesh); continue; }
         s.mesh.matrix.makeTranslation(s.at); s.mesh.matrixWorldNeedsUpdate = true;
@@ -665,7 +666,7 @@ export async function sword(town: Town): Promise<System> {
   }
 
   FX.casts.push(power => { if (SPELL.current !== ME) return; if (power < 0.25) cut(); else release(power); });
-  /* For testing. */ (globalThis as any).NEON_SWORD = { SWORD, waves, glass: shatter, cut, release, GLASS: SWORD_GLASS, FEEL: SWORD_FEEL, TIMING: SWORD_TIMING,
+  /* For testing. */ (globalThis as any).NEON_SWORD = { SWORD, READY: SWORD_READY, IDLE: SWORD_IDLE, waves, glass: shatter, cut, release, GLASS: SWORD_GLASS, FEEL: SWORD_FEEL, TIMING: SWORD_TIMING,
     state: () => ({ act: act && { index: act.index, t: act.t, queued: act.queued }, combo, glass: glass.t, bursts: glass.t < 0 ? [] : glass.at.slice(0, glass.bursts).map(v => v.toArray().map(x => +x.toFixed(1))), targets: TARGETS.map(k => k.at.toArray().map(x => +x.toFixed(1))), idle: idleClock }),
     /** Holds the cut `index` (0 to 2, 3 the release) at `t` seconds of it, with its smear; false to let go. */
     freeze: (index: number | false, t = 0) => { if (index === false) { SWORD.frozen = false; act = undefined; for (const x of trails) x.age = 9; return; } act = start(index, 1); act.hit = true; act.t = t; SWORD.frozen = true; for (const x of trails) x.age = 9; if (t >= swingStart(index)) { events.swing(index); trails[(nextTrail + trails.length - 1) % trails.length].age = Math.min(t, swingEnd(index) + 0.02) - swingStart(index); } },
@@ -721,8 +722,8 @@ export async function sword(town: Town): Promise<System> {
     for (let i = 0; i < CUT_TEARS.length; i++) {
       const T = CUT_TEARS[i]; T.look.value.set(0, 0, 0.05, 0);
       if (glass.t < 0) continue;
-      const c_ = i % glass.bursts, j = Math.floor(i / glass.bursts), s = slashes[c_ * EACH + j], age = glass.t - bornAt(j);
-      if (j >= glass.cuts || !s.on || age < 0 || left <= 0 || !onLine(s.from, p1.lerpVectors(s.from, s.to, looks[j].head.value as number), e0, e1) || !burstSeen(glass.at[c_], p0)) continue;
+      const c_ = i % glass.bursts, j = Math.floor(i / glass.bursts), s = slashes[c_ * EACH + j], age = glass.t - bornAt(j, c_);
+      if (j >= glass.cuts || !s.on || age < 0 || left <= 0 || !onLine(s.from, p1.lerpVectors(s.from, s.to, looks[c_ * EACH + j].head.value as number), e0, e1) || !burstSeen(glass.at[c_], p0)) continue;
       T.line.value.set(e0.x, e0.y, e1.x, e1.y);
       // As big as its burst is to the eye; hard as it is made, then it holds, still trembling.
       const big = Math.min(1.2, Math.max(0.35, p0.z * 4));
