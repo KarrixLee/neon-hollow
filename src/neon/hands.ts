@@ -122,6 +122,7 @@ const during = (s: number, a: number, b: number, c: number, d: number) => ease(s
 const knock = (s: number, at: number, tau = 0.065) => { const u = (s - at) / tau; return u > 0 ? u * Math.exp(1 - u) : 0; };
 /** A hand that has run past where it was going at `at`, swinging back and settling. */
 const ring = (s: number, at: number) => { const u = s - at; return u > 0 ? Math.sin(u * 22) * Math.exp(-u / 0.13) : 0; };
+/** The same, for where `ring` is another thing. */ const swingBack = ring;
 const moved = { at: new THREE.Vector3(), rot: new THREE.Vector3(), curl: [0, 0, 0, 0], spread: 0, thumb: 0, across: 0 };
 /** What a hand does on top of the flourish's poses, at `k` (0 to 1): a move of the wrist (camera space, m), a turn of it (degrees:
  *  x + fingers toward the eye, y, z + fingers to the left), and what the fingers add. Of `k` alone, so the scrub shows any moment. */
@@ -319,9 +320,15 @@ export async function hands(scene: THREE.Scene): Promise<System> {
         // The cast (right hand): a palm strike that the gait gives way to.
         if (side > 0 && push > 0) { at.lerp(out.at, push).add(v(Math.sin(t * 43), Math.sin(t * 51), 0).multiplyScalar(0.004 * pulse)); F.lerp(turned(out.F, out.rot), push); P.lerp(turned(out.P, out.rot), push); curl = curl.map((c, i) => c + (out.curl[i] - c) * push); spread += (out.spread - spread) * push; thumb += (out.thumb - thumb) * push; across += (out.across - across) * push; }
         /* A throw goes over the top: up a little before it comes forward. */ if (side > 0 && thrown && cs >= 0 && cs < 0.16) at.y += Math.sin(cs / 0.16 * Math.PI) * 0.05;
+        // Rain Spear's recoil: the arm snaps out past its mark, is thrown back by it, and swings once more; the left jolts with it.
+        if (thrown && !PREVIEW.state && cs >= 0 && cs < 0.8) {
+          const much = 0.4 + 0.6 * lastPower, lunge = knock(cs, 0.02, 0.035), back = knock(cs, 0.09, 0.065), settle = swingBack(cs, 0.25);
+          if (side > 0) { at.add(v(0.012 * back, -0.012 * lunge + 0.045 * back - 0.008 * settle, -0.11 * lunge + 0.13 * back - 0.03 * settle).multiplyScalar(much)); const r = v(much * (-16 * lunge + 30 * back - 9 * settle), 0, much * -6 * back); F.copy(turned(F, r)); P.copy(turned(P, r)); spread += 0.2 * much * lunge; curl = curl.map(c => c - 0.12 * much * lunge + 0.3 * much * back); }
+          else { at.add(v(-0.018 * back, -0.028 * back, 0.055 * back - 0.012 * settle).multiplyScalar(much)); const r = v(much * 12 * back, 0, much * 7 * back); F.copy(turned(F, r)); P.copy(turned(P, r)); }
+        }
         // Follow-through: the hand trails what it is asked a little, and each finger settles a moment after the one before.
         const lag = side > 0 ? lagR : lagL, ka = 1 - Math.exp(-dt * GAIT.follow); if (!lag.ready) { lag.at.copy(at); lag.curl = curl.slice(); lag.ready = true; }
-        /* In a flourish the hand keeps closer to what it is asked, or its snaps are smoothed away. */ lag.at.lerp(at, 1 - (1 - ka) ** (1 + flourishing)); lag.curl = lag.curl.map((c, i) => c + (curl[i] - c) * (1 - Math.exp(-dt * (16 - i * 2.2))));
+        /* In a flourish the hand keeps closer to what it is asked, or its snaps are smoothed away. */ lag.at.lerp(at, 1 - (1 - ka) ** (1 + flourishing + (thrown && cs >= 0 && cs < 0.5 ? 3 : 0))); lag.curl = lag.curl.map((c, i) => c + (curl[i] - c) * (1 - Math.exp(-dt * (16 - i * 2.2))));
         const placed = lag.at.clone().add(v(sway.x, sway.y, 0)).multiply(v(HANDS.apart, 1, HANDS.reach)); if (side > 0) rightAt.copy(placed); place(h, placed, F, P); pose(h, { curl: lag.curl, spread, thumb, across });
       }
       backdrop.scale.setScalar(STUDIO.on ? 1 : 1e-4); view.matrix.copy(g.camera.matrixWorld); view.updateMatrixWorld(true);

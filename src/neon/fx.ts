@@ -5,6 +5,10 @@ import * as THREE from "three/webgpu";
 export const FX = {
   /** How much the camera shakes, 0 to 1. It falls off by itself; the shake goes with its square, so small hits stay small. */
   shake: 0,
+  /** A heavier, slower shake on top, 0 to 1, for blows that shake the whole street (game.ts). */
+  quake: 0,
+  /** The eye's kick as something heavy is thrown: `power` 0 to 1, `age` seconds since (game.ts plays it: up and back, and a wider view). */
+  recoil: { power: 0, age: 9 },
   /** Seconds left in which the world (not the eye) all but stops: a hit lands with weight. */
   stop: 0,
   /** Where the charge in the right hand is, in the world. */
@@ -43,6 +47,11 @@ export function hit(eye: THREE.Vector3, from: THREE.Vector3, strength: number, s
   FX.shake = Math.min(1, FX.shake + strength * near); FX.busy = Math.max(FX.busy, 2 + strength * 4); FX.stop = Math.max(FX.stop, stop * near);
 }
 
+/** A heavy shake from a blow at `from`, `strength` 0 to 1 as felt beside it, half as much `far` metres on. */
+export function quake(eye: THREE.Vector3, from: THREE.Vector3, strength: number, far = 10) {
+  FX.quake = Math.min(1, Math.max(FX.quake, strength / (1 + Math.max(0, eye.distanceTo(from) - 4) / far))); FX.busy = Math.max(FX.busy, 2);
+}
+
 /** Something a spell can hit that is not part of the city: a ghost, say. Spells aim at the nearest one along the line of sight
  *  (as they aim at cars), and call `struck` when they land. Whoever owns it pushes it into TARGETS and takes it out when it is gone. */
 export type Target = {
@@ -52,6 +61,9 @@ export type Target = {
   reach: number;
   /** A spell landed on it: `power` 0 (a tap) to 1 (a full charge), at `point`, from the eye at `from`. */
   struck(power: number, point: THREE.Vector3, from: THREE.Vector3): void;
+  /** Holds it fast for `seconds` (of the world's time): it cannot move, dash, cast or strike, and strains; what it was doing is broken off.
+   *  Call it just before `struck`: if that blow would fell it, it falls only when it is let go. `from`: the eye. */
+  bind?(seconds: number, from: THREE.Vector3): void;
   /** False once it is no longer there to be aimed at. */
   alive: boolean;
 };

@@ -137,6 +137,10 @@ function move(dt: number) {
   camera.lookAt(camera.position.x + Math.cos(heading) * e, camera.position.y + Math.sin(tilt), camera.position.z + Math.sin(heading) * e);
   // A hit shakes the eye: by the square of how hard, so that small ones stay small; it settles by itself.
   if (FX.shake > 0.001) { const k = FX.shake * FX.shake, t = performance.now() / 1000, n = (a: number, b: number) => Math.sin(t * a) * Math.sin(t * b + 1.7); camera.position.addScaledVector(new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0), n(53, 17) * 0.05 * k).y += n(47, 23) * 0.04 * k; camera.rotateX(n(41, 13) * 0.025 * k); camera.rotateY(n(37, 19) * 0.025 * k); camera.rotateZ(n(29, 11) * 0.035 * k); FX.shake = Math.max(0, FX.shake - dt * 1.4); }
+  // A heavy blow: slower and wider than the shake, felt in the whole body.
+  if (FX.quake > 0.001) { const k = FX.quake * FX.quake, t = performance.now() / 1000, n = (a: number, b: number) => Math.sin(t * a) * 0.65 + Math.sin(t * b + 2.1) * 0.35; camera.position.y += n(31, 57) * 0.09 * k; camera.rotateX(n(27, 49) * 0.032 * k); camera.rotateY(n(23, 43) * 0.022 * k); camera.rotateZ(n(19, 37) * 0.048 * k); FX.quake = Math.max(0, FX.quake - dt * 1.8); }
+  // A throw's recoil: the eye is kicked up and back, and springs down again. It begins as the spear leaves, after the aim is taken.
+  if (FX.recoil.age < 0.6) { const r = FX.recoil; r.age += dt; const k = (1 - Math.exp(-r.age * 70)) * Math.exp(-r.age * 8) * Math.cos(r.age * 7) / 0.68; camera.rotateX((1.2 + 3.6 * r.power) * Math.PI / 180 * k); camera.translateZ((0.04 + 0.12 * r.power) * k); }
   // A dash dips the eye and leans it the way it goes.
   { const k = rush(), side = dash.z * Math.cos(heading) - dash.x * Math.sin(heading); WARP.dash.value = k > 0.01 ? k : 0; camera.position.y -= 0.13 * k; camera.rotateZ(-side * 0.075 * k); }
   // Knocked back: the head is thrown back, and comes up again.
@@ -195,7 +199,7 @@ town.renderer.setAnimationLoop((time: number) => {
   /* A hit stops the world (not the eye) for a moment; a spell that gathers slows it. */ slow += (Math.min(0.95, FX.slow) - slow) * (1 - Math.exp(-live * 20)); const world = (FX.stop > 0 ? live * 0.07 : live) * (1 - slow); FX.stop = Math.max(0, FX.stop - live);
   move(live); around(); for (const s of systems) s.update(s.live ? live : world, game); feel(live);
   // A dash's punch in the field of view, over what the hands have set, for this picture only.
-  const fov = camera.fov, punch = DASH.fov * rush() - 6 * curse.slow /* slowed, the view narrows */; if (Math.abs(punch) > 0.01) { camera.fov = fov + punch; camera.updateProjectionMatrix(); }
+  const fov = camera.fov, punch = DASH.fov * rush() - 6 * curse.slow /* slowed, the view narrows */ + (FX.recoil.age < 0.6 ? (2 + 6 * FX.recoil.power) * (1 - Math.exp(-FX.recoil.age * 60)) * Math.exp(-FX.recoil.age * 10) : 0); if (Math.abs(punch) > 0.01) { camera.fov = fov + punch; camera.updateProjectionMatrix(); }
   town.frame(dt, ready ? 2.5 : 30); if (Math.abs(punch) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (!ready && f > 8 && (town.there || now - opened > 90000)) {
     ready = true; town.complete(); $("#wait")?.setAttribute("hidden", ""); pause(true); console.log(`ready after ${((now - opened) / 1000).toFixed(1)} s`);

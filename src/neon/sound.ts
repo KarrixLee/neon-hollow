@@ -94,12 +94,36 @@ export function spearHiss(level: number) {
 /** The spear is full. */
 export function spearReady() { const c = audio(); if (!c) return; const t = c.currentTime; plink(t, 900, 0.18); plink(t + 0.07, 1350, 0.14); plink(t + 0.14, 1800, 0.1); }
 /** The throw: a sharp wet whoosh. */
-export function spearThrow(power = 0) { const c = audio(); if (!c) return; const t = c.currentTime; rush(t, 0.35 + 0.15 * power, "bandpass", 3800, 450, 0.7 + 0.6 * power, 0.03, 1.2); rush(t, 0.12, "highpass", 2500, 5000, 0.35); thump(t, 120, 38, 0.3 + 0.5 * power, 0.28); }
+export function spearThrow(power = 0) { const c = audio(); if (!c) return; const t = c.currentTime; rush(t, 0.35 + 0.15 * power, "bandpass", 3800, 450, 0.7 + 0.6 * power, 0.03, 1.2); rush(t, 0.12, "highpass", 2500, 5000, 0.35); thump(t, 120, 38, 0.3 + 0.5 * power, 0.28);
+  // As it leaves the hand: a deep "thoom" and the crack of water torn apart.
+  const go = t + 0.065; thump(go, 85, 24, 0.7 + 1.1 * power, 0.45 + 0.3 * power); thump(go, 160, 45, 0.35 + 0.45 * power, 0.16);
+  rush(go, 0.09 + 0.05 * power, "highpass", 6500, 1800, 0.6 + 0.8 * power, 0.002); rush(go + 0.01, 0.5 + 0.4 * power, "lowpass", 900, 90, 0.5 + 0.7 * power, 0.008); }
 /** A low blow under the water's noise: a sine that falls. */
 function thump(at: number, from: number, to: number, peak: number, long: number) {
   if (!ctx || !out) return; const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(from, at); o.frequency.exponentialRampToValueAtTime(to, at + long);
   g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(peak, at + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, at + long); o.connect(g).connect(out); o.start(at); o.stop(at + long + 0.02);
 }
+/** A bar of iron struck: a few partials that are not in tune with one another. */
+function clang(at: number, pitch: number, peak: number, long: number) {
+  if (!ctx || !out) return;
+  for (const [k, v] of [[1, 1], [1.83, 0.6], [2.71, 0.45], [4.12, 0.25]]) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = "triangle"; o.frequency.setValueAtTime(pitch * k, at); o.frequency.exponentialRampToValueAtTime(pitch * k * 0.97, at + long);
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak * v), at + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, at + long * (1.1 - 0.15 * k)); o.connect(g).connect(out); o.start(at); o.stop(at + long + 0.02); }
+}
+/** Chains run out and lock: a rattle, and then iron meeting iron under a clap of thunder. `lock`: seconds till they close. */
+export function chains(distance: number, power = 0, lock = 0.16) {
+  const c = audio(); if (!c) return; const t = c.currentTime, k = 0.3 + far(distance);
+  for (let i = 0; i < 9; i++) { const at = t + i / 9 * lock + Math.random() * 0.015; rush(at, 0.035, "bandpass", 2400 + Math.random() * 2600, 1800, 0.35 * k, 0.002, 4); clang(at, 500 + Math.random() * 500, 0.05 * k, 0.08); }
+  const at = t + lock; clang(at, 196, (0.28 + 0.25 * power) * k, 0.9); clang(at + 0.035, 277, (0.2 + 0.15 * power) * k, 0.7); thump(at, 70, 22, (0.8 + 0.8 * power) * k, 0.7);
+  rush(at, 0.16, "highpass", 7000, 1500, (0.7 + 0.5 * power) * k, 0.002); rush(at + 0.03, 1.1 + 0.8 * power, "lowpass", 700, 70, (0.7 + 0.7 * power) * k, 0.05);
+}
+/** The chains come apart into light: a ring of small iron, and a breath going up. */
+export function chainsBreak(distance: number) {
+  const c = audio(); if (!c) return; const t = c.currentTime, k = 0.3 + far(distance);
+  for (let i = 0; i < 8; i++) clang(t + Math.random() * 0.22, 900 + Math.random() * 1500, 0.05 * k * Math.random() + 0.015, 0.22);
+  rush(t, 0.6, "bandpass", 900, 4200, 0.4 * k, 0.08, 2); thump(t, 110, 35, 0.4 * k, 0.25);
+  for (let i = 0; i < 6; i++) plink(t + 0.05 + Math.random() * 0.4, 1200 + Math.random() * 1600, 0.04 * k);
+}
+
 /** A splash, `distance` metres off. */
 export function splash(distance: number, power = 0) {
   const c = audio(); if (!c) return; const t = c.currentTime + Math.min(0.2, distance / 340), k = 0.35 + far(distance);

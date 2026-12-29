@@ -33,14 +33,16 @@ const pose0 = (v: number[]) => Float32Array.from(v);
 const STALK = pose0([1.45, -1.05, 0.5, -0.95, 0.4, -0.52, 0.3, 0, 0.22]);
 const SLAM_UP = pose0([0.9, 1.25, 0.6, 2.0, 0.35, 2.45, -0.3, 0.1, 0.12]), SLAM_DOWN = pose0([0.15, -0.3, -0.05, -0.5, -0.02, -0.62, 0.72, -0.1, 0.45]);
 const SWEEP_UP = pose0([2.0, 0.1, 2.3, 0.3, 2.45, 0.3, 0.1, 0.85, 0.3]), SWEEP_END = pose0([-0.7, -0.3, -1.1, -0.3, -1.55, -0.42, 0.45, -0.75, 0.35]);
+/** Held fast: arms dragged down to the sides, the chest heaved back. */ const CHAINED = pose0([1.5, -0.75, 1.1, -1.0, 0.9, -0.8, -0.28, 0, 0.34]);
 const STAGGER = pose0([1.7, -0.6, 1.2, -0.2, 1.1, 0.1, -0.45, 0.3, 0.3]);
 
-type State = "appear" | "stalk" | "dash" | "pause" | "windup" | "swing" | "recover" | "stagger" | "dying";
+type State = "appear" | "stalk" | "dash" | "pause" | "windup" | "swing" | "recover" | "stagger" | "bound" | "dying";
 type Brute = {
   group: THREE.Group; body: number; mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; look: Look; rest: Map<THREE.Bone, THREE.Quaternion>;
   head: THREE.Bone; spine: THREE.Bone; arms: { upper: THREE.Bone; lower: THREE.Bone; hand: THREE.Bone; side: number }[]; legs: { thigh: Limb; calf: Limb }[]; eyes: THREE.Mesh[]; eyeLevel: { value: number };
   busy: boolean; target: Target; hp: number; state: State; t: number; yaw: number; at: THREE.Vector3; from: THREE.Vector3; to: THREE.Vector3;
   pose: Pose; was: Pose; sweep: boolean; struckGround: boolean; landed: boolean; wait: number; nextDash: number; nextSwing: number; walk: number; stride: number; speed: number; steer: number; steerFor: number; jolt: number; flash: number; tear: number; images: number; flare: number; hurtFor: number;
+  /** Whether the next blow is the one that chained it, and whether that blow felled it (it falls when let go). */ pinned: boolean; doomed: boolean;
   weapon: THREE.Group; glow: { value: number }; trail: THREE.Mesh; trailPos: Float32Array; trailAlpha: Float32Array; points: Float32Array; born: Float32Array; newest: number; lastHand: THREE.Vector3; lastDir: THREE.Vector3; tracing: boolean; tip: THREE.Vector3; dropped: THREE.Vector3; fallV: number; fallen: boolean;
 };
 type Image = { group: THREE.Group; body: number; bones: THREE.Bone[]; look: { fade: number; age: number; seed: number }; age: number; live: boolean };
@@ -211,9 +213,9 @@ export async function brutes(town: Town): Promise<System> {
 
     const g: Brute = { group, body, mesh, bones: mesh.skeleton.bones, look, rest, head, spine, arms, legs, eyes, eyeLevel,
       busy: false, target: { at: new THREE.Vector3(), reach: 1.05, alive: false, struck: () => {} }, hp: 0, state: "appear", t: 0, yaw: 0, at: new THREE.Vector3(), from: new THREE.Vector3(), to: new THREE.Vector3(),
-      pose: STALK.slice(), was: STALK.slice(), sweep: false, struckGround: false, landed: false, wait: 0, nextDash: 0, nextSwing: 0, walk: 0, stride: 0, speed: 0, steer: 0, steerFor: 0, jolt: 0, flash: 0, tear: 0, images: 0, flare: 0, hurtFor: 0,
+      pose: STALK.slice(), was: STALK.slice(), sweep: false, struckGround: false, landed: false, wait: 0, nextDash: 0, nextSwing: 0, walk: 0, stride: 0, speed: 0, steer: 0, steerFor: 0, jolt: 0, flash: 0, tear: 0, images: 0, flare: 0, hurtFor: 0, pinned: false, doomed: false,
       weapon, glow, trail, trailPos, trailAlpha, points: new Float32Array(TRAIL * 6), born: new Float32Array(TRAIL).fill(-9), newest: 0, lastHand: new THREE.Vector3(), lastDir: new THREE.Vector3(0, 0, 1), tracing: false, tip: new THREE.Vector3(), dropped: new THREE.Vector3(), fallV: 0, fallen: false };
-    g.target.struck = power => struck(g, power);
+    g.target.struck = power => struck(g, power); g.target.bind = seconds => bind(g, seconds);
     return g;
   };
   for (let i = 0; i < POOL; i++) list.push(make(i % BODIES.length));
@@ -292,7 +294,7 @@ export async function brutes(town: Town): Promise<System> {
     const g = list.find(g => !g.busy); if (!g) return;
     g.at.set(x, floorAt(x, z), z); g.group.position.copy(g.at); g.yaw = Math.atan2(camera.position.x - x, camera.position.z - z); g.group.rotation.set(0, g.yaw, 0);
     g.group.scale.set(WIDE, TALL, WIDE); g.group.visible = true; g.weapon.scale.setScalar(1); g.weapon.visible = true; g.trail.visible = true;
-    g.busy = true; g.hp = 1; g.pose.set(STALK); g.nextDash = rand(0.2, 0.8); g.nextSwing = 0; g.jolt = g.flash = 0; g.tear = 1.4; g.flare = 0; g.steer = 0; g.steerFor = 0; g.walk = 0; g.stride = 0; g.speed = 0; g.tracing = false; g.born.fill(-9); g.fallen = false;
+    g.busy = true; g.hp = 1; g.pinned = g.doomed = false; g.pose.set(STALK); g.nextDash = rand(0.2, 0.8); g.nextSwing = 0; g.jolt = g.flash = 0; g.tear = 1.4; g.flare = 0; g.steer = 0; g.steerFor = 0; g.walk = 0; g.stride = 0; g.speed = 0; g.tracing = false; g.born.fill(-9); g.fallen = false;
     Object.assign(g.look, { fade: 0, glitch: 1.4, flash: 0, gone: 0, charge: 0, dash: 0, sx: 0, sz: 0 }); become(g, "appear");
     g.target.at.set(x, g.at.y + 1.35, z); g.target.alive = true; TARGETS.push(g.target);
     spray(a.copy(g.target.at), 40, 0.5, 4, 1); sound("appear", g.target.at); return g;
@@ -307,17 +309,32 @@ export async function brutes(town: Town): Promise<System> {
     const p = Math.min(1, Math.max(0, power)), full = p >= 0.75;
     // Three taps, or a full charge and a half.
     g.hp -= 0.34 + 0.34 * p; g.flash = 1; g.tear = 1.5; g.jolt = 1; spray(g.target.at, 14 + Math.round(p * 30), 0.3, 6, 1); sound("struck", g.target.at);
-    // Thrown back a step.
+    const pinned = g.pinned; g.pinned = false;
+    // Thrown back a step (not one held in chains).
     d.set(g.at.x - camera.position.x, 0, g.at.z - camera.position.z).normalize().multiplyScalar(0.25 + 0.55 * p); a.copy(g.at).add(d);
-    if (g.state !== "dash" && open(a.x, a.z)) g.at.copy(a);
+    if (g.state !== "dash" && g.state !== "bound" && open(a.x, a.z)) g.at.copy(a);
     if (g.hp <= 0.001) {
-      become(g, "dying"); untarget(g); tally.killed++; g.look.dash = g.look.sx = g.look.sz = 0; g.tracing = false;
-      g.dropped.copy(g.weapon.position); g.fallV = 1; g.fallen = false; spray(g.target.at, 70, 0.4, 5, 2); spray(g.target.at, 50, 0.6, 2, 1, true); shock(a.set(g.at.x, floorAt(g.at.x, g.at.z), g.at.z), 2.2); sound("die", g.target.at);
-      respawnAt = Math.max(respawnAt, clock + rand(7, 12)); return;
+      // Felled by the very blow that chained it: it falls when the chains break. Any other blow ends it at once.
+      if (pinned && g.state === "bound") { g.doomed = true; return; }
+      die(g); return;
     }
+    if (g.state === "bound") return;
     // A hit on the wind-up does not stop it, unless it is a full charge. A blow already falling lands.
     if (g.state === "windup") { if (full) { become(g, "stagger", 0.95); g.nextSwing = clock + rand(1.2, 2); g.look.charge = 0; } }
     else if (g.state !== "swing") { g.look.dash = g.look.sx = g.look.sz = 0; become(g, "stagger", full ? 0.75 : 0.35); }
+  }
+
+  function die(g: Brute) {
+    become(g, "dying"); untarget(g); tally.killed++; g.pinned = g.doomed = false; g.look.dash = g.look.sx = g.look.sz = 0; g.tracing = false;
+    g.dropped.copy(g.weapon.position); g.fallV = 1; g.fallen = false; spray(g.target.at, 70, 0.4, 5, 2); spray(g.target.at, 50, 0.6, 2, 1, true); shock(a.set(g.at.x, floorAt(g.at.x, g.at.z), g.at.z), 2.2); sound("die", g.target.at);
+    respawnAt = Math.max(respawnAt, clock + rand(7, 12));
+  }
+  /** Held fast: a dash, a wind-up or a blow in the air is broken off. */
+  function bind(g: Brute, seconds: number) {
+    if (!g.busy || g.state === "dying") return;
+    const left = g.state === "bound" ? g.wait - g.t : 0;
+    g.look.dash = g.look.sx = g.look.sz = g.look.charge = 0; g.tracing = false; g.born.fill(-9); g.speed = 0; g.pinned = true;
+    become(g, "bound", Math.max(left, seconds));
   }
 
   // ---- Posing.
@@ -493,6 +510,12 @@ export async function brutes(town: Town): Promise<System> {
       turnRate = 1.5; look.charge = Math.max(0, look.charge - dt * 3);
       if (g.t > 0.3) { ease(g, STALK, 6, dt); g.tracing = false; }
       if (g.t >= RECOVER) become(g, "stalk");
+    } else if (g.state === "bound") {
+      // Wrenching against the chains: it heaves and shakes, and gets nowhere.
+      turnRate = 0; const wrench = Math.pow(Math.abs(Math.sin(clock * 6.1 + look.seed * 9)), 3);
+      ease(g, CHAINED, 16, dt); g.pose[LEAN] += (wrench * 0.5 + rand(-0.08, 0.08)) * dt * 9; g.pose[TWIST] += Math.sin(clock * 6.1 + look.seed * 9) * dt * 5; g.pose[UE] += rand(-1, 1) * dt * 5; g.pose[LE] += rand(-1, 1) * dt * 5;
+      g.jolt = Math.max(g.jolt, 0.25 + 0.5 * wrench); g.tear = Math.max(g.tear, 0.35 + 0.7 * wrench);
+      if (g.t >= g.wait) { g.pinned = false; if (g.doomed) die(g); else { g.nextDash = rand(0.3, 0.8); g.nextSwing = clock + rand(0.6, 1.2); become(g, "stalk"); } }
     } else if (g.state === "stagger") {
       turnRate = 2; g.tracing = false; look.charge = Math.max(0, look.charge - dt * 6);
       ease(g, STAGGER, 14, dt); if (g.t >= g.wait) { g.nextDash = rand(0.2, 0.8); become(g, "stalk"); }
@@ -506,7 +529,7 @@ export async function brutes(town: Town): Promise<System> {
       if (k >= 1) { remove(g); return; }
     }
     // Two do not stand in one place, and none stands in the player.
-    if (g.state !== "dash" && g.state !== "dying") {
+    if (g.state !== "dash" && g.state !== "bound" && g.state !== "dying") {
       for (const o of list) if (o !== g && o.busy && o.state !== "dying") { const x = g.at.x - o.at.x, z = g.at.z - o.at.z, l = Math.hypot(x, z); if (l < 1.7) { const push = (1.7 - l) * dt * 3 / (l || 1); g.at.x += x * push; g.at.z += z * push; } }
       if (far < 1.8 && far > 0.01) { g.at.x -= dx / far * (1.8 - far); g.at.z -= dz / far * (1.8 - far); }
       g.at.y += (floorAt(g.at.x, g.at.z) - g.at.y) * (1 - Math.exp(-dt * 10));
@@ -547,7 +570,7 @@ export async function brutes(town: Town): Promise<System> {
   (globalThis as any).NEON_BRUTES = {
     list: () => list.filter(g => g.busy), spawn: (x: number, z: number) => spawn(x, z), clear, resume: () => { want = 1; }, tally,
     /** For testing: the first brute that can, begins its blow now (`sweep`: which kind). */
-    strikeNow: (sweep?: boolean) => { const g = list.find(g => g.busy && g.state !== "dying" && g.state !== "swing"); if (!g) return false; g.yaw = Math.atan2(camera.position.x - g.at.x, camera.position.z - g.at.z); windup(g); if (sweep !== undefined) g.sweep = sweep; return true; },
+    strikeNow: (sweep?: boolean) => { const g = list.find(g => g.busy && g.state !== "dying" && g.state !== "swing" && g.state !== "bound"); if (!g) return false; g.yaw = Math.atan2(camera.position.x - g.at.x, camera.position.z - g.at.z); windup(g); if (sweep !== undefined) g.sweep = sweep; return true; },
   };
 
   // For the first pictures everything stands before the eye, too small to see, so that its shaders are made before the first brute.

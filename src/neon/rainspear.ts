@@ -5,16 +5,17 @@
 // not make a second `Effects`: that writes the picture's blast, glitch and heat every frame, and two would overwrite each other.
 // Everything is made at the start and kept in the scene, so that nothing is compiled when the spell is first cast.
 import * as THREE from "three/webgpu";
-import { abs, attribute, dot, exp, float, mix, normalLocal, normalView, normalize, positionGeometry, positionLocal, positionView, pow, sin, smoothstep, step, time, uniform, uv, vec2, vec3 } from "three/tsl";
+import { abs, attribute, dot, exp, float, floor as floorN, hash as hash0, mix, normalLocal, normalView, normalize, positionGeometry, positionLocal, positionView, positionWorld, pow, sin, smoothstep, step, time, uniform, uv, vec2, vec3 } from "three/tsl";
 import type { Town } from "../town.ts";
 import { WARP } from "../picture.ts";
 import { noise, rand } from "./effects.ts";
-import { FX, SPELL, TARGETS, hit, impact, type Target } from "./fx.ts";
+import { FX, SPELL, TARGETS, hit, impact, quake, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, RIGHT, SPEAR_GRAB, TINT } from "./hands.ts";
-import { spearHiss, spearReady, spearThrow, splash } from "./sound.ts";
+import { chains, chainsBreak, spearHiss, spearReady, spearThrow, splash } from "./sound.ts";
 
 type N = any;
+const hash = hash0 as (x: N) => N;
 const ME = 1; SPELL.count = Math.max(SPELL.count, 2);
 const TAU = Math.PI * 2;
 
@@ -127,6 +128,222 @@ function ribbons(most: number) {
   };
 }
 
+/** The thunder chains: seconds to run in and close, to come apart; a link's pitch (m); how many at once. */
+const LOCK_IN = 0.16, BREAK = 0.95, PITCH = 0.162, LOCKS = 5, CHAINS = 6, LINKS = 40, MOTES = 700, ARCS = 7, KNOTS = 9, SKY = 18, WAKE = 20;
+/** How long a blow of `power` holds, s. */ const holdFor = (power: number) => 1 + 1.5 * power;
+/** White-blue lightning. */ const BOLT = new THREE.Color(0.5, 0.68, 1);
+type Chain = { anchor: THREE.Vector3; turn: number; dir: number; h: number; tilt: number; rise: number; laps: number; seed: number; /** Filled each frame: where it meets the body, and its lengths. */ entry: number; straight: number; long: number };
+type Lock = { on: boolean; target?: Target; centre: THREE.Vector3; ground: number; age: number; hold: number; power: number; broke: number; closed: boolean; count: number; R: number; cinch: number; next: number; chains: Chain[];
+  /** The links as they come apart. */ p: Float32Array; v: Float32Array; q: Float32Array; spin: Float32Array; n: number; arcs: Float32Array; sky: Float32Array; wake: Float32Array };
+
+/** A chain link: a ring of iron drawn out into an oval, long along y. */
+function linkShape() {
+  const g = new THREE.TorusGeometry(0.06, 0.025, 6, 12), p = g.getAttribute("position") as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (Math.abs(y) > 0.012) p.setY(i, y + Math.sign(y) * 0.045); }
+  return g;
+}
+
+/** Spirit chains of iron and lightning that form out of motes, run from the ground and the air, close round a target, hold it, and come apart into light. All links are one draw, the motes another. */
+function chainLocks(scene: THREE.Scene, eye: THREE.Vector3, floor: (x: number, z: number) => number, feel: { close(at: THREE.Vector3, power: number): void; open(at: THREE.Vector3): void; anchor(at: THREE.Vector3): void; wisp(at: THREE.Vector3, size: number): void }) {
+  const MOST = LOCKS * CHAINS * LINKS;
+  // Of the family of the spirit hands and the ghosts: a dark core seen partly through, a bright rim, light flowing in it, a flicker.
+  // Per link: how charged, how far along, which chain, how much of it is there.
+  const geometry = linkShape(), about = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4).setUsage(THREE.DynamicDrawUsage); geometry.setAttribute("aLink", about);
+  const iron = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+  {
+    const a: N = attribute("aLink", "vec4"), f: N = facing(), rim: N = pow(float(1).sub(f).clamp(0, 1), 1.9), t: N = time, p: N = positionLocal;
+    const run: N = pow(sin(a.y.mul(5.2).sub(t.mul(24)).add(a.z.mul(9))).mul(0.5).add(0.5), 14);
+    const flow: N = pow(sin(a.y.mul(13).sub(t.mul(6.5)).add(p.x.mul(34)).add(sin(p.y.mul(31).add(t.mul(4))).mul(1.4))).mul(0.5).add(0.5), 7);
+    const flick: N = hash(floorN(t.mul(22)).add(floorN(a.y.mul(6))).add(a.z.mul(91))).mul(0.3).add(0.75), band: N = smoothstep(0.3, 0.7, sin((positionWorld as N).y.mul(90).sub(t.mul(9))).mul(0.5).add(0.5)).mul(0.25).add(0.8);
+    // Coming apart (and coming to be) it is there in blocks, fewer and fewer.
+    const block: N = floorN(p.mul(48)), there: N = step(float(1).sub(a.w), hash(block.x.add(block.y.mul(61)).add(block.z.mul(269)).add(floorN(a.z.mul(97).add(a.y.mul(13)))).add(2048)).mul(0.999));
+    iron.positionNode = p.add((normalLocal as N).mul(sin(p.y.mul(44).add(t.mul(11)).add(a.y.mul(7))).mul(0.0035)));
+    iron.colorNode = deep.mul(0.012).add(glow.mul(rim.mul(a.x.mul(0.25).add(0.42)))).add(vec3(0.22, 0.04, 0.65).mul(pow(rim, 3))).add(deep.mul(flow.mul(0.9))).add(high.mul(flow.mul(f).mul(0.18)))
+      .add(vec3(0.6, 0.95, 2.2).mul(run.mul(rim.add(0.2)).add(a.x.sub(1.1).max(0).mul(0.45)).add(pow(rim, 7).mul(0.25)))).mul(flick).mul(band);
+    iron.opacityNode = float(0.46).add(rim.mul(0.45)).add(flow.mul(0.2)).add(run.mul(0.4)).clamp(0, 1).mul(a.w.sqrt()).mul(there).mul(clearOfEye(0.15, 0.9));
+  }
+  const links = ready_(new THREE.InstancedMesh(geometry, iron, MOST), 12); links.instanceMatrix.setUsage(THREE.DynamicDrawUsage); links.userData.threeRTTraced = false;
+  const none = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < MOST; i++) links.setMatrixAt(i, none);
+  const tone: N = sin((positionWorld as N).x.mul(7).add((positionWorld as N).y.mul(11))).mul(0.5).add(0.5);
+  const motes = pool(new THREE.IcosahedronGeometry(1, 0), MOTES, mix(vec3(0.35, 0.8, 3.2), vec3(1.5, 0.45, 3), tone), float(1), 1003); motes.mesh.userData.threeRTTraced = false;
+  const bolts = ribbons(LOCKS * (ARCS * KNOTS + SKY * 2 + CHAINS * WAKE));
+  scene.add(links, motes.mesh, bolts.mesh);
+
+  const list: Lock[] = Array.from({ length: LOCKS }, () => ({ on: false, centre: new THREE.Vector3(), ground: 0, age: 0, hold: 1, power: 0, broke: -1, closed: false, count: 4, R: 0.4, cinch: 0, next: 0,
+    chains: Array.from({ length: CHAINS }, () => ({ anchor: new THREE.Vector3(), turn: 0, dir: 1, h: 0, tilt: 0, rise: 0, laps: 1, seed: Math.random(), entry: 0, straight: 1, long: 1 })),
+    p: new Float32Array(CHAINS * LINKS * 3), v: new Float32Array(CHAINS * LINKS * 3), q: new Float32Array(CHAINS * LINKS * 4), spin: new Float32Array(CHAINS * LINKS * 3), n: 0, arcs: new Float32Array(ARCS * KNOTS * 3), sky: new Float32Array(SKY * 3), wake: new Float32Array(CHAINS * WAKE * 3) }));
+  /** `fall`: m/s² down (below 0 it rises, as a spirit's mote does). */
+  const bit = { p: new Float32Array(MOTES * 3), v: new Float32Array(MOTES * 3), age: new Float32Array(MOTES).fill(9), life: new Float32Array(MOTES), size: new Float32Array(MOTES), fall: new Float32Array(MOTES), drag: new Float32Array(MOTES) };
+  let nextBit = 0, clock = 0, used = 0;
+  const P = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3(), T = new THREE.Vector3(), SX = new THREE.Vector3(), SZ = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), S = new THREE.Vector3(), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), M = new THREE.Matrix4(), UP = new THREE.Vector3();
+
+  function put(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, fall: number, drag: number) {
+    const k = nextBit, j = k * 3; nextBit = (nextBit + 1) % MOTES; bit.p[j] = x; bit.p[j + 1] = y; bit.p[j + 2] = z; bit.v[j] = vx; bit.v[j + 1] = vy; bit.v[j + 2] = vz; bit.age[k] = 0; bit.life[k] = life; bit.size[k] = size; bit.fall[k] = fall; bit.drag[k] = drag;
+  }
+  function sparks(at: THREE.Vector3, n: number, speed: number, up: number, life: number, size: number) {
+    for (let i = 0; i < n; i++) { UP.set(rand(-1, 1), rand(-0.6, 1), rand(-1, 1)).normalize().multiplyScalar(speed * rand(0.25, 1)); put(at.x, at.y, at.z, UP.x, UP.y + up, UP.z, life * rand(0.5, 1.3), size * rand(0.6, 1.4), 9, 2.5); }
+  }
+  /** A mote that hangs and drifts up. */
+  function wisp(at: THREE.Vector3, spread: number, speed: number, life: number, size: number) {
+    put(at.x + rand(-spread, spread), at.y + rand(-spread, spread), at.z + rand(-spread, spread), rand(-speed, speed), rand(-speed, speed), rand(-speed, speed), life * rand(0.6, 1.3), size * rand(0.6, 1.5), -rand(0.4, 1.8), 2.2);
+  }
+  /** A mote that comes in to `at` from round about: what a link is made of. */
+  function gather(at: THREE.Vector3, far: number, life: number, size: number) {
+    UP.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(far * rand(0.5, 1)); put(at.x + UP.x, at.y + UP.y, at.z + UP.z, -UP.x / life, -UP.y / life, -UP.z / life, life, size, 0, 0);
+  }
+  /** Where each chain meets the body and how long it is, as the body and the slack are now. */
+  function measure(l: Lock, c: Chain, R: number) {
+    const dx = c.anchor.x - l.centre.x, dz = c.anchor.z - l.centre.z, far = Math.hypot(dx, dz);
+    c.entry = Math.atan2(dz, dx) + c.dir * Math.acos(Math.min(0.95, R / (far || 1)));
+    c.straight = Math.hypot(l.centre.x + Math.cos(c.entry) * R - c.anchor.x, l.centre.y + c.h - c.anchor.y, l.centre.z + Math.sin(c.entry) * R - c.anchor.z);
+    c.long = c.straight + c.laps * TAU * R;
+  }
+  /** The point `s` metres along chain `c`, from its anchor: straight (sagging till it closes, humming after) to the body, then round it. */
+  function path(l: Lock, c: Chain, R: number, s: number, out: THREE.Vector3) {
+    if (s <= c.straight) {
+      const u = s / c.straight, bow = Math.sin(Math.PI * u), since = Math.max(0, l.age - LOCK_IN), hum = Math.sin(clock * 61 + c.seed * 20) * (l.closed ? 0.12 * Math.exp(-since * 9) + 0.012 : 0);
+      out.set(l.centre.x + Math.cos(c.entry) * R, l.centre.y + c.h, l.centre.z + Math.sin(c.entry) * R).sub(c.anchor).multiplyScalar(u).add(c.anchor);
+      out.y += bow * (hum - 0.45 * (1 - l.cinch)); out.x += bow * hum * Math.cos(c.entry); out.z += bow * hum * Math.sin(c.entry);
+      out.y = Math.max(out.y, l.ground + 0.04);
+    } else {
+      const round = (s - c.straight) / R, th = c.entry + c.dir * round;
+      out.set(l.centre.x + Math.cos(th) * R, l.centre.y + c.h + c.tilt * Math.sin(round) + c.rise * round / (c.laps * TAU), l.centre.z + Math.sin(th) * R);
+    }
+    return out;
+  }
+  /** The turn of a link at `s`: long along the chain, every other one a quarter turn round. */
+  function lie(l: Lock, c: Chain, R: number, s: number, i: number, out: THREE.Quaternion) {
+    path(l, c, R, Math.max(0, s - 0.03), A); path(l, c, R, s + 0.03, B); T.subVectors(B, A).normalize();
+    SX.crossVectors(T, Y); if (SX.lengthSq() < 1e-4) SX.set(1, 0, 0); SX.normalize(); SZ.crossVectors(SX, T);
+    if (i % 2) { A.copy(SX); SX.copy(SZ); SZ.copy(A).negate(); }
+    return out.setFromRotationMatrix(M.makeBasis(SX, T, SZ));
+  }
+  /** A jagged line of `n` points from a to b, into `into` at point `at`. */
+  function jag(into: Float32Array, at: number, n: number, a: THREE.Vector3, b: THREE.Vector3, rough: number) {
+    for (let i = 0; i < n; i++) { const u = i / (n - 1), r = i === 0 || i === n - 1 ? 0 : rough * (0.4 + 0.6 * Math.sin(Math.PI * u)), j = (at + i) * 3; into[j] = a.x + (b.x - a.x) * u + rand(-r, r); into[j + 1] = a.y + (b.y - a.y) * u + rand(-r, r); into[j + 2] = a.z + (b.z - a.z) * u + rand(-r, r); }
+  }
+  // One set of closures for every line of light: they read what these say.
+  let line = list[0].arcs, first = 0, knots = KNOTS, wide = 0.02, shine = 1, tail = false;
+  const along = (s: number, out: THREE.Vector3) => { const x = s * (knots - 1), i = Math.min(knots - 2, Math.floor(x)), f = x - i, j = (first + i) * 3; out.set(line[j] + (line[j + 3] - line[j]) * f, line[j + 1] + (line[j + 4] - line[j + 1]) * f, line[j + 2] + (line[j + 5] - line[j + 2]) * f); };
+  const widthOf = (s: number) => wide * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(0.95, s * 0.9 + 0.05))), alphaOf = (s: number) => tail ? shine * s : shine;
+  function stroke(data: Float32Array, at: number, n: number, width: number, alpha: number, color: THREE.Color, bright: number, fading = false) { line = data; first = at; knots = n; wide = width; shine = alpha; tail = fading; bolts.strip(n, eye, along, widthOf, alphaOf, color, bright); }
+
+  /** It comes apart: each link drifts off on its own, thinning into motes and wisps. */
+  function burst(l: Lock) {
+    l.broke = 0; l.n = 0;
+    for (let k = 0; k < l.count; k++) {
+      const c = l.chains[k]; measure(l, c, l.R);
+      for (let i = 0; i < LINKS; i++) {
+        const s = (i + 0.5) * PITCH; if (s > c.long) break; const n = l.n++, j = n * 3;
+        lie(l, c, l.R, s, i, Q); path(l, c, l.R, s, P); Q.toArray(l.q, n * 4); P.toArray(l.p, j);
+        T.subVectors(P, l.centre).normalize().multiplyScalar(rand(0.6, 2.6)); l.v[j] = T.x + rand(-0.4, 0.4); l.v[j + 1] = T.y + rand(0, 1); l.v[j + 2] = T.z + rand(-0.4, 0.4);
+        UP.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(rand(1, 5)).toArray(l.spin, j);
+        wisp(P, 0.05, 1, 0.8, 0.012);
+        if (i % 9 === 4) feel.wisp(P, 0.16);
+      }
+    }
+    feel.open(l.centre);
+  }
+
+  return {
+    /** Chains `target` for a blow of `power`. One already chained has its chains closed afresh. */
+    lock(target: Target, power: number) {
+      const l = list.find(l => l.on && l.broke < 0 && l.target === target) ?? list.find(l => !l.on) ?? list.reduce((a, b) => a.age > b.age ? a : b);
+      l.on = true; l.target = target; l.centre.copy(target.at); l.ground = floor(target.at.x, target.at.z); l.age = 0; l.hold = holdFor(power); l.power = power; l.broke = -1; l.closed = false; l.next = 0; l.cinch = 0;
+      l.count = 4 + Math.round((CHAINS - 4) * power); l.R = 0.34 + (target.reach - 0.7) * 0.6;
+      const base = rand(0, TAU);
+      for (let k = 0; k < l.count; k++) {
+        const c = l.chains[k], a = base + k / l.count * TAU + rand(-0.25, 0.25), air = k % 2 === 1, far = rand(1.7, 2.8);
+        c.anchor.set(l.centre.x + Math.cos(a) * far, 0, l.centre.z + Math.sin(a) * far); c.anchor.y = air ? l.centre.y + rand(0.7, 1.7) : floor(c.anchor.x, c.anchor.z) + 0.03;
+        c.turn = a; c.dir = k % 4 < 2 ? 1 : -1; c.h = -0.55 + 1.0 * (k / (l.count - 1)) + rand(-0.07, 0.07); c.tilt = rand(-0.2, 0.2); c.rise = rand(-0.2, 0.2); c.laps = rand(1.05, 1.35); c.seed = Math.random();
+        for (let i = 0; i < 14; i++) gather(c.anchor, 0.7, rand(0.1, 0.22), rand(0.008, 0.02));
+        feel.anchor(c.anchor);
+      }
+      chains(eye.distanceTo(target.at), power, LOCK_IN);
+    },
+    update(dt: number) {
+      clock += dt; let n = 0;
+      bolts.begin();
+      for (const l of list) {
+        if (!l.on) continue;
+        l.age += dt;
+        if (l.broke < 0) {
+          if (l.target!.alive) l.centre.copy(l.target!.at);
+          if (!l.target!.alive || l.age >= LOCK_IN + l.hold) burst(l);
+        }
+        if (l.broke >= 0) {
+          l.broke += dt; if (l.broke >= BREAK) { l.on = false; l.target = undefined; continue; }
+          const k = l.broke / BREAK, size = 1 - 0.45 * k, drag = Math.exp(-dt * 2.4), there = (1 - k) ** 1.3;
+          for (let i = 0; i < l.n && n < MOST; i++, n++) {
+            const j = i * 3;
+            l.v[j] *= drag; l.v[j + 2] *= drag; l.v[j + 1] = l.v[j + 1] * drag + 1.6 * dt; l.p[j] += l.v[j] * dt; l.p[j + 1] += l.v[j + 1] * dt; l.p[j + 2] += l.v[j + 2] * dt;
+            T.fromArray(l.spin, j); const turn = T.length(); Q.fromArray(l.q, i * 4).premultiply(Q2.setFromAxisAngle(T.divideScalar(turn || 1), turn * dt)).toArray(l.q, i * 4);
+            links.setMatrixAt(n, M.compose(P.fromArray(l.p, j), Q, S.set(size, size * (1 + 0.5 * k), size)));
+            about.array[n * 4] = 2 * (1 - k) + 0.3; about.array[n * 4 + 1] = i * PITCH; about.array[n * 4 + 2] = (i * 0.137) % 1; about.array[n * 4 + 3] = there;
+            if (Math.random() < dt * 1.6 * (1 - k)) wisp(P, 0.05, 0.4, 0.6, 0.01);
+          }
+          continue;
+        }
+        // Running in, loose and wide; then it closes hard, bounces once, and holds.
+        const run = Math.min(1, l.age / LOCK_IN), since = l.age - LOCK_IN;
+        l.cinch = since < 0 ? run * run * run * 0.5 : 1;
+        const loose = since < 0 ? 1.9 - 0.6 * run : 1 + 0.3 * Math.exp(-since * 16) * Math.cos(since * 38) + 0.025 * Math.sin(clock * 29) * Math.pow(Math.abs(Math.sin(clock * 7.3)), 3);
+        const R = l.R * loose, ending = Math.max(0, (since - l.hold + 0.35) / 0.35);
+        if (since >= 0 && !l.closed) {
+          l.closed = true; feel.close(l.centre, l.power);
+          sparks(l.centre, 40 + Math.round(40 * l.power), 7, 1.5, 0.55, 0.014);
+          for (let i = 0; i < 30; i++) wisp(l.centre, 0.35, 2.2, 0.9, 0.013);
+        }
+        const charge = since < 0 ? 1.1 : 0.25 + 2.2 * Math.exp(-since * 8) + 0.9 * ending * (Math.sin(clock * 55) > 0 ? 1 : 0.2);
+        const wake = since < 0 ? 1 : Math.max(0, 1 - since / 0.5);
+        for (let k = 0; k < l.count; k++) {
+          const c = l.chains[k]; measure(l, c, R);
+          const head = c.long * Math.min(1, 1 - (1 - run) ** 2);
+          for (let i = 0; i < LINKS && n < MOST; i++) {
+            const s = (i + 0.5) * PITCH; if (s > head) break;
+            // A link just made is thin and small, and fills in behind the head.
+            const made = since < 0 ? Math.min(1, 0.15 + (head - s) / 1.4) : 1;
+            lie(l, c, R, s, i, Q); path(l, c, R, s, P); links.setMatrixAt(n, M.compose(P, Q, S.setScalar(0.65 + 0.35 * made)));
+            about.array[n * 4] = charge + (since < 0 && head - s < 0.5 ? 1.2 : 0); about.array[n * 4 + 1] = s; about.array[n * 4 + 2] = c.seed; about.array[n * 4 + 3] = made; n++;
+            if (since >= 0 && Math.random() < dt * 0.35) wisp(P, 0.06, 0.25, 0.7, 0.008);
+          }
+          if (since < 0) { path(l, c, R, head, P); for (let i = 0; i < 2; i++) if (Math.random() < dt * 80) gather(P, 0.45, 0.14, 0.012); if (Math.random() < dt * 60) wisp(P, 0.1, 0.5, 0.5, 0.011); }
+          // The afterglow where it ran: a soft wake that stays a moment.
+          if (wake > 0) { for (let i = 0; i < WAKE; i++) { path(l, c, R, Math.max(0, head - 3 * (1 - i / (WAKE - 1))), P); P.toArray(l.wake, (k * WAKE + i) * 3); } stroke(l.wake, k * WAKE, WAKE, 0.09 + 0.04 * l.power, 0.24 * wake, k % 2 ? GLOW : DEEP, 1.3, true); }
+        }
+        // Small lightning that jumps along the chains, and from them to the street; drawn anew twenty times a second.
+        l.next -= dt;
+        if (l.next <= 0) {
+          l.next = 0.05;
+          for (let k = 0; k < ARCS; k++) {
+            const c = l.chains[Math.floor(Math.random() * l.count)], s = rand(0, c.long - 0.3); path(l, c, R, s, A);
+            if (k === 0) { A.copy(c.anchor); A.y += rand(0.25, 0.7); B.copy(c.anchor); B.x += rand(-0.7, 0.7); B.z += rand(-0.7, 0.7); B.y = floor(B.x, B.z) + 0.02; } else path(l, c, R, Math.min(c.long, s + rand(0.3, 1)), B);
+            jag(l.arcs, k * KNOTS, KNOTS, A, B, 0.11);
+            if (Math.random() < 0.3) sparks(A, 2, 2.5, 0.8, 0.35, 0.008);
+          }
+          // The strike from above as it closes.
+          if (since >= 0 && since < 0.3) { A.copy(l.centre); A.y += 11; A.x += rand(-1.5, 1.5); A.z += rand(-1.5, 1.5); B.copy(l.centre); jag(l.sky, 0, SKY, A, B, 0.4); }
+        }
+        const lively = since < 0 ? 0.8 : Math.min(1, 0.5 + Math.exp(-since * 4) + ending);
+        for (let k = 0; k < ARCS; k++) stroke(l.arcs, k * KNOTS, KNOTS, 0.012 + 0.016 * l.power, lively * (Math.random() < 0.25 ? 0.15 : 1), BOLT, 3.2);
+        if (since >= 0 && since < 0.3) { const f = (1 - since / 0.3) * (Math.random() < 0.2 ? 0.3 : 1); stroke(l.sky, 0, SKY, (0.09 + 0.12 * l.power) * f, f, BOLT, 4); stroke(l.sky, 0, SKY, 0.45 * f, 0.35 * f, GLOW, 2); }
+      }
+      bolts.end();
+      for (let i = n; i < used; i++) links.setMatrixAt(i, none);
+      used = n; links.instanceMatrix.needsUpdate = true; about.needsUpdate = true;
+      for (let k = 0; k < MOTES; k++) {
+        const j = k * 3; if (bit.age[k] < bit.life[k]) bit.age[k] += dt;
+        if (bit.age[k] >= bit.life[k]) { motes.mesh.setMatrixAt(k, none); motes.fade.array[k] = 0; continue; }
+        const drag = Math.exp(-dt * bit.drag[k]); bit.v[j] *= drag; bit.v[j + 2] *= drag; bit.v[j + 1] = bit.v[j + 1] * (bit.fall[k] < 0 ? drag : 1) - bit.fall[k] * dt;
+        P.set(bit.p[j] += bit.v[j] * dt, bit.p[j + 1] += bit.v[j + 1] * dt, bit.p[j + 2] += bit.v[j + 2] * dt);
+        T.set(bit.v[j], bit.v[j + 1], bit.v[j + 2]); const speed = T.length(), w = bit.size[k] * Math.min(1, P.distanceTo(eye) / 1.5), u = bit.age[k] / bit.life[k];
+        Q.setFromUnitVectors(Y, T.divideScalar(speed || 1)); motes.mesh.setMatrixAt(k, M.compose(P, Q, S.set(w * 0.7, w * (1 + Math.min(8, speed)), w * 0.7))); motes.fade.array[k] = Math.min(1, u * 6) * (1 - u) * (0.75 + 0.25 * Math.sin(clock * 30 + k));
+      }
+      motes.mesh.instanceMatrix.needsUpdate = true; motes.fade.needsUpdate = true;
+    },
+  };
+}
+
 /** A drop is falling (or thrown), braking to hang in the air, or on its way into the hand. */
 const FREE = 0, HANG = 1, IN = 2;
 type Drop = { on: boolean; mode: number; p: THREE.Vector3; v: THREE.Vector3; from: THREE.Vector3; age: number; life: number; size: number; fall: number; drag: number; swirl: number; /** The ground under it, looked up once, as it first comes down. */ ground: number };
@@ -220,6 +437,16 @@ export async function rainSpear(town: Town): Promise<System> {
     const f = flashes[nextFlash]; nextFlash = (nextFlash + 1) % FLASHES; f.p.copy(at); f.age = 0; f.life = life; f.size = size;
   }
 
+  const locks = chainLocks(scene, camera.position, floor, {
+    anchor: at => glint(at, 0.55, 0.22),
+    close: (at, power) => {
+      quake(camera.position, at, 0.55 + 0.4 * power, 30); hit(camera.position, at, 0.4 + 0.35 * power, 0.035 + 0.035 * power, 30);
+      light.position.copy(at).y += 0.6; flash = Math.max(flash, 130 + 170 * power); glint(at, 1 + 0.9 * power, 0.2);
+    },
+    open: at => { chainsBreak(camera.position.distanceTo(at)); glint(at, 1.2, 0.25); light.position.copy(at); flash = Math.max(flash, 130); },
+    wisp: (at, size) => puff(at, size, 0.45, rand(0.6, 1.1), 0.13, 0.3, 0.55),
+  });
+
   const eye = camera.position, grip = new THREE.Vector3(), axis = new THREE.Vector3(), tail = new THREE.Vector3(), tip = new THREE.Vector3(), kept = READY.clone(), shaft = new THREE.Vector3(), turn = new THREE.Euler(0, 0, 0, "ZYX");
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), dir = new THREE.Vector3(), scale = new THREE.Vector3(), quat = new THREE.Quaternion(), spin = new THREE.Quaternion(), matrix = new THREE.Matrix4(), camQ = new THREE.Quaternion(), camInv = new THREE.Quaternion();
   const camX = new THREE.Vector3(), camY = new THREE.Vector3(), camZ = new THREE.Vector3(), from = new THREE.Vector3(), color = new THREE.Color();
@@ -261,6 +488,8 @@ export async function rainSpear(town: Town): Promise<System> {
     ringDrops(a, s.dir, 40 + Math.round(60 * power), 3 + 3 * power, 0.006, 0.45, 0.15);
     for (let i = 0; i < 6; i++) puff(a, 0.07, 0.8, 0.35, 0.14, 1.2);
     if (power > 0.6) glint(a, 0.3 * power, 0.18);
+    // The recoil, as it leaves (the aim is already taken): the eye kicked up and back, a hard short shake, the world held for a few frames.
+    FX.recoil.power = power; FX.recoil.age = 0; FX.shake = Math.max(FX.shake, 0.45 + 0.35 * power); FX.quake = Math.max(FX.quake, 0.2 + 0.35 * power); FX.stop = Math.max(FX.stop, 0.035 + 0.045 * power); FX.busy = Math.max(FX.busy, 2);
   }
 
   /** The end of a flight, at `at`: a column of water, spikes out of the ground, a crown, rings and spray; in the air, only a burst. */
@@ -298,7 +527,8 @@ export async function rainSpear(town: Town): Promise<System> {
       for (const t of TARGETS) {
         if (!s.on || !t.alive || s.struck.has(t)) continue; const k = Math.max(0, Math.min(piece, b.subVectors(t.at, a).dot(s.dir))); b.copy(a).addScaledVector(s.dir, k);
         if (b.distanceTo(t.at) > t.reach) continue;
-        s.struck.add(t); const at = b.clone(); t.struck(s.power, at, eye.clone()); hit(eye, at, 0.16 + 0.26 * s.power, 0.035, 14);
+        s.struck.add(t); const at = b.clone(); t.bind?.(LOCK_IN + holdFor(s.power), eye.clone()); t.struck(s.power, at, eye.clone()); if (t.bind && t.alive) locks.lock(t, s.power);
+        hit(eye, at, 0.6 + 0.35 * s.power, 0.05 + 0.05 * s.power, 30); quake(eye, at, 0.5 + 0.5 * s.power, 30);
         burstDrops(at, 40, 4.5, 1.5, 0.012, 0.6); ringDrops(at, s.dir, 36, 5, 0.01, 0.5); hoop(at, s.dir, 0.1, 0.9 + 0.5 * s.power, 0.3, 1); glint(at, 0.5 + 0.5 * s.power, 0.2); for (let i = 0; i < 4; i++) puff(at, 0.2, 1.1, 0.45, 0.16, 0.8); splash(eye.distanceTo(at), s.power * 0.4);
         // A full one through something: the picture goes to black and white for a few frames.
         if (s.power >= 0.99) { c.copy(at).project(camera); impact(3, new THREE.Vector2((c.x + 1) / 2, (1 - c.y) / 2)); }
@@ -398,6 +628,7 @@ export async function rainSpear(town: Town): Promise<System> {
       }
       if (level <= 0) full = false;
 
+      locks.update(dt);
       for (const s of shots) { if (s.on && dt > 0) fly(s, dt); if (!s.on && s.trail > 0) s.trail = Math.max(0, s.trail - dt / 0.35); }
       flash *= Math.exp(-dt * 7); light.intensity = Math.max(flash, showing ? 0.4 + 2 * shown * shown : 0);
 
