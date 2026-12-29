@@ -7,5 +7,6 @@ export const ARENA = {
   /** The fight stays inside this circle; past its edge the player is pushed softly back. */
   centre: { x: 2, z: 3338 }, radius: 62,
   /** Night, and a downpour. */
-  hour: 21, weather: { cover: 1, rain: 0.95, mist: 4.6 },
+  /** Heavy mist also hides where the release's city ends, about a kilometre out. */
+  hour: 21, weather: { cover: 1, rain: 0.95, mist: 7 },
 };

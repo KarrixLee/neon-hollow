@@ -8,7 +8,8 @@ export const AREAS: Record<string, Area> = {
 /** Cells of 64 m, from the first to the last in x and in z. The first is even and the last odd: four cells take the place of one block. */
 export const PARTS: Record<string, { boxes: Box[]; about: string }> = {
   bridge: { boxes: [[0, 50, 3, 53]], about: "16 cells round the railway bridge at Shibuya" },
-  crossing: { boxes: [[-4, 48, 3, 55]], about: "64 cells round the Scramble Crossing, Hachiko square and the bridge: the fight arena" },
+  crossing: { boxes: [[-4, 48, 3, 55]], about: "64 cells round the Scramble Crossing, Hachiko square and the bridge" },
+  arena: { boxes: [[-2, 50, 1, 53]], about: "16 cells of the Scramble Crossing and Hachiko square: Neon Hollow's release (with KEEP=-2,5,1,8)" },
   street: { boxes: [[-2, 32, 7, 33], [-4, 34, 9, 45], [-6, 46, 9, 47], [-8, 48, 9, 53], [-6, 54, 9, 55], [-6, 56, 7, 57], [-2, 58, 3, 59]], about: "400 cells from Shibuya to Harajuku, 1.6 km²: those of the film" },
 };
 const code = (r: number, c: number) => `5339${Math.floor(r / 10)}${Math.floor(c / 10)}${r % 10}${c % 10}`;

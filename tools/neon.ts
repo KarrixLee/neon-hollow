@@ -3,8 +3,9 @@
 //   city   out/neon/city: what a browser reads of the baked city (tools/web-pack.ts, then web-deflate.ts for the large files).
 //   size   the release's size by part, against patch's 2 GB.
 //   serve  out/neon on http://127.0.0.1:8080 with patch's game host headers, and byte ranges (206) as the city's stream needs.
-import { spawnSync } from "node:child_process"; import { createReadStream, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"; import { createServer } from "node:http"; import { createRequire } from "node:module"; import { extname, join, normalize, relative } from "node:path";
-const root = join(import.meta.dirname, ".."), out = join(root, "out/neon"), city = join(root, "city"), LIMIT = 2 * 1024 ** 3;
+import { spawnSync } from "node:child_process"; import { createReadStream, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"; import { createServer } from "node:http"; import { createRequire } from "node:module"; import { extname, join, normalize, relative } from "node:path"; import { brotliDecompressSync } from "node:zlib";
+// The release's city: city-arena, baked with  KEEP=-2,5,1,8 npm run bake -- shibuya arena --city=city-arena  (NEON_CITY to choose another).
+const root = join(import.meta.dirname, ".."), out = join(root, "out/neon"), city = join(root, process.env.NEON_CITY ?? "city-arena"), LIMIT = 2 * 1024 ** 3;
 const { build } = createRequire(join(root, "engine/package.json"))("esbuild") as { build(o: object): Promise<{ metafile: { outputs: Record<string, { entryPoint?: string }> } }> };
 
 async function make() {
@@ -18,9 +19,16 @@ async function make() {
 }
 function pack() {
   const to = join(out, "city"), run = (...a: string[]) => { const r = spawnSync(process.execPath, a, { cwd: root, stdio: "inherit" }); if (r.status) throw new Error(`${a[0]} failed`); };
-  mkdirSync(to, { recursive: true });
+  rmSync(to, { recursive: true, force: true }); mkdirSync(to, { recursive: true });
   run(join(root, "tools/web-pack.ts"), city, to, "--without", "tesla,crown");
-  run(join(root, "tools/web-deflate.ts"), city, to, "near", "far", "side", "afar", "whole", "index", "kit", "movers");
+  // No traffic and nobody on foot (src/neon/game.ts gives no `move`): the movers stay out of the release.
+  run(join(root, "tools/web-deflate.ts"), city, to, "near", "far", "side", "afar", "whole", "index", "kit");
+  for (const f of ["movers.bin", "movers.json"]) rmSync(join(to, f), { force: true });
+  // web-pack stores the small files as Brotli for a server that sends them with Content-Encoding: br. patch serves a file as
+  // stored unless its name ends in .br, so they go in plain (about 70 MB more), and any static server can serve them.
+  const list = JSON.parse(readFileSync(join(to, "list.json"), "utf8")) as Record<string, { br: boolean; stored: number; bytes: number }>;
+  for (const [name, f] of Object.entries(list)) if (f.br && existsSync(join(to, name))) { writeFileSync(join(to, name), brotliDecompressSync(readFileSync(join(to, name)))); f.br = false; f.stored = f.bytes; }
+  writeFileSync(join(to, "list.json"), JSON.stringify(list));
 }
 function bytes(p: string): number { if (!existsSync(p)) return 0; const s = statSync(p); return s.isDirectory() ? readdirSync(p).reduce((a, f) => a + bytes(join(p, f)), 0) : s.size; }
 function size() {
