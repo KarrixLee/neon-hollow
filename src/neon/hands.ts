@@ -313,7 +313,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       // In the air, and the landing: a spring that dips the hands and lets them come back.
       const up = Math.abs(vy) > 0.9 ? 1 : 0, was = air; air += (up - air) * (1 - Math.exp(-dt * (up ? 10 : 6))); rise = Math.min(rise, vy);
       // Takeoff surges the hands up; a landing dips them as deep as it was hard, deepest after about a fifth of a second.
-      if (was < 0.1 && up === 1 && vy > 0) dipV += 0.35 * (1 - running); if (was > 0.5 && up === 0) { dipV -= Math.min(0.7, 0.18 - rise * 0.06); rise = 0; } dipV += (-dip * 170 - dipV * 17) * dt; dip += dipV * dt;
+      if (was < 0.1 && up === 1 && vy > 0) dipV += 0.35 * (1 - running); if (was > 0.5 && up === 0) { dipV -= Math.min(0.7, 0.18 - rise * 0.06); rise = 0; } /* In steps of at most 1/60 s, so that a slow frame cannot throw the spring off. */ for (let n = Math.min(8, Math.ceil(dt * 60)), k = 0, h = dt / Math.max(1, n); k < n; k++) { dipV += (-dip * 170 - dipV * 17) * h; dip += dipV * h; }
       // Stopping from a sprint: the hands swing on forward a moment, and come back.
       if (wasRunning - running > dt * 1.5) kickV -= 0.9 * (wasRunning - running) / Math.max(dt, 1e-3) * dt; wasRunning = running; kickV += (-kick * 120 - kickV * 13) * dt; kick += kickV * dt;
       // The spear has its own grip and throw; which release is shown is the one that was cast, even if the spell is changed during it.
