@@ -123,11 +123,11 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       // The gait. Speed from how far the eye went; the stride's phase runs with the feet.
       const flat = dt > 0 ? Math.hypot(g.at.x - last.x, g.at.z - last.z) / dt : 0, vy = dt > 0 ? (g.at.y - last.y) / dt : 0; last.copy(g.at); speed += (Math.min(flat, 8) - speed) * (1 - Math.exp(-dt * 4)); /* the arms swing of themselves, and catch up with a change of pace in about a step */
       const moving = smooth(clamp01((speed - 0.3) / 2.2)), running = smooth(clamp01((speed - 3.8) / 2)), walking = moving * (1 - running);
-      phase += dt * Math.PI * (GAIT.walkSteps + (GAIT.runSteps - GAIT.walkSteps) * running); const swing = Math.sin(phase), bounce = Math.abs(Math.cos(phase)), across8 = Math.cos(phase) * 0.004 * moving; /* a figure 8: side to side once a stride, up and down once a step */
+      /* in the air the stride stops */ phase += dt * (1 - air) * Math.PI * (GAIT.walkSteps + (GAIT.runSteps - GAIT.walkSteps) * running); const swing = Math.sin(phase), bounce = Math.abs(Math.cos(phase)), across8 = Math.cos(phase) * 0.004 * moving; /* a figure 8: side to side once a stride, up and down once a step */
       // In the air, and the landing: a spring that dips the hands and lets them come back.
       const up = Math.abs(vy) > 0.9 ? 1 : 0, was = air; air += (up - air) * (1 - Math.exp(-dt * (up ? 10 : 6))); rise = Math.min(rise, vy);
       // Takeoff surges the hands up; a landing dips them as deep as it was hard, deepest after about a fifth of a second.
-      if (was < 0.1 && up === 1 && vy > 0) dipV += 0.35; if (was > 0.5 && up === 0) { dipV -= Math.min(0.7, 0.18 - rise * 0.06); rise = 0; } dipV += (-dip * 170 - dipV * 17) * dt; dip += dipV * dt;
+      if (was < 0.1 && up === 1 && vy > 0) dipV += 0.35 * (1 - running); if (was > 0.5 && up === 0) { dipV -= Math.min(0.7, 0.18 - rise * 0.06); rise = 0; } dipV += (-dip * 170 - dipV * 17) * dt; dip += dipV * dt;
       // Stopping from a sprint: the hands swing on forward a moment, and come back.
       if (wasRunning - running > dt * 1.5) kickV -= 0.9 * (wasRunning - running) / Math.max(dt, 1e-3) * dt; wasRunning = running; kickV += (-kick * 120 - kickV * 13) * dt; kick += kickV * dt;
       const cs = t - cast, push = cs < 0 ? 0 : cs < 0.09 ? smooth(cs / 0.09) : cs < 0.6 ? 1 - smooth((cs - 0.09) / 0.51) : 0; shared.flash.value = push * 0.35;
@@ -138,14 +138,16 @@ export async function hands(scene: THREE.Scene): Promise<System> {
         at.y += side > 0 ? breathe : -breathe; at.x += across8; at.z += kick;
         // Walking: a small swing against the other hand, forward and a little up, and the bob of each step.
         const w = side * swing; at.add(v(0, w * 0.008 - bounce * 0.007, -w * GAIT.walkSwing).multiplyScalar(walking)); curl = curl.map(c => c - walking * 0.06);
+        // Walking, the left hand goes down out of sight; the right keeps the charge. It comes back to stand, and to sprint.
+        if (side < 0) { at.y -= 0.24 * walking; at.z += 0.05 * walking; }
         // Sprinting like an anime hero: flat knife hands, fingers together, thumb along the index, palms in; each chops up into view, holds, and snaps back.
-        if (running > 0) {
+        const sprint = running * (1 - air); if (sprint > 0) {
           const u = snap(side * swing), fwd = Math.max(u, 0), knife = { at: v(side * (0.2 - 0.035 * fwd), -0.25 + GAIT.runRise * u - bounce * 0.012, -0.34 - GAIT.runSwing * u), F: v(-side * 0.12, 0.45 + 0.35 * u, -0.85 + 0.12 * u), P: v(-side, -0.05, 0.08) };
-          at.lerp(knife.at, running); F.lerp(knife.F, running); P.lerp(knife.P, running);
-          curl = curl.map((c, i) => c + (KNIFE[i] - c) * running); spread += (-0.07 - spread) * running; thumb += (0.35 - thumb) * running; across += (0.6 * h.hand - across) * running;
+          at.lerp(knife.at, sprint); F.lerp(knife.F, sprint); P.lerp(knife.P, sprint);
+          curl = curl.map((c, i) => c + (KNIFE[i] - c) * sprint); spread += (-0.07 - spread) * sprint; thumb += (0.35 - thumb) * sprint; across += (0.6 * h.hand - across) * sprint;
         }
-        // Jumping: the hands rise and open a little; landing dips them.
-        at.add(v(side * 0.02 * air, 0.045 * air + dip, 0)); curl = curl.map(c => c * (1 - 0.5 * air)); spread += 0.12 * air;
+        // Jumping: see above; landing dips them.
+        /* In the air the hands go down and loosen, the more so from a sprint. */ at.add(v(side * 0.015 * air, -(0.03 + 0.11 * running) * air + dip, 0.02 * air * running)); curl = curl.map(c => c * (1 - 0.3 * air)); spread += 0.08 * air;
         // The cast (right hand): a palm strike that the gait gives way to.
         if (side > 0 && push > 0) { at.lerp(v(0.13, -0.15, -0.43), push); F.lerp(v(-0.08, 0.95, -0.25), push); P.lerp(v(-0.15, 0, -1), push); curl = curl.map(c => c * (1 - push) - 0.08 * push); spread += push * 0.12; thumb -= push * 0.2; across -= push * 0.3; }
         if (side < 0 && push > 0) at.add(v(-0.02, -0.035, 0.03).multiplyScalar(push)), curl = curl.map(c => c + push * 0.2);
