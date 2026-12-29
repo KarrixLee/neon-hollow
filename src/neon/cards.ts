@@ -294,6 +294,7 @@ export async function sakuraCards(town: Town): Promise<System> {
   function puff(at: THREE.Vector3, n: number, speed: number, size = 0.035) {
     for (let i = 0; i < n; i++) { const p = petal(at, size * rand(0.7, 1.4), rand(1.6, 2.8)); p.b.set(rand(-1, 1), rand(-0.45, 1), rand(-1, 1)).normalize().multiplyScalar(speed * rand(0.35, 1)); p.v.set(rand(-0.2, 0.2), rand(-0.1, 0.2), rand(-0.2, 0.2)); }
   }
+  FX.petals = (at, n, speed, dir, size = 1) => { for (let i = 0; i < n; i++) { const p = petal(at, rand(0.018, 0.034) * size, rand(1.2, 2.2)); p.b.set(rand(-1, 1), rand(-0.3, 0.8), rand(-1, 1)).normalize().multiplyScalar(speed * rand(0.3, 1)); if (dir) p.b.addScaledVector(dir, speed); p.v.set(rand(-0.25, 0.25), rand(-0.1, 0.25), rand(-0.25, 0.25)); } };
   function speck(x: number, y: number, z: number, size: number, life: number) {
     const s = dustList[dust.take()]; s.on = true; s.p.set(x, y, z); s.v.set(rand(-0.12, 0.12), rand(-0.02, 0.22), rand(-0.12, 0.12)); s.age = 0; s.life = life; s.size = size; s.seed = Math.random(); return s;
   }

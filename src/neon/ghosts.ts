@@ -357,7 +357,7 @@ export async function ghosts(town: Town): Promise<System> {
   const burst = (at: THREE.Vector3, n: number) => { fx.spray(at, n, "shard", 3.5, 0.6); fx.spray(at, n >> 2, "neon", 4, 0.5); };
   function spawn(x: number, z: number, kind?: "echo" | "hexer"): Ghost | undefined {
     // About one in four comes as a hexer, and never more than two of those at once.
-    const hex = kind ? kind === "hexer" : Math.random() < HEX_SHARE && list.some(g => g.hex && !g.busy);
+    /* One hexer is always about (if a slot is free), and others come now and then. */ const hex = kind ? kind === "hexer" : list.some(g => g.hex && !g.busy) && (Math.random() < HEX_SHARE || !list.some(g => g.hex && g.busy));
     const free = list.filter(g => !g.busy && g.hex === hex); if (!free.length) return;
     const used = (b: number) => list.filter(g => g.busy && g.body === b).length; free.sort((a, b) => used(a.body) - used(b.body) || Math.random() - 0.5);
     const g = free[0], p = g.group.position.set(x, floorAt(x, z), z);

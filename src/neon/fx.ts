@@ -25,6 +25,8 @@ export const FX = {
   slow: 0,
   /** The player's dash (game.ts): `ready` 0 to 1 through its cooldown (1: can dash), `active` above 0 while dashing (1 falling to 0), when orbs miss. */
   dash: { ready: 1, active: 0 },
+  /** Set by Sakura Cards: `n` petals at `at`, drifting at `speed` (m/s) along `dir` if given. They share its pool of petals, so their cost is bounded. */
+  petals: undefined as undefined | ((at: THREE.Vector3, n: number, speed: number, dir?: THREE.Vector3, size?: number) => void),
 };
 
 /** Impact frames, as an anime draws a blow that lands: the picture goes to hard black and white (and its negative) for a few frames,

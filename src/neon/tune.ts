@@ -6,7 +6,7 @@ import { RAIN } from "../rain.ts";
 import { SKY } from "../sky.ts";
 import { BLUR, GRADE, REFLECT } from "../picture.ts";
 import { world } from "../material.ts";
-import { BRACE, CARD_BACK, CARD_CATCH, CARD_FANNED, CARD_THROW, CARD_TOSS, CARD_TWIRL, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, SPEAR_THROW } from "./hands.ts";
+import { STUDIO, BRACE, CARD_BACK, CARD_CATCH, CARD_FANNED, CARD_THROW, CARD_TOSS, CARD_TWIRL, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, SPEAR_THROW } from "./hands.ts";
 import { CARD, CARD_FAN, CARD_GRAB, CARD_KEYS, FLOURISH, flourishMarks } from "./cards.ts";
 import { SPELL } from "./fx.ts";
 import type { Town } from "../town.ts";
@@ -151,8 +151,9 @@ export function tune(town: Town) {
     POSES.forEach(([, , pose], i) => write(pose, poseDefaults[i])); localStorage.removeItem(POSE_STORE);
     for (const put of refresh) put();
   });
+  /* The city or a plain backdrop behind the hands. */ const scenery = button("Background: city", b => { STUDIO.on = !STUDIO.on; b.textContent = STUDIO.on ? "Background: plain" : "Background: city"; b.classList.toggle("on", STUDIO.on); });
   /* For tuning in peace: no ghost or brute comes, and those there go. */ let calm = false; const enemies = button("Enemies: on", b => { calm = !calm; b.textContent = calm ? "Enemies: off" : "Enemies: on"; b.classList.toggle("on", calm); const G = (globalThis as any).NEON_GHOSTS, B = (globalThis as any).NEON_BRUTES; if (calm) { G?.clear?.(); B?.clear?.(); } else { G?.resume?.(); B?.resume?.(); } });
-  const foot = document.createElement("div"); foot.className = "foot"; foot.append(enemies, copy, reset);
+  const foot = document.createElement("div"); foot.className = "foot"; foot.append(enemies, scenery, copy, reset);
   panel.append(foot, out); show(); document.body.append(panel);
   return { toggle: () => { panel.hidden = !panel.hidden; if (panel.hidden) hold(""); } };
 }

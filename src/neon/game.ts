@@ -64,7 +64,8 @@ const game: Game = { town, camera, at, heading, tilt, paused: true };
 let slow = 0;
 
 /** The dash (Q, or a pad's B): `far` metres in `time` seconds the way one walks, or ahead; once in the air till one lands. It runs on real time. */
-const DASH = { far: 7, time: 0.2, cooldown: 1.2, fov: 9 };
+const DASH = { far: 11, time: 0.3, cooldown: 1.2, fov: 9, /** The slide it ends in, m/s, which walking then takes back. */ slide: 6, /** Petals a second it sheds. */ petals: 260 };
+const petalAt = new THREE.Vector3(), petalDir = new THREE.Vector3();
 const dash = { wanted: false, pad: false, left: 0, age: 9, cool: 0, air: false, x: 0, z: 0 };
 let noise: AudioContext | undefined;
 /** A short rush of air. */
@@ -89,15 +90,17 @@ function dashing(dt: number, x: number, z: number, stands: boolean) {
   FX.dash.ready = 1 - dash.cool / DASH.cooldown;
   const busy = dash.left > 0;
   if (busy) {
-    const gone = (left: number) => 1 - (left / DASH.time) ** 2, was = gone(dash.left); dash.left = Math.max(0, dash.left - dt); const far = DASH.far * (gone(dash.left) - was), n = Math.max(1, Math.ceil(far / 0.2));
+    /* Most of the way at once, then a drag into the stop. */ const gone = (left: number) => 1 - (left / DASH.time) ** 3, was = gone(dash.left); dash.left = Math.max(0, dash.left - dt); const far = DASH.far * (gone(dash.left) - was), n = Math.max(1, Math.ceil(far / 0.2));
     for (let i = 0; i < n; i++) { at.x += dash.x * far / n; at.z += dash.z * far / n; walls.push(at); }
-    vel.set(dash.x * 3.2, 0, dash.z * 3.2);
+    vel.set(dash.x * 3.2, 0, dash.z * 3.2); if (dash.left <= 0) vel.set(dash.x * DASH.slide, vel.y, dash.z * DASH.slide);
+    // Sakura: petals in the air ahead and to the sides, left hanging as the dash goes past them; and a puff where it set off.
+    if (FX.petals) { petalDir.set(-dash.x, 0, -dash.z); if (dash.age <= dt) { petalAt.set(at.x, at.y - 0.6, at.z); FX.petals(petalAt, 26, 2.2, petalDir); } for (let k = Math.min(18, Math.round(dt * DASH.petals * (0.5 + Math.random()))); k > 0; k--) { const side = (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 1.3), ahead = 0.9 + Math.random() * 3.2; petalAt.set(at.x + dash.x * ahead - dash.z * side, at.y - 1.1 + Math.random() * 1.5, at.z + dash.z * ahead + dash.x * side); FX.petals(petalAt, 1, 0.6, petalDir, 2.2); } }
   }
   FX.dash.active = dash.left / DASH.time;
   return busy;
 }
 /** How much of a dash's look there is: in at once, gone soon after it ends. */
-const rush = () => (1 - Math.exp(-dash.age * 45)) * Math.exp(-Math.max(0, dash.age - 0.12) * 11);
+const rush = () => (1 - Math.exp(-dash.age * 45)) * Math.exp(-Math.max(0, dash.age - 0.16) * 6);
 /** The curses (AFFLICT) as the eye has them: they come on over a moment. `clock` runs while the game does, for the dizzy sway. */
 const curse = { poison: 0, slow: 0, dizzy: 0, clock: 0 };
 /** A shove (KNOCK): how fast it was a frame ago, to know a new one, and the throw of the head it gives: how far, and how long since. */

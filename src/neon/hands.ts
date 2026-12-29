@@ -18,6 +18,8 @@ export const LOOKS = [
   { name: "Rainform", a: 0x9fd8ff, b: 0xffffff, mode: 4 },
 ];
 /** How bright the hands are (the picture's exposure is a night's), and which look they have. */
+/** For tuning: a plain backdrop behind the hands in place of the city (F2 panel). */
+export const STUDIO = { on: false };
 export const HANDS = { bright: uniform(3), /** How big, 1 as made: they grow from the wrist. */ size: uniform(1), /** How far apart (1 as made), and how far forward of the eye (1 as made: further reaches out, toward the middle of the picture). */ apart: 1, reach: 1, look: Number(localStorage.getItem("neon.hands") ?? 0) % LOOKS.length };
 const shared = { mode: uniform(0), a: uniform(new THREE.Color()), b: uniform(new THREE.Color()), flash: uniform(0) };
 
@@ -196,6 +198,10 @@ export async function hands(scene: THREE.Scene): Promise<System> {
   const loader = new GLTFLoader(), [L, R] = (await Promise.all(["left", "right"].map(s => loader.loadAsync(new URL(`hands/${s}.glb`, location.href).href)))).map(rig);
   // They go with the camera: a group that is given the camera's matrix every frame.
   const view = new THREE.Group(); view.matrixAutoUpdate = false; view.add(L.group, R.group); scene.add(view);
+  // The plain backdrop: dark blue, lighter towards the top, with a faint grid of 10 cm and 50 cm to judge angles by. It goes with the eye, 1.2 m in front: behind the hands, before the street.
+  const studio = new THREE.MeshBasicNodeMaterial({ fog: false }), sp: N = positionLocal, line = (k: number, w: number): N => { const g: N = (fract as any)(sp.xy.mul(k)).sub(0.5).abs(); return smoothstep(0.5 - w, 0.5, g.x.max(g.y)); };
+  studio.colorNode = mix(vec3(0.0006, 0.0008, 0.0016), vec3(0.002, 0.0028, 0.005), smoothstep(-1.2, 1.6, sp.y)).add(vec3(0.0015, 0.003, 0.0045).mul(line(10, 0.03))).add(vec3(0.003, 0.006, 0.009).mul(line(2, 0.015)));
+  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(6, 4), studio); backdrop.position.z = -1.2; backdrop.renderOrder = -1; backdrop.frustumCulled = false; backdrop.onBeforeRender = () => {}; backdrop.scale.setScalar(1e-4); view.add(backdrop);
   // What the right hand holds: a charge of light, and sparks round it.
   const glow = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, fog: false }); glow.colorNode = (shared.b as N).mul(HANDS.bright).mul(4);
   const orb = new THREE.Mesh(new THREE.SphereGeometry(0.011, 16, 12), glow); orb.renderOrder = 1000; orb.frustumCulled = false; view.add(orb);
@@ -318,7 +324,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
         /* In a flourish the hand keeps closer to what it is asked, or its snaps are smoothed away. */ lag.at.lerp(at, 1 - (1 - ka) ** (1 + flourishing)); lag.curl = lag.curl.map((c, i) => c + (curl[i] - c) * (1 - Math.exp(-dt * (16 - i * 2.2))));
         const placed = lag.at.clone().add(v(sway.x, sway.y, 0)).multiply(v(HANDS.apart, 1, HANDS.reach)); if (side > 0) rightAt.copy(placed); place(h, placed, F, P); pose(h, { curl: lag.curl, spread, thumb, across });
       }
-      view.matrix.copy(g.camera.matrixWorld); view.updateMatrixWorld(true);
+      backdrop.scale.setScalar(STUDIO.on ? 1 : 1e-4); view.matrix.copy(g.camera.matrixWorld); view.updateMatrixWorld(true);
       for (const h of [L, R]) { h.own.wrist.value.copy(h.wristRest).applyMatrix4(h.group.matrixWorld); h.own.along.value.copy(h.f).transformDirection(h.group.matrixWorld); h.own.side.value.copy(h.across).transformDirection(h.group.matrixWorld); }
       RIGHT.along.copy(R.f).transformDirection(R.group.matrixWorld); RIGHT.palm.copy(R.p).transformDirection(R.group.matrixWorld); RIGHT.side.crossVectors(RIGHT.palm, RIGHT.along).normalize();
       { const l = LOOKS[HANDS.look]; (shared.a.value as THREE.Color).set(l.a).lerp(TINT.a, TINT.amount); (shared.b.value as THREE.Color).set(l.b).lerp(TINT.b, TINT.amount); }
