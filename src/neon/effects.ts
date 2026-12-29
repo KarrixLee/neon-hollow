@@ -2,11 +2,29 @@
 // of smoke lit from below, neon shards that blink like broken data, rings along the ground, scorch marks, and the
 // lights that go with them. Everything is quads, filled anew each frame into a few meshes: a handful of draws in all.
 import * as THREE from "three/webgpu";
-import { abs, attribute, float, mix, mx_fractal_noise_float, smoothstep, time, uniform, uv, vec3 } from "three/tsl";
+import { abs, attribute, float, mix, positionView, smoothstep, texture, time, uniform, uv, vec2, vec3 } from "three/tsl";
 import { WARP } from "../picture.ts";
 
 type N = any;
-const noise = mx_fractal_noise_float as N;
+/** Noise made once, in a picture that tiles: four layers of it (red the coarsest), each of four octaves. Fire and smoke read it
+ *  where they would otherwise work it out for every pixel of every layer of them, which costs a frame a few milliseconds. */
+const NOISE = (() => {
+  const S = 128, data = new Uint8Array(S * S * 4);
+  for (let c = 0; c < 4; c++) {
+    const period = [4, 6, 8, 12][c], lattice = Array.from({ length: 4 }, (_, o) => { const p = period << o; return { p, v: Float32Array.from({ length: p * p }, Math.random) }; });
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      let sum = 0, amp = 0.5, total = 0;
+      for (const { p, v } of lattice) {
+        const fx = x / S * p, fy = y / S * p, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty), at = (i: number, j: number) => v[((j % p) + p) % p * p + ((i % p) + p) % p];
+        sum += amp * ((at(x0, y0) * (1 - sx) + at(x0 + 1, y0) * sx) * (1 - sy) + (at(x0, y0 + 1) * (1 - sx) + at(x0 + 1, y0 + 1) * sx) * sy); total += amp; amp *= 0.55;
+      }
+      data[(y * S + x) * 4 + c] = Math.round(sum / total * 255);
+    }
+  }
+  const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
+})();
+/** Noise from -1 to 1 (about as the procedural one gives it), from layer `c` of the picture. */
+const noise = (at: N, c: "r" | "g" | "b" | "a"): N => (texture(NOISE, at) as N)[c].mul(2).sub(1);
 export const rand = (a: number, b: number) => a + Math.random() * (b - a);
 /** The city's neon: magenta, cyan, a hot yellow, violet. */ const NEON = [[3, 0.25, 1.8], [0.3, 2.4, 3], [2.8, 2.2, 0.3], [2.2, 0.4, 2.6]];
 /** How bright fire is drawn: the picture's night exposure is high, and many tongues overlap. */ export const FIRE = { bright: uniform(0.35) };
@@ -35,7 +53,7 @@ function material(additive: boolean, shape: "round" | "ribbon" | "square" | "rin
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, fog: false, side: THREE.DoubleSide });
   const tint: N = attribute("tint", "vec4"), p: N = uv(), across: N = abs(p.y.mul(2).sub(1)), round: N = p.sub(0.5).length().mul(2), edge: N = abs(p.x.mul(2).sub(1)).max(across), band: N = round.sub(0.85).div(0.12);
   let soft: N;
-  if (shape === "puff") { const n: N = noise(vec3(p.mul(2.6).add(tint.a.mul(0)), time.mul(0.35).add(order)), 4, 2, 0.55, 1); soft = float(1).sub(round.mul(1.05)).add(n.mul(0.6)).sub(0.1).clamp(0, 1).pow(1.3); }
+  if (shape === "puff") { const t: N = time.mul(0.35).add(order), n: N = noise(p.mul(0.65).add(vec2(t.mul(0.05), order * 0.37)), "r").mul(0.65).add(noise(p.mul(1.3).sub(vec2(t.mul(0.04), t.mul(0.07))), "g").mul(0.45)); soft = float(1).sub(round.mul(1.05)).add(n.mul(0.6)).sub(0.1).clamp(0, 1).pow(1.3).mul(smoothstep(0.8, 3.5, (positionView as N).z.negate())); }
   else if (shape === "ribbon") soft = float(1).sub(across).clamp(0, 1).pow(1.6);
   else if (shape === "square") soft = float(1).sub(edge.pow(8)).mul(0.6).add(edge.pow(6).mul(0.8));
   else if (shape === "ring") soft = float(1).sub(band.mul(band)).clamp(0, 1);
@@ -47,7 +65,7 @@ function material(additive: boolean, shape: "round" | "ribbon" | "square" | "rin
 function flameMaterial() {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
   const tint: N = attribute("tint", "vec4"), p: N = uv(), seed: N = tint.g.mul(37), t: N = time;
-  const n1: N = noise(vec3(p.x.mul(2.2), p.y.mul(1.5).sub(t.mul(2.2)), seed), 4, 2.1, 0.55, 1), n2: N = noise(vec3(p.x.mul(6).add(7), p.y.mul(4).sub(t.mul(4.6)), seed.add(3)), 3, 2, 0.5, 1);
+  const n1: N = noise(vec2(p.x.mul(0.55).add(seed.mul(0.13)), p.y.mul(0.38).sub(t.mul(0.55))), "b"), n2: N = noise(vec2(p.x.mul(1.5).add(seed.mul(0.29)), p.y.mul(1).sub(t.mul(1.15))), "a");
   const x: N = p.x.sub(0.5).mul(2).add(n1.mul(0.4).mul(p.y.add(0.15))), y: N = p.y;
   const body: N = float(1).sub(y.mul(1.08)).sub(abs(x).mul(float(1.1).add(y.mul(1.9)))).add(n1.mul(0.5)).add(n2.mul(0.22)).mul(smoothstep(0, 0.1, y));
   const d: N = body.clamp(0, 1);
@@ -61,7 +79,7 @@ type Bit = { kind: Kind; p: THREE.Vector3; v: THREE.Vector3; age: number; life: 
 const KINDS: Record<Kind, () => [number, number, number, number, number]> = {
   water: () => [rand(0.04, 0.08), rand(0.9, 1.5), 0.35, 0.3, 9.8], spark: () => [0.03, rand(0.25, 0.5), 0, 0.5, 9.8], neon: () => [0.035, rand(0.4, 0.9), 0, 0.6, 7], shard: () => [rand(0.05, 0.16), rand(0.5, 1.3), 0, 1.6, 3], glass: () => [0.035, rand(0.5, 1.1), 0, 0.3, 9.8],
   ember: () => [rand(0.025, 0.05), rand(1.5, 3.5), 0, 0.9, -0.5], flash: () => [0.5, 0.1, 5, 0, 0], core: () => [1.5, 0.2, 26, 0, 0],
-  fireball: () => [rand(0.8, 1.4), rand(0.8, 1.4), 2.2, 3.4, -2.6], trail: () => [rand(0.18, 0.3), rand(0.3, 0.5), 0.7, 1, -1], smoke: () => [rand(0.9, 1.5), rand(5, 8.5), 0.95, 0.55, -0.4], dust: () => [rand(0.4, 0.7), rand(1.4, 2.6), 1.5, 2.4, 0.5],
+  fireball: () => [rand(0.8, 1.4), rand(0.8, 1.4), 2.2, 3.4, -2.6], trail: () => [rand(0.18, 0.3), rand(0.3, 0.5), 0.7, 1, -1], smoke: () => [rand(1, 1.6), rand(3.8, 6), 1.05, 0.55, -0.45], dust: () => [rand(0.4, 0.7), rand(1.4, 2.6), 1.5, 2.4, 0.5],
 };
 export type Fire = { at: () => THREE.Vector3; along: THREE.Vector3; length: number; width: number; left: number; age: number; tongues: { u: number; v: number; s: number; seed: number }[] };
 type Bolt = { from: THREE.Vector3; to: THREE.Vector3; age: number; life: number; width: number; branches: number; calm: number; paths: THREE.Vector3[][]; next: number };
@@ -165,7 +183,7 @@ export class Effects {
       this.flat(this.sparks, new THREE.Vector3(base.x, y0 + 0.04, base.z), f.length * 0.9, 0, 0.3 * s, 0.08 * s, 0.015 * s, 0.55 * (0.85 + 0.15 * Math.sin(t * 17)));
       // Smoke climbs, lit from below; embers rise; now and then something pops.
       const top = base.clone().setY(y0 + 1.6 + 1.2 * s);
-      if (Math.random() < dt * 20 * s) this.spray(top.clone().addScaledVector(f.along, rand(-0.4, 0.4) * f.length), 1, "smoke", 0.4, 1.5 * s + 0.3, s);
+      if (Math.random() < dt * 11 * s) this.spray(top.clone().addScaledVector(f.along, rand(-0.4, 0.4) * f.length), 1, "smoke", 0.4, 1.5 * s + 0.3, s);
       if (Math.random() < dt * 14 * s) this.spray(base.clone().addScaledVector(f.along, rand(-0.5, 0.5) * f.length).setY(y0 + 0.6), 1, "ember", 1.2, 2 + 2 * s);
       if (Math.random() < dt * 0.8 * s) { const p = base.clone().addScaledVector(f.along, rand(-0.5, 0.5) * f.length).setY(y0 + 0.8); this.spray(p, 18, "spark", 4, 2); this.spray(p, 3, "fireball", 1.5, 1); }
       const li = lit.indexOf(f); if (li >= 0 && li < this.fireLights.length) { const l = this.fireLights[li]; l.position.copy(base).setY(y0 + 1.4); l.intensity = 220 * s * (0.72 + 0.28 * Math.sin(t * 23 + li) * Math.sin(t * 7.3 + li)); }
