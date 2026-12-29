@@ -15,7 +15,7 @@ export const LOOKS = [
   { name: "Rainform", a: 0x9fd8ff, b: 0xffffff, mode: 4 },
 ];
 /** How bright the hands are (the picture's exposure is a night's), and which look they have. */
-export const HANDS = { bright: uniform(3), look: Number(localStorage.getItem("neon.hands") ?? 0) % LOOKS.length };
+export const HANDS = { bright: uniform(3), /** How far apart (1 as made), and how far from the eye (1 as made: further keeps them where they are on the screen, smaller). */ apart: 1, reach: 1, look: Number(localStorage.getItem("neon.hands") ?? 0) % LOOKS.length };
 const shared = { mode: uniform(0), a: uniform(new THREE.Color()), b: uniform(new THREE.Color()), flash: uniform(0) };
 
 /** The spirit: a rim of light, and within it what the look has; every hand fades out at its wrist. */
@@ -147,7 +147,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
         // Follow-through: the hand trails what it is asked a little, and each finger settles a moment after the one before.
         const lag = side > 0 ? lagR : lagL, ka = 1 - Math.exp(-dt * GAIT.follow); if (!lag.ready) { lag.at.copy(at); lag.curl = curl.slice(); lag.ready = true; }
         lag.at.lerp(at, ka); lag.curl = lag.curl.map((c, i) => c + (curl[i] - c) * (1 - Math.exp(-dt * (16 - i * 2.2))));
-        place(h, lag.at.clone().add(v(sway.x, sway.y, 0)), F, P); pose(h, { curl: lag.curl, spread, thumb, across });
+        place(h, lag.at.clone().add(v(sway.x, sway.y, 0)).multiply(v(HANDS.apart, 1, 1)).multiplyScalar(HANDS.reach), F, P); pose(h, { curl: lag.curl, spread, thumb, across });
       }
       view.matrix.copy(g.camera.matrixWorld); view.updateMatrixWorld(true);
       for (const h of [L, R]) { h.own.wrist.value.copy(h.wristRest).applyMatrix4(h.group.matrixWorld); h.own.along.value.copy(h.f).transformDirection(h.group.matrixWorld); h.own.side.value.copy(h.across).transformDirection(h.group.matrixWorld); }
