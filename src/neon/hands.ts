@@ -46,7 +46,7 @@ function material(own: { wrist: N; along: N; side: N }) {
 }
 
 type Joint = { b: THREE.Object3D; q0: THREE.Quaternion; curl: THREE.Vector3; spread: THREE.Vector3; roll: THREE.Vector3 };
-type Hand = ReturnType<typeof rig>;
+export type Hand = ReturnType<typeof rig>;
 /** Makes chains of the flat skeleton, and finds the hand's frame: where the fingers point (f), where the palm faces (p). */
 function rig(gltf: { scene: THREE.Object3D }) {
   const root = gltf.scene; root.updateMatrixWorld(true); let mesh!: THREE.SkinnedMesh; root.traverse(o => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) mesh = o as THREE.SkinnedMesh; });
@@ -65,17 +65,48 @@ function rig(gltf: { scene: THREE.Object3D }) {
 }
 
 const q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), m4 = new THREE.Matrix4(), v3 = new THREE.Vector3();
-/** A pose: curl of each finger (index to pinky, radians at each joint), spread, the thumb's curl and how far it turns across the palm. */
-function pose(h: Hand, o: { curl: number[]; spread?: number; thumb?: number; across?: number }) {
+/** A pose's finger-by-finger layer, on top of its curl, thumb and spread (absent: nothing). `joints`: [thumb, index, middle, ring,
+ *  pinky] x [base, middle, tip], radians added to that joint's bend (+ toward the palm). `splay`: each digit's base sideways, radians
+ *  (+ toward the thumb's side; the thumb's: + away from the fingers). `swing`: the thumb's base carried toward the palm, radians. */
+export type Fingers = { joints?: number[][]; splay?: number[]; swing?: number };
+/* The layer flat, for blending: 15 joints, 5 splays, 1 swing. */ const SPLAY = 15, SWING = 20, LAYER = 21;
+/** Gives a pose its layer, all zero, where it has none (for the panel's sliders). */
+export function fingerLayer(p: Fingers) { p.joints ??= [0, 1, 2, 3, 4].map(() => [0, 0, 0]); p.splay ??= [0, 0, 0, 0, 0]; p.swing ??= 0; }
+/** Takes the layer `w` of the way to a pose's. */
+function blendFingers(out: Float32Array, pose: object, w: number) {
+  const p = pose as Fingers;
+  for (let d = 0; d < 5; d++) { const joint = p.joints?.[d]; for (let k = 0; k < 3; k++) out[d * 3 + k] += ((joint?.[k] ?? 0) - out[d * 3 + k]) * w; out[SPLAY + d] += ((p.splay?.[d] ?? 0) - out[SPLAY + d]) * w; }
+  out[SWING] += ((p.swing ?? 0) - out[SWING]) * w;
+}
+/** A pose: curl of each finger (index to pinky, radians at each joint), spread, the thumb's curl and how far it turns across the palm, and the finger-by-finger layer on top (flat, as blendFingers has it). */
+function pose(h: Hand, o: { curl: number[]; spread?: number; thumb?: number; across?: number }, x: Float32Array) {
   const { curl, spread = 0, thumb = 0.3, across = 0.3 } = o;
-  h.fingers.forEach((joints, i) => joints.forEach((j, k) => { j.b.quaternion.copy(j.q0).multiply(q.setFromAxisAngle(j.curl, curl[i] * [1, 1.15, 0.8][k])); if (k === 0) j.b.quaternion.multiply(q2.setFromAxisAngle(j.spread, (1.3 - i) * spread * h.hand)); }));
-  h.thumb.forEach((j, k) => { j.b.quaternion.copy(j.q0).multiply(q.setFromAxisAngle(j.curl, thumb * [0.4, 0.8, 1][k])); if (k === 0) j.b.quaternion.multiply(q2.setFromAxisAngle(j.roll, across)); });
+  h.fingers.forEach((joints, i) => joints.forEach((j, k) => {
+    j.b.quaternion.copy(j.q0); if (k === 0) j.b.quaternion.multiply(q2.setFromAxisAngle(j.spread, -x[SPLAY + i + 1] * h.hand));
+    j.b.quaternion.multiply(q.setFromAxisAngle(j.curl, curl[i] * [1, 1.15, 0.8][k] + x[(i + 1) * 3 + k])); if (k === 0) j.b.quaternion.multiply(q2.setFromAxisAngle(j.spread, (1.3 - i) * spread * h.hand));
+  }));
+  h.thumb.forEach((j, k) => {
+    j.b.quaternion.copy(j.q0); if (k === 0) j.b.quaternion.multiply(q2.setFromAxisAngle(j.spread, -x[SPLAY] * h.hand)).multiply(q2.setFromAxisAngle(j.roll, -x[SWING] * h.hand));
+    j.b.quaternion.multiply(q.setFromAxisAngle(j.curl, thumb * [0.4, 0.8, 1][k] + x[k])); if (k === 0) j.b.quaternion.multiply(q2.setFromAxisAngle(j.roll, across));
+  });
 }
 /** Puts a hand before the eye: its wrist at `wrist`, fingers pointing `F`, palm facing `P` (all in the camera's space). */
 function place(h: Hand, wrist: THREE.Vector3, F: THREE.Vector3, P: THREE.Vector3) {
   F = F.clone().normalize(); P = P.clone().sub(F.clone().multiplyScalar(P.dot(F))).normalize();
   h.group.quaternion.setFromRotationMatrix(m4.makeBasis(F, P, F.clone().cross(P)).multiply(h.src.clone().transpose()));
   const k = HANDS.size.value as number; h.group.scale.setScalar(k); h.group.position.copy(wrist).sub(h.wristRest.clone().multiplyScalar(k).applyQuaternion(h.group.quaternion));
+}
+/** The two hands, left and right, in the look chosen (the game, and the posing page, posepage.ts, which has no town). */
+export async function loadHands(): Promise<[Hand, Hand]> {
+  const loader = new GLTFLoader(), rigs = (await Promise.all(["left", "right"].map(s => loader.loadAsync(new URL(`hands/${s}.glb`, location.href).href)))).map(rig) as [Hand, Hand];
+  const l = LOOKS[HANDS.look]; shared.mode.value = l.mode; (shared.a.value as THREE.Color).set(l.a); (shared.b.value as THREE.Color).set(l.b); for (const h of rigs) (h.mesh.material as THREE.MeshBasicNodeMaterial).wireframe = l.mode === 3;
+  return rigs;
+}
+const held_ = new Float32Array(LAYER);
+/** Puts a hand in a pose and holds it still, its wrist at `wrist` (camera space, `apart` and `reach` already in it), as the game holds it (the posing page). */
+export function holdHand(h: Hand, p: CardPose, wrist: THREE.Vector3) {
+  held_.fill(0); blendFingers(held_, p, 1); place(h, wrist, turned(p.F, p.rot), turned(p.P, p.rot)); pose(h, p, held_);
+  h.group.updateMatrixWorld(true); h.own.wrist.value.copy(h.wristRest).applyMatrix4(h.group.matrixWorld); h.own.along.value.copy(h.f).transformDirection(h.group.matrixWorld); h.own.side.value.copy(h.across).transformDirection(h.group.matrixWorld);
 }
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), clamp01 = (x: number) => Math.min(1, Math.max(0, x)), mix3 = (a: THREE.Vector3, b: THREE.Vector3, t: number) => a.clone().lerp(b, t), smooth = (x: number) => x * x * (3 - 2 * x);
 
@@ -96,7 +127,8 @@ export const TINT = { a: new THREE.Color(), b: new THREE.Color(), amount: 0 };
 export const SPEAR_THROW = { at: v(0.12, -0.14, -0.48), F: v(-0.22, 0.25, -0.95), P: v(-0.35, -0.93, -0.12), curl: [0.12, 0.18, 0.26, 0.34], spread: 0.1, thumb: 0.2, across: 0.2, rot: v(0, 0, 0), hold: 0.4 };
 /** Sakura Cards (the grip between two fingers is CARD_GRAB, in cards.ts): the hand while a fan is gathered, the release of the flick (CARD_THROW) with its wind-up and follow-through, the chest sweep's set and end, and the flourish's four keys. */
 /** The fan, held close as one holds a hand of cards: palm to the eye, the fingers standing behind the cards, the thumb pressing the corner they turn about. */
-export const CARD_FANNED = { at: v(0.05, -0.17, -0.32), F: v(-0.3, 0.93, -0.1), P: v(-0.35, 0.05, 0.93), curl: [0.35, 0.4, 0.5, 0.6], spread: 0.06, thumb: 0.55, across: 1, rot: v(0, 0, 0) };
+export const CARD_FANNED: CardPose = { at: v(0.05, -0.17, -0.32), F: v(-0.3, 0.93, -0.1), P: v(-0.35, 0.05, 0.93), curl: [0.35, 0.4, 0.5, 0.6], spread: 0.06, thumb: 0.55, across: 1, rot: v(0, 0, 0),
+  /* Index and middle stand straighter behind the cards, ring and pinky follow them in, the thumb comes onto the corner. */ joints: [[0, 0, 0.2], [-0.12, -0.12, 0], [-0.14, -0.15, 0], [-0.16, -0.24, -0.12], [-0.2, -0.32, -0.18]], splay: [0, 0.24, 0.34, 0.45, 0.52], swing: 0.25 };
 export const CARD_THROW = { at: v(0.07, -0.11, -0.36), F: v(-0.15, 0.3, -0.95), P: v(-0.35, -0.92, -0.15), curl: [-0.06, -0.04, 1.1, 1.2], spread: 0.08, thumb: 0.4, across: 0.3, rot: v(0, 0, 0), hold: 0.3 };
 /** The flick, cocked: drawn up and back by the right cheek, the wrist curled, the card behind. */
 export const CARD_COCK = { at: v(0.15, -0.13, -0.27), F: v(0.15, 0.8, 0.45), P: v(-0.9, 0.25, -0.35), curl: [0.3, 0.26, 1.2, 1.3], spread: -0.04, thumb: 0.6, across: 0.35, rot: v(0, 0, 0) };
@@ -112,7 +144,7 @@ export const CARD_BACK = { at: v(0.13, -0.13, -0.39), F: v(-0.5, 0.82, -0.28), P
 /** The left hand catching it between two fingers, and twirling it. */
 export const CARD_CATCH = { at: v(-0.22, -0.14, -0.27), F: v(0.45, 0.85, -0.28), P: v(0.66, -0.05, -0.75), curl: [0.08, 0.14, 0.9, 1.02], spread: 0.1, thumb: 0.45, across: 0.3, rot: v(0, 0, 0) };
 export const CARD_TWIRL = { at: v(-0.18, -0.145, -0.25), F: v(0.25, 0.92, -0.3), P: v(0.45, 0.35, -0.82), curl: [0.02, 0.45, 0.95, 1.08], spread: 0.08, thumb: 0.35, across: 0.25, rot: v(0, 0, 0) };
-type CardPose = { at: THREE.Vector3; F: THREE.Vector3; P: THREE.Vector3; rot: THREE.Vector3; curl: number[]; spread: number; thumb: number; across: number };
+export type CardPose = Fingers & { at: THREE.Vector3; F: THREE.Vector3; P: THREE.Vector3; rot: THREE.Vector3; curl: number[]; spread: number; thumb: number; across: number };
 /** Where a hand is in the flourish at `k`: from one pose to the next (undefined: whatever it would otherwise do), `x` of the way. */
 function cardKey(right: boolean, k: number): { a?: CardPose; b?: CardPose; x: number } {
   const m = flourishMarks(), end = m.back + (m.settle - m.back) * 0.85;
@@ -205,7 +237,7 @@ export const GAIT = { walkSteps: 2.2, runSteps: 3.1, walkSwing: 0.03, runSwing: 
 
 /** Loads the hands into `scene`; resolves to the system that moves them. */
 export async function hands(scene: THREE.Scene): Promise<System> {
-  const loader = new GLTFLoader(), [L, R] = (await Promise.all(["left", "right"].map(s => loader.loadAsync(new URL(`hands/${s}.glb`, location.href).href)))).map(rig);
+  const [L, R] = await loadHands();
   // They go with the camera: a group that is given the camera's matrix every frame.
   const view = new THREE.Group(); view.matrixAutoUpdate = false; view.add(L.group, R.group); scene.add(view);
   /* With the plain backdrop the city, its rain and everything else in the world are not drawn at all, so that tuning runs light: only the hands and what they hold (the cards and spear, drawn from 990 on). Each frame, since others show their things again; and all put back as they were when it is turned off. */
@@ -253,7 +285,8 @@ export async function hands(scene: THREE.Scene): Promise<System> {
   addEventListener("wheel", e => { if (!e.deltaY || performance.now() - wheeled < 160) return; wheeled = performance.now(); choose(SPELL.current + Math.sign(e.deltaY)); }, { passive: true });
   let trigger = false, heading = NaN, tilt = 0; const sway = new THREE.Vector2(), last = new THREE.Vector3();
   // The gait: smoothed speed, the phase of the stride, how much in the air, and the dip of a landing (a spring).
-  let speed = 0, phase = 0, air = 0, rise = 0, dip = 0, dipV = 0, swayV = new THREE.Vector2(), kick = 0, kickV = 0, wasRunning = 0; const lagR = { at: new THREE.Vector3(), curl: [] as number[], ready: false }, lagL = { at: new THREE.Vector3(), curl: [] as number[], ready: false };
+  let speed = 0, phase = 0, air = 0, rise = 0, dip = 0, dipV = 0, swayV = new THREE.Vector2(), kick = 0, kickV = 0, wasRunning = 0; const lagR = { at: new THREE.Vector3(), curl: [] as number[], ready: false, extra: new Float32Array(LAYER) }, lagL = { at: new THREE.Vector3(), curl: [] as number[], ready: false, extra: new Float32Array(LAYER) };
+  /* Each hand's finger-by-finger layer, as blended this frame. */ const layerR = new Float32Array(LAYER), layerL = new Float32Array(LAYER);
   /** How far the right hand has taken up the card's grip, 0 to 1. */ let dealing = 0;
 
   return {
@@ -294,6 +327,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       for (const side of [1, -1]) {
         const h = side > 0 ? R : L, rest = side > 0 ? REST_R : REST_L, at = rest.at.clone(), F = rest.F.clone(), P = rest.P.clone();
         let curl = rest.curl.map(c => c + idle * (side > 0 ? 1 : 0.5)), spread = rest.spread, thumb = rest.thumb, across = rest.across;
+        const extra = side > 0 ? layerR : layerL; extra.fill(0);
         at.y += side > 0 ? breathe : -breathe; at.x += across8; at.z += kick;
         // Walking: a small swing against the other hand, forward and a little up, and the bob of each step.
         const w = side * swing; at.add(v(0, w * 0.008 - bounce * 0.007, -w * GAIT.walkSwing).multiplyScalar(walking)); curl = curl.map(c => c - walking * 0.06);
@@ -309,7 +343,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
         /* In the air the hands go down and loosen, the more so from a sprint. */ at.add(v(side * 0.015 * air, -(0.03 + 0.11 * running) * air + dip, 0.02 * air * running)); curl = curl.map(c => c * (1 - 0.3 * air)); spread += 0.08 * air;
         // Sakura Cards: the right hand holds its card up wherever the gait takes it.
         /** Goes `w` of the way to a pose. */
-        const toward = (p: CardPose, w: number) => { at.lerp(p.at, w); F.lerp(turned(p.F, p.rot), w); P.lerp(turned(p.P, p.rot), w); curl = curl.map((c, i) => c + (p.curl[i] - c) * w); spread += (p.spread - spread) * w; thumb += (p.thumb - thumb) * w; across += (p.across - across) * w; };
+        const toward = (p: CardPose, w: number) => { at.lerp(p.at, w); F.lerp(turned(p.F, p.rot), w); P.lerp(turned(p.P, p.rot), w); curl = curl.map((c, i) => c + (p.curl[i] - c) * w); spread += (p.spread - spread) * w; thumb += (p.thumb - thumb) * w; across += (p.across - across) * w; blendFingers(extra, p, w); };
         if (side > 0 && dealing > 0.01) { const gait = v(across8, breathe - bounce * 0.007 * moving + dip - 0.05 * running * air, kick - side * swing * 0.012 * moving); toward(CARD_GRAB, dealing); at.addScaledVector(gait, dealing); }
         // Gathering (right hand): drawn back, palm turned forward, fingers bent into a claw that trembles more as the charge grows. The left comes up a little.
         if (side > 0 && cards && ch > 0) { toward(CARD_FANNED, ch); at.add(v(Math.sin(t * 47), Math.sin(t * 53 + 1), 0).multiplyScalar(0.002 * tremble)); }
@@ -318,11 +352,12 @@ export async function hands(scene: THREE.Scene): Promise<System> {
           F.lerp(turned(grab.F, grab.rot), ch); P.lerp(turned(grab.P, grab.rot), ch);
           // Each finger flexes on its own slow rhythm round the ball, as fingers knead something they hold; a fine tremble on top when it is full.
           curl = curl.map((c, i) => c + (grab.curl[i] - c) * ch + (Math.sin(t * (2.3 + i * 0.37) * grab.kneadSpeed + i * 1.9) * 0.09 + Math.sin(t * (4.1 + i * 0.5) * grab.kneadSpeed + i * 0.7) * 0.04) * grab.knead * ch + Math.sin(t * 40 + i) * 0.03 * tremble);
+          blendFingers(extra, grab, ch);
           spread += (grab.spread + Math.sin(t * 1.7) * 0.05 - spread) * ch; thumb += (grab.thumb + Math.sin(t * 2.9 + 2) * 0.07 - thumb) * ch; across += (grab.across - across) * ch;
         }
         if (side < 0 && brace > 0) {
           const k = smooth(brace), r = rightAt, s = HANDS.size.value as number, o = BRACE.off; at.lerp(v(r.x / HANDS.apart + o.x * s, r.y + o.y * s, r.z / HANDS.reach + o.z * s), k);
-          F.lerp(turned(BRACE.F, BRACE.rot), k); P.lerp(turned(BRACE.P, BRACE.rot), k); curl = curl.map((c, i) => c + (BRACE.curl[i] - c) * k); spread += (BRACE.spread - spread) * k; thumb += (BRACE.thumb - thumb) * k; across += (BRACE.across - across) * k;
+          F.lerp(turned(BRACE.F, BRACE.rot), k); P.lerp(turned(BRACE.P, BRACE.rot), k); curl = curl.map((c, i) => c + (BRACE.curl[i] - c) * k); spread += (BRACE.spread - spread) * k; thumb += (BRACE.thumb - thumb) * k; across += (BRACE.across - across) * k; blendFingers(extra, BRACE, k);
         }
         if (flourishing > 0 && cards) {
           const { a, b, x } = cardKey(side > 0, flourishAt), w = flourishing;
@@ -345,7 +380,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
             else { to(CARD_COCK, toss.cock); to(CARD_THROW, toss.thrown); to(CARD_FOLLOW, toss.follow); /* Up and out to the right before it comes across. */ at.x += toss.arc * CARD_MOTION.arc * 0.8; at.y += toss.arc * CARD_MOTION.arc; }
             // A fan keeps its thumb-and-index pinch (CARD_FANNED's fingers) till it leaves, and then they fling open.
             const pinch = smooth(Math.min(1, cardPower * 1.4)) * (1 - ease(gonefor, throwRelease(cardPower, style), throwRelease(cardPower, style) + 0.05));
-            if (pinch) { curl = curl.map((c, i) => c + (CARD_FANNED.curl[i] - c) * pinch); spread += (CARD_FANNED.spread - spread) * pinch; thumb += (CARD_FANNED.thumb - thumb) * pinch; across += (CARD_FANNED.across - across) * pinch; }
+            if (pinch) { curl = curl.map((c, i) => c + (CARD_FANNED.curl[i] - c) * pinch); spread += (CARD_FANNED.spread - spread) * pinch; thumb += (CARD_FANNED.thumb - thumb) * pinch; across += (CARD_FANNED.across - across) * pinch; blendFingers(extra, CARD_FANNED, pinch); }
             curl = curl.map(c => Math.max(-0.24, Math.min(1.5, c))); thumb = Math.max(0, thumb);
           } else {
             const m = CARD_MOTION.counter, f = style ? toss.thrown : toss.follow, c = toss.cock * (1 - Math.max(0, Math.min(1, toss.thrown)));
@@ -354,7 +389,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
           }
         }
         // The cast (right hand): a palm strike that the gait gives way to.
-        if (side > 0 && push > 0) { at.lerp(out.at, push).add(v(Math.sin(t * 43), Math.sin(t * 51), 0).multiplyScalar(0.004 * pulse)); F.lerp(turned(out.F, out.rot), push); P.lerp(turned(out.P, out.rot), push); curl = curl.map((c, i) => c + (out.curl[i] - c) * push); spread += (out.spread - spread) * push; thumb += (out.thumb - thumb) * push; across += (out.across - across) * push; }
+        if (side > 0 && push > 0) { at.lerp(out.at, push).add(v(Math.sin(t * 43), Math.sin(t * 51), 0).multiplyScalar(0.004 * pulse)); F.lerp(turned(out.F, out.rot), push); P.lerp(turned(out.P, out.rot), push); curl = curl.map((c, i) => c + (out.curl[i] - c) * push); spread += (out.spread - spread) * push; thumb += (out.thumb - thumb) * push; across += (out.across - across) * push; blendFingers(extra, out, push); }
         /* A throw goes over the top: up a little before it comes forward. */ if (side > 0 && thrown && cs >= 0 && cs < 0.16) at.y += Math.sin(cs / 0.16 * Math.PI) * 0.05;
         // Rain Spear's recoil: the arm snaps out past its mark, is thrown back by it, and swings once more; the left jolts with it.
         if (thrown && !PREVIEW.state && cs >= 0 && cs < 0.8) {
@@ -363,9 +398,12 @@ export async function hands(scene: THREE.Scene): Promise<System> {
           else { at.add(v(-0.018 * back, -0.028 * back, 0.055 * back - 0.012 * settle).multiplyScalar(much)); const r = v(much * 12 * back, 0, much * 7 * back); F.copy(turned(F, r)); P.copy(turned(P, r)); }
         }
         // Follow-through: the hand trails what it is asked a little, and each finger settles a moment after the one before.
-        const lag = side > 0 ? lagR : lagL, ka = 1 - Math.exp(-dt * GAIT.follow); if (!lag.ready) { lag.at.copy(at); lag.curl = curl.slice(); lag.ready = true; }
+        const lag = side > 0 ? lagR : lagL, ka = 1 - Math.exp(-dt * GAIT.follow); if (!lag.ready) { lag.at.copy(at); lag.curl = curl.slice(); lag.extra.set(extra); lag.ready = true; }
         /* In a flourish the hand keeps closer to what it is asked, or its snaps are smoothed away. */ const sharp = cards && tossing ? 9 : 0; lag.at.lerp(at, 1 - (1 - ka) ** (1 + flourishing + sharp + (thrown && cs >= 0 && cs < 0.5 ? 3 : 0))); lag.curl = lag.curl.map((c, i) => c + (curl[i] - c) * (1 - Math.exp(-dt * (16 - i * 2.2) * (1 + sharp * 0.5))));
-        const placed = lag.at.clone().add(v(sway.x, sway.y, 0)).multiply(v(HANDS.apart, 1, HANDS.reach)); if (side > 0) rightAt.copy(placed); place(h, placed, F, P); pose(h, { curl: lag.curl, spread, thumb, across });
+        /* The layer settles with its finger's curl; the thumb's at once, as its curl does. */
+        for (let d = 0; d < 5; d++) { const a = d ? 1 - Math.exp(-dt * (16 - (d - 1) * 2.2) * (1 + sharp * 0.5)) : 1; for (let k = 0; k < 3; k++) lag.extra[d * 3 + k] += (extra[d * 3 + k] - lag.extra[d * 3 + k]) * a; lag.extra[SPLAY + d] += (extra[SPLAY + d] - lag.extra[SPLAY + d]) * a; }
+        lag.extra[SWING] = extra[SWING];
+        const placed = lag.at.clone().add(v(sway.x, sway.y, 0)).multiply(v(HANDS.apart, 1, HANDS.reach)); if (side > 0) rightAt.copy(placed); place(h, placed, F, P); pose(h, { curl: lag.curl, spread, thumb, across }, lag.extra);
       }
       backdrop.scale.setScalar(STUDIO.on ? 1 : 1e-4); studioScene(g); view.matrix.copy(g.camera.matrixWorld); view.updateMatrixWorld(true);
       for (const h of [L, R]) { h.own.wrist.value.copy(h.wristRest).applyMatrix4(h.group.matrixWorld); h.own.along.value.copy(h.f).transformDirection(h.group.matrixWorld); h.own.side.value.copy(h.across).transformDirection(h.group.matrixWorld); }

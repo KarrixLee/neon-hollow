@@ -11,9 +11,11 @@ const { build } = createRequire(join(root, "engine/package.json"))("esbuild") as
 async function make() {
   if (existsSync(out)) for (const f of readdirSync(out)) if (f !== "city") rmSync(join(out, f), { recursive: true, force: true });
   mkdirSync(join(out, "assets"), { recursive: true });
-  const r = await build({ entryPoints: [join(root, "web/neon/start.ts")], bundle: true, splitting: true, format: "esm", target: "es2022", outdir: join(out, "assets"), entryNames: "[name]-[hash]", chunkNames: "[name]-[hash]", minify: !process.env.NEON_PLAIN, /* NEON_PLAIN=1: readable, for profiling. */ metafile: true, logLevel: "warning", absWorkingDir: root });
+  const r = await build({ entryPoints: [join(root, "web/neon/start.ts"), /* The hand posing page (pose.html). */ join(root, "src/neon/posepage.ts")], bundle: true, splitting: true, format: "esm", target: "es2022", outdir: join(out, "assets"), entryNames: "[name]-[hash]", chunkNames: "[name]-[hash]", minify: !process.env.NEON_PLAIN, /* NEON_PLAIN=1: readable, for profiling. */ metafile: true, logLevel: "warning", absWorkingDir: root });
   const start = Object.entries(r.metafile.outputs).find(([, o]) => o.entryPoint?.endsWith("neon/start.ts"))![0].split("/").pop()!;
   writeFileSync(join(out, "index.html"), readFileSync(join(root, "web/neon/index.html"), "utf8").replace('src="start.js"', `src="assets/${start}"`));
+  const posing = Object.entries(r.metafile.outputs).find(([, o]) => o.entryPoint?.endsWith("neon/posepage.ts"))![0].split("/").pop()!;
+  writeFileSync(join(out, "pose.html"), readFileSync(join(root, "web/neon/pose.html"), "utf8").replace('src="posepage.js"', `src="assets/${posing}"`));
   cpSync(join(root, "web/neon/neon.css"), join(out, "neon.css"));
   /* The hands: the WebXR generic hand (MIT, © 2019 Amazon), with its licence. */ cpSync(join(root, "web/neon/hands"), join(out, "hands"), { recursive: true }); /* Sounds: CC0, from Kenney by way of patch's library. */ cpSync(join(root, "web/neon/sound"), join(out, "sound"), { recursive: true });
   /* The ghosts' bodies: CC0 (MakeHuman), from patch's library. */ cpSync(join(root, "web/neon/ghosts"), join(out, "ghosts"), { recursive: true });
