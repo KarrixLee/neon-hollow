@@ -1,0 +1,590 @@
+// Spirit Blade (刀), the fourth spell: a katana of orange spirit light, built here in code. The right hand holds the tsuka
+// just under the guard, the left at its end. Standing, the left runs slowly along the flat of the blade and the loop ends in
+// a chiburi flick (F plays it at once); walking, both hold it ready. A click is one sharp cut (kesa-giri, kiri-age,
+// yoko-giri in turn), with a short cooldown between; held, it is drawn back to the right and fills with "sword qi", and let
+// go it throws a crescent wave of it (two crossed at full charge, and the picture itself is cut and breaks like glass:
+// picture.ts). What is animated is the blade's frame (grip point, blade direction, edge direction, camera space); the hands
+// are placed on it (hands.ts asks `swordHand`). Everything is made at the start and kept in the scene.
+import * as THREE from "three/webgpu";
+import { abs, attribute, dot, exp, float, fract, mix, normalView, normalize, positionView, pow, sin, smoothstep, time, uniform, uv } from "three/tsl";
+import type { Town } from "../town.ts";
+import { GLASS_WARP, SWORD_SLICES, WARP } from "../picture.ts";
+import { rand } from "./effects.ts";
+import { FX, INSPECT, SPELL, TARGETS, hit, impact, type Target } from "./fx.ts";
+import type { Game, System } from "./game.ts";
+import { PREVIEW, TINT, type Fingers } from "./hands.ts";
+import { swordClank, swordGlass, swordHum, swordSwish, ready as chime } from "./sound.ts";
+
+type N = any;
+const ME = 3; SPELL.count = Math.max(SPELL.count, 4);
+const DEG = Math.PI / 180;
+const v3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x)), smooth = (x: number) => { const u = clamp01(x); return u * u * (3 - 2 * u); };
+
+// ---------------------------------------------------------------- what is tuned (F2)
+
+/** A place of the blade: `at` where the right fist holds it (camera space, m); `rot` degrees: x how far the blade leans
+ *  forward from upright, y how far to the right (90: flat to the right, -90: flat to the left), z its turn about itself
+ *  (0: edge forward). */
+export type BladeKey = { at: THREE.Vector3; rot: THREE.Vector3 };
+const key = (at: [number, number, number], rot: [number, number, number]): BladeKey => ({ at: v3(...at), rot: v3(...rot) });
+/** How the hands hold it: `angle` turns the blade in the fist (degrees), `palm` where in the hand the handle lies (x from
+ *  the wrist to the palm, y off the palm in m), `hold` from the right fist up to the guard, `gap` from the right fist down
+ *  to the left (m), the blade's length and width, its colour, then the fingers: little and ring tight, index and thumb loose. */
+export const SWORD_GRIP = { angle: v3(14, 0, 0), palm: v3(0.85, 0.03, 0), gap: 0.145, hold: 0.052, length: 0.66, width: 1, hue: 28, curl: [0.95, 1.2, 1.45, 1.55], thumb: 0.7, across: 0.65, spread: -0.04 };
+/** Standing: the blade held across the view, and the left hand's way along it (shares of the blade's length; `off` how far
+ *  off its flat, m; seconds out, back and at rest; `turn` degrees the wrist turns now and then). The loop ends with a
+ *  chiburi: `flick` where the blade is snapped to, and how long the flick and the way back take. */
+export const SWORD_IDLE = { pose: key([0.18, -0.16, -0.45], [22, -52, 78]), from: 0.08, to: 0.8, off: 0.022, out: 3.2, back: 1.5, rest: 0.9, turn: 70, flick: key([0.27, -0.2, -0.4], [78, 62, 90]), flickFor: 1.1, curl: [0.06, 0.04, 0.9, 1.05], thumb: 0.65, across: 0.45, spread: 0.02 };
+/** Ready: walking as in chudan (the point at the foe's throat), running with it low and trailing. */
+export const SWORD_READY = { walk: key([0.11, -0.21, -0.4], [52, -16, 0]), run: key([0.22, -0.23, -0.36], [72, 38, 20]) };
+/** The three cuts: from, to, and how much further forward the blade leans halfway (degrees). */
+export const SWORD_CUTS = [
+  { from: key([0.21, -0.04, -0.36], [-18, 48, 0]), to: key([-0.05, -0.25, -0.4], [52, -118, 0]), bow: 40 },
+  { from: key([-0.05, -0.24, -0.38], [30, -115, 0]), to: key([0.2, -0.06, -0.39], [14, 52, 0]), bow: 52 },
+  { from: key([0.24, -0.13, -0.36], [2, 100, 0]), to: key([-0.1, -0.13, -0.4], [12, -102, 0]), bow: 74 },
+];
+/** Gathering: drawn back up to the right (between hasso and waki-gamae, so that the blade stays in sight); and where the release ends. */
+export const SWORD_CHARGE = { pose: key([0.16, -0.18, -0.45], [22, 48, 0]), end: key([-0.13, -0.19, -0.42], [44, -106, 0]), bow: 58 };
+/** Seconds: into the cut's start, the beat held there, the swing, the recoil past its end, the cooldown before the next cut
+ *  (from the swing's end) and the way back; how long a combo waits; the release's swing and hold; the trail; the lunge (m). */
+export const SWORD_TIMING = { windup: 0.065, beat: 0.055, swing: 0.06, follow: 0.13, cooldown: 0.3, settle: 0.3, combo: 1, release: 0.06, releaseHold: 0.32, trail: 0.16, lunge: 1.5 };
+/** The weight of a cut: the world's stop on a hit (s), the eye's nudge (degrees), the smear's width and the warped air. */
+export const SWORD_FEEL = { hitStop: 0.07, nudge: 2.6, smear: 1, warp: 1 };
+/** The screen cut of a full release: how many slashes (to 8), how far the shards part, seconds they hang, and its strength. */
+export const SWORD_GLASS = { cuts: 7, split: 1, hold: 0.25, strength: 1 };
+
+// ---------------------------------------------------------------- the blade's frame and its motion
+
+type Frame = { at: THREE.Vector3; b: THREE.Vector3; e: THREE.Vector3 };
+const frame = (): Frame => ({ at: v3(), b: v3(0, 1, 0), e: v3(0, 0, -1) });
+const euler = new THREE.Euler(0, 0, 0, "ZXY");
+/** The blade and edge of a key's angles (lean forward, lean right, turn). */
+function aim(rx: number, ry: number, rz: number, out: Frame) {
+  euler.set(-rx * DEG, rz * DEG, -ry * DEG, "ZXY"); out.b.set(0, 1, 0).applyEuler(euler); out.e.set(0, 0, -1).applyEuler(euler); return out;
+}
+const toFrame = (k: BladeKey, out: Frame) => { out.at.copy(k.at); return aim(k.rot.x, k.rot.y, k.rot.z, out); };
+function square(f: Frame) { f.b.normalize(); f.e.addScaledVector(f.b, -f.e.dot(f.b)); if (f.e.lengthSq() < 1e-6) f.e.set(0, 0, -1).addScaledVector(f.b, f.b.z); f.e.normalize(); return f; }
+function blend(a: Frame, b: Frame, t: number, out: Frame) { out.at.lerpVectors(a.at, b.at, t); out.b.lerpVectors(a.b, b.b, t).normalize(); out.e.lerpVectors(a.e, b.e, t); return square(out); }
+const copy = (a: Frame, out: Frame) => { out.at.copy(a.at); out.b.copy(a.b); out.e.copy(a.e); return out; };
+const swingA = frame(), swingB = frame(), flickF = frame();
+type Cut = { from: BladeKey; to: BladeKey; bow: number };
+const RELEASE: Cut = { get from() { return SWORD_CHARGE.pose; }, get to() { return SWORD_CHARGE.end; }, get bow() { return SWORD_CHARGE.bow; } };
+const cutOf = (index: number) => (index === 3 ? RELEASE : SWORD_CUTS[index]);
+/** The blade `x` (0 to 1) of the way through a swing; its edge leads the way it goes. */
+function swung(K: Cut, x: number, out: Frame) {
+  const put = (s: number, f: Frame) => { const a = K.from.rot, b = K.to.rot, lift = Math.sin(Math.PI * clamp01(s)); aim(a.x + (b.x - a.x) * s + K.bow * lift, a.y + (b.y - a.y) * s, a.z + (b.z - a.z) * s, f); f.at.lerpVectors(K.from.at, K.to.at, s); f.at.z -= 0.08 * lift; };
+  put(x, out); put(x - 0.06, swingA); put(x + 0.06, swingB); out.e.copy(swingB.b).sub(swingA.b); return square(out);
+}
+
+export const SWORD = {
+  /** What F2 shows: "" none, "idle", "cut1".."cut3", "charge", "release". */
+  preview: "",
+  /** The blade as it is in the right hand, camera space: where the fist is, the blade's and the edge's ways. */
+  held: frame(), shown: 0,
+  /** What the motion asks of the hands this frame, and how far the left is off the grip and on the blade. */
+  want: frame(), glide: 0, along: 0,
+  /** Gathered, 0 to 1 (the stance), and the charge as given. */
+  stance: 0, charge: 0,
+  /** The wrist's turn now (0 to 1), for the glint. */ turning: 0,
+  /** The fists' squeeze that stops a cut (0 to 1). */ squeeze: 0,
+  /** In the swing itself: the blade is not drawn, its smear is. */ smearing: false,
+  /** For testing: the action stands still where it is. */ frozen: false,
+};
+type Act = { index: number; t: number; hit: boolean; power: number; queued: boolean; ready: boolean; from: Frame };
+let act: Act | undefined, combo = 0, sinceCut = 9, idleClock = 0, still = 0, inspecting = 0, previewClock = 0, was = "";
+const rest = frame(), ready = frame(), runF = frame(), target = frame();
+/** Told of the moments of a cut and a release (the system below). */
+const events = { swing: (_: number) => {}, strike: (_: number) => {}, release: (_: number) => {}, ready: () => {}, flick: () => {} };
+const start = (index: number, power = 0): Act => ({ index, t: 0, hit: false, power, queued: false, ready: false, from: copy(SWORD.want, frame()) });
+/** When a cut's swing begins and ends, and when the next may follow. */
+const swingStart = (index: number) => (index === 3 ? 0.012 : SWORD_TIMING.windup + SWORD_TIMING.beat);
+const swingEnd = (index: number) => swingStart(index) + (index === 3 ? SWORD_TIMING.release : SWORD_TIMING.swing);
+const cooled = (a: Act) => swingEnd(a.index) + (a.index === 3 ? SWORD_TIMING.releaseHold : SWORD_TIMING.cooldown);
+
+/** A click. During a cut or its cooldown it is kept (one), and cuts the moment the cooldown ends. */
+function cut() {
+  SWORD.frozen = false; inspecting = 0;
+  if (act && act.t < cooled(act)) { act.queued = true; return; }
+  if (act && act.index < 3) combo = (act.index + 1) % 3; else if (sinceCut > SWORD_TIMING.combo) combo = 0;
+  act = start(combo);
+}
+function release(power: number) { SWORD.frozen = false; inspecting = 0; act = start(3, power); combo = 0; sinceCut = 9; }
+
+/** Moves the blade on by `dt` real seconds. `moving`, `running`: the gait, 0 to 1. */
+export function swordStep(dt: number, gait: { moving: number; running: number; swing: number; bounce: number }, charge: number) {
+  const T = SWORD_TIMING, P = SWORD.preview, I = SWORD_IDLE, wipe = I.out + I.back + I.rest, cycle = wipe + I.flickFor;
+  if (P !== was) { was = P; previewClock = 0; act = undefined; SWORD.frozen = false; if (P === "idle") { idleClock = 0; still = 1; } }
+  if (P) {
+    previewClock -= dt;
+    if (P.startsWith("cut") && previewClock <= 0) { previewClock = 1.1; combo = Number(P[3]) - 1; act = start(combo); }
+    if (P === "release" && previewClock <= 0) { previewClock = 1.8; toFrame(SWORD_CHARGE.pose, SWORD.want); act = start(3, 1); }
+    charge = P === "charge" ? 1 : 0; gait = { moving: 0, running: 0, swing: 0, bounce: 0 };
+  }
+  SWORD.charge = charge; SWORD.stance = smooth((charge - 0.2) / 0.3);
+  // F: the blade-wipe at once, from its start, and played through once even on the move.
+  if (INSPECT.want && SPELL.current === ME && !act && charge <= 0) { inspecting = cycle; idleClock = 0; still = Math.max(still, 0.5); }
+  inspecting = act || charge > 0 ? 0 : Math.max(0, inspecting - dt);
+  // What it does when nothing else is asked: idle across the view when standing, ready when on the move.
+  still = P === "idle" ? 1 : inspecting > 0 || (gait.moving < 0.15 && !act && charge <= 0) ? Math.min(1, still + dt * (inspecting > 0 ? 4 : 1.6)) : Math.max(0, still - dt * 6);
+  const before_ = idleClock % cycle;
+  if (still <= 0) idleClock = 0; else idleClock += dt;
+  const c = idleClock % cycle, k = smooth(still);
+  toFrame(I.pose, rest);
+  // Now and then (every other round) the wrist turns slowly and the edge catches the light.
+  const second = Math.floor(idleClock / cycle) % 2 === 1, turning = second ? Math.sin(Math.PI * clamp01((c - 0.6) / 2.6)) ** 2 : 0; SWORD.turning = turning * k;
+  if (turning) aim(I.pose.rot.x - turning * 8, I.pose.rot.y + turning * 9, I.pose.rot.z - turning * I.turn, rest);
+  // Chiburi: a short lift, a snap out to the side, held a breath, and back.
+  if (c > wipe) {
+    const u = (c - wipe) / I.flickFor, much = u < 0.3 ? -0.18 * smooth(u / 0.3) : u < 0.42 ? -0.18 + 1.18 * ((u - 0.3) / 0.12) ** 2 : 1 - smooth((u - 0.62) / 0.38);
+    blend(rest, toFrame(I.flick, flickF), much, rest);
+    if (before_ < wipe + I.flickFor * 0.32 && c >= wipe + I.flickFor * 0.32 && k > 0.9) events.flick();
+  }
+  rest.at.y += Math.sin(idleClock * 1.5) * 0.004;
+  toFrame(SWORD_READY.walk, ready); toFrame(SWORD_READY.run, runF); blend(ready, runF, gait.running, ready);
+  ready.at.x += Math.cos(gait.swing) * 0.006 * gait.moving; ready.at.y -= gait.bounce * 0.012 * gait.moving;
+  blend(ready, rest, k, target);
+  // The left hand: out along the flat from the habaki, lifted off and back, a moment on the grip.
+  const out = clamp01(c / I.out), home = clamp01((c - I.out) / I.back);
+  SWORD.along = c < I.out ? I.from + (I.to - I.from) * smooth(out) : I.to + (I.from - I.to) * smooth(home);
+  const glideWant = act || charge > 0 || c > I.out + I.back ? 0 : k * smooth(c / 0.5) * (1 - 0.35 * Math.sin(Math.PI * home));
+  SWORD.glide += (glideWant - SWORD.glide) * (1 - Math.exp(-dt * (act || charge > 0 ? 30 : 7)));
+  // Gathering: drawn back, trembling.
+  if (SWORD.stance > 0) {
+    toFrame(SWORD_CHARGE.pose, swingA); blend(target, swingA, SWORD.stance, target);
+    const t = performance.now() / 1000, q = charge * charge; target.at.x += Math.sin(t * 47) * 0.0022 * q; target.at.y += Math.sin(t * 53 + 1) * 0.0022 * q;
+  }
+  SWORD.smearing = false; SWORD.squeeze = 0;
+  if (!act) sinceCut += dt;
+  if (act) {
+    const a = act, rate = SWORD.frozen ? 0 : FX.stop > 0 ? 0.12 : 1, before = a.t; a.t += dt * rate; sinceCut = 0;
+    const K = cutOf(a.index), from = swingStart(a.index), end = swingEnd(a.index), free = cooled(a), wind = a.index === 3 ? from : T.windup;
+    if (before < from && a.t >= from) events.swing(a.index);
+    // Into the start of the cut, and a beat held there, drawing back a hair.
+    if (a.t < from) { swung(K, -0.05 * clamp01((a.t - wind) / Math.max(1e-3, from - wind)), swingB); const x = clamp01(a.t / wind); blend(a.from, swingB, 1 - (1 - x) ** 3, SWORD.want); }
+    // The cut: slow to leave, then all of it at once, and a dead stop.
+    else if (a.t < end) { const x = (a.t - from) / (end - from); SWORD.smearing = true; swung(K, -0.05 + 1.05 * x ** 3, SWORD.want); }
+    else {
+      if (!a.hit) { a.hit = true; if (a.index === 3) events.release(a.power); else events.strike(a.index); }
+      // Stopped by the squeeze of the fists: a small shiver past the end, and it rests there.
+      const u = (a.t - end) / T.follow, over = u < 1 ? Math.sin(Math.PI * Math.min(1, u * 1.5)) * (1 - u) * 0.09 : 0;
+      SWORD.squeeze = u < 1 ? 1 - u : 0;
+      swung(K, 1 + over, SWORD.want);
+      if (a.t >= free) {
+        if (!a.ready) { a.ready = true; if (a.index < 3) events.ready(); }
+        if (a.queued && a.index < 3) { combo = (a.index + 1) % 3; act = start(combo); }
+        else { const s = (a.t - free) / T.settle; blend(SWORD.want, target, smooth(s), SWORD.want); if (s >= 1) act = undefined; }
+      }
+    }
+  } else if (dt > 0) blend(SWORD.want, target, 1 - Math.exp(-dt * (c > wipe && k > 0.9 ? 60 : 14)), SWORD.want);
+  return square(SWORD.want);
+}
+
+// ---------------------------------------------------------------- the hands on it
+
+type Rig = { group: THREE.Group; f: THREE.Vector3; p: THREE.Vector3; across: THREE.Vector3; wristRest: THREE.Vector3; palmRest: THREE.Vector3 };
+type Pose = Required<Fingers> & { at: THREE.Vector3; F: THREE.Vector3; P: THREE.Vector3; rot: THREE.Vector3; curl: number[]; spread: number; thumb: number; across: number };
+const m4 = new THREE.Matrix4(), X = v3(), Z = v3(), twist = new THREE.Quaternion(), twistE = new THREE.Euler();
+const own = frame(), lq = new THREE.Quaternion();
+/** The blade's own frame (y the blade, -z the edge) as a turn. */
+const turnOf = (f: Frame, out: THREE.Quaternion) => out.setFromRotationMatrix(m4.makeBasis(X.crossVectors(f.b, Z.copy(f.e).negate()), f.b, Z));
+/** How the blade lies in a hand's own model: out by the thumb, the edge the way the knuckles go. */
+function inHand(h: Rig) {
+  own.b.copy(h.across).negate(); own.b.addScaledVector(h.f, -own.b.dot(h.f)).normalize(); own.e.copy(h.f); square(own);
+  const a = SWORD_GRIP.angle; return turnOf(own, lq).multiply(twist.setFromEuler(twistE.set(a.x * DEG, a.y * DEG, a.z * DEG)));
+}
+/** Where the handle lies in a hand's model. */
+const fist = (h: Rig, out: THREE.Vector3) => out.copy(h.palmRest).sub(h.wristRest).multiplyScalar(SWORD_GRIP.palm.x).addScaledVector(h.p, SWORD_GRIP.palm.y).add(h.wristRest);
+const hq = new THREE.Quaternion(), bq = new THREE.Quaternion(), point = v3(), normal = v3(), wrist = v3(), wrist2 = v3(), local = v3(), gF = v3(), gP = v3(), gq = new THREE.Quaternion();
+const poses: Pose[] = [0, 1].map(() => ({ at: v3(), F: v3(), P: v3(), rot: v3(), curl: [0, 0, 0, 0], spread: 0, thumb: 0, across: 0, joints: [0, 1, 2, 3, 4].map(() => [0, 0, 0]), splay: [0, 0, 0, 0, 0], swing: 0 }));
+/** The wrist that puts the model's point `inModel` at `at` with the hand turned `q` (camera space). */
+const wristFor = (h: Rig, q: THREE.Quaternion, inModel: THREE.Vector3, at: THREE.Vector3, size: number, out: THREE.Vector3) => out.copy(h.wristRest).sub(inModel).multiplyScalar(size).applyQuaternion(q).add(at);
+/** The finger-by-finger layer of the grip, taken `k` of the way to the gliding hand's. */
+function layer(out: Pose, k: number) {
+  const a = SWORD_GRIP as Fingers, b = SWORD_IDLE as Fingers;
+  for (let d = 0; d < 5; d++) {
+    for (let j = 0; j < 3; j++) { const x = a.joints?.[d]?.[j] ?? 0; out.joints[d][j] = x + ((b.joints?.[d]?.[j] ?? 0) - x) * k; }
+    const s = a.splay?.[d] ?? 0; out.splay[d] = s + ((b.splay?.[d] ?? 0) - s) * k;
+  }
+  const w = a.swing ?? 0; out.swing = w + ((b.swing ?? 0) - w) * k;
+}
+
+/** The pose of the right (`side` 1) or left (-1) hand on the blade: its wrist in camera space, to be divided by the hands'
+ *  `apart` and `reach`, and fingers. The right goes where the motion asks; the left where the right has put the blade. */
+export function swordHand(side: number, h: Rig, size: number): Pose {
+  const out = poses[side > 0 ? 0 : 1], G = SWORD_GRIP, src = side > 0 ? SWORD.want : SWORD.held;
+  turnOf(src, bq); hq.copy(bq).multiply(gq.copy(inHand(h)).invert());
+  point.copy(src.at); if (side < 0) point.addScaledVector(src.b, -G.gap);
+  wristFor(h, hq, fist(h, local), point, size, wrist);
+  out.F.copy(h.f).applyQuaternion(hq); out.P.copy(h.p).applyQuaternion(hq);
+  for (let i = 0; i < 4; i++) out.curl[i] = G.curl[i] + SWORD.squeeze * 0.16; out.thumb = G.thumb + SWORD.squeeze * 0.1; out.across = G.across; out.spread = G.spread;
+  const g = side < 0 ? SWORD.glide : 0;
+  layer(out, smooth(g));
+  if (g > 0.001) {
+    const I = SWORD_IDLE;
+    // On the flat that faces the eye: two fingers laid across it from below, the palm to the blade.
+    point.copy(src.at).addScaledVector(src.b, G.hold + 0.04 + SWORD.along * G.length);
+    normal.crossVectors(src.b, src.e).normalize(); if (normal.dot(point) > 0) normal.negate();
+    point.addScaledVector(normal, I.off);
+    gP.copy(normal).negate();
+    gF.crossVectors(normal, src.b).normalize(); if (gF.y < 0) gF.negate(); gF.addScaledVector(src.b, 0.25).normalize();
+    // The wrist: back from the first two fingertips along the fingers, a little off the blade.
+    wrist2.copy(point).addScaledVector(gF, -0.158 * size).addScaledVector(normal, 0.012);
+    const k = smooth(g); wrist.lerp(wrist2, k); out.F.lerp(gF, k); out.P.lerp(gP, k);
+    for (let i = 0; i < 4; i++) out.curl[i] += (I.curl[i] - out.curl[i]) * k; out.thumb += (I.thumb - out.thumb) * k; out.across += (I.across - out.across) * k; out.spread += (I.spread - out.spread) * k;
+  }
+  out.at.copy(wrist); return out;
+}
+/** After the right hand is placed: where the blade in it is (camera space). */
+export function swordHeld(h: Rig, drawn: number) {
+  const size = h.group.scale.x, q = h.group.quaternion, H = SWORD.held;
+  fist(h, H.at).multiplyScalar(size).applyQuaternion(q).add(h.group.position);
+  hq.copy(q).multiply(inHand(h)); H.b.set(0, 1, 0).applyQuaternion(hq); H.e.set(0, 0, -1).applyQuaternion(hq); SWORD.shown = drawn;
+}
+
+// ---------------------------------------------------------------- what is drawn
+
+const facing = (): N => abs(dot(normalize(normalView as N), normalize((positionView as N).negate())));
+const still_ = <T extends THREE.Mesh>(m: T, order: number) => { m.onBeforeRender = () => {}; m.frustumCulled = false; m.renderOrder = order; m.castShadow = m.receiveShadow = false; m.userData.threeRTTraced = false; return m; };
+const basic = (additive: boolean, depthTest = false) => new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest, fog: false, side: THREE.DoubleSide, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
+
+const DEEP = new THREE.Color(), GLOW = new THREE.Color(), HOT = new THREE.Color();
+const uDeep = uniform(new THREE.Color()), uGlow = uniform(new THREE.Color()), uHot = uniform(new THREE.Color());
+const uCharge = uniform(0), uGlint = uniform(-1), uFlash = uniform(0);
+const deep: N = uDeep, glow: N = uGlow, hot: N = uHot;
+function palette(hue: number) {
+  DEEP.setHSL((hue - 14) / 360, 1, 0.3); GLOW.setHSL(hue / 360, 1, 0.5); HOT.setHSL((hue + 12) / 360, 1, 0.82);
+  (uDeep.value as THREE.Color).copy(DEEP); (uGlow.value as THREE.Color).copy(GLOW); (uHot.value as THREE.Color).copy(HOT);
+}
+
+/** The blade along +y from 0 (the guard) to 1 (the point), its edge toward -z, curved back; x and z in metres. */
+function bladeShape() {
+  const ROWS = 48, pos: number[] = [], uvs: number[] = [], index: number[] = [];
+  for (let i = 0; i <= ROWS; i++) {
+    const y = i / ROWS, tip = clamp01((y - 0.88) / 0.12), wide = 0.031 * (1 - 0.2 * y), spine = wide / 2, edge = -wide / 2 + wide * tip ** 1.7, ridge = spine - wide * 0.34 * (1 - tip), thick = 0.0042 * (1 - 0.35 * y) * (1 - tip * 0.9), bend = 0.042 * y ** 1.8;
+    for (const [x, z, u] of [[0, spine, 0], [thick, ridge, 0.34], [0, edge, 1], [-thick, ridge, 0.34], [0, spine, 0]]) { pos.push(x, y, z + bend); uvs.push(u, y); }
+    if (i) for (let k = 0; k < 4; k++) { const a = (i - 1) * 5 + k, b = i * 5 + k; index.push(a, b, b + 1, a, b + 1, a + 1); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2)); g.setIndex(index); g.computeVertexNormals(); return g;
+}
+function bladeMaterial() {
+  const m = basic(false), u: N = uv(), t: N = time, rim: N = pow(float(1).sub(facing()).clamp(0, 1), 1.6);
+  // The hamon: a wavy line of white heat along the edge's side; and the edge itself.
+  const wave: N = sin(u.y.mul(52)).mul(0.055).add(sin(u.y.mul(131).add(2)).mul(0.025)).add(0.66), line: N = exp(pow(u.x.sub(wave).mul(26), 2).negate()), keen: N = smoothstep(0.86, 1, u.x);
+  const run: N = pow(sin(u.y.mul(17).sub(t.mul(5))).mul(0.5).add(0.5), 8), fire: N = sin(u.y.mul(61).sub(t.mul(19)).add(u.x.mul(9))).mul(sin(u.y.mul(27).sub(t.mul(11)).sub(u.x.mul(5)))).mul(0.5).add(0.5);
+  const glint: N = exp(pow(u.y.sub(uGlint).mul(17), 2).negate());
+  m.colorNode = deep.mul(run.mul(0.5).add(0.35)).add(glow.mul(rim.mul(1.3).add(smoothstep(0.66, 1, u.x).mul(0.45)).add((uCharge as N).mul(fire.mul(1.5).add(0.25))))).add(hot.mul(line.mul(0.9).add(keen.mul(1.2)).add(glint.mul(5)).add((uCharge as N).mul(keen.add(line)).mul(0.7)).add((uFlash as N).mul(3))));
+  m.opacityNode = float(0.55).add(rim.mul(0.4)).add(line.mul(0.5)).add(keen).add(glint).add((uCharge as N).mul(0.3)).clamp(0, 1);
+  return m;
+}
+/** The handle: dark, translucent, wound in a diamond braid of light. */
+function wrapMaterial() {
+  const m = basic(false), u: N = uv(), rim: N = pow(float(1).sub(facing()).clamp(0, 1), 1.8);
+  const a: N = abs(fract(u.y.mul(8).add(u.x.mul(3))).sub(0.5)), b: N = abs(fract(u.y.mul(8).sub(u.x.mul(3))).sub(0.5)), braid: N = smoothstep(0.34, 0.5, a.max(b));
+  m.colorNode = deep.mul(0.08).add(glow.mul(rim.mul(1.1).add(braid.mul(0.35))));
+  m.opacityNode = float(0.72).add(rim.mul(0.28)).add(braid.mul(0.2)).clamp(0, 1);
+  return m;
+}
+function fittingMaterial() {
+  const m = basic(false), rim: N = pow(float(1).sub(facing()).clamp(0, 1), 1.4);
+  m.colorNode = deep.mul(0.3).add(glow.mul(rim.mul(2.2))).add(hot.mul(pow(rim, 5).mul(1.6)));
+  m.opacityNode = float(0.6).add(rim.mul(0.4)).clamp(0, 1); return m;
+}
+/** Soft cards of light, each with its own strength: flames off the blade, embers, sparks. */
+function motes(most: number, order: number, depthTest: boolean) {
+  const g = new THREE.PlaneGeometry(1, 1), fade = new THREE.InstancedBufferAttribute(new Float32Array(most), 1).setUsage(THREE.DynamicDrawUsage); g.setAttribute("aFade", fade);
+  const m = basic(true, depthTest), q: N = (uv() as N).sub(0.5).mul(2), soft: N = pow(float(1).sub(q.length()).clamp(0, 1), 1.6), a: N = attribute("aFade", "float");
+  m.colorNode = mix(deep.mul(1.6), glow.mul(2), a).add(hot.mul(pow(soft, 3).mul(1.8))); m.opacityNode = soft.mul(a);
+  const mesh = still_(new THREE.InstancedMesh(g, m, most), order); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < most; i++) mesh.setMatrixAt(i, zero);
+  const p = new Float32Array(most * 3), v = new Float32Array(most * 3), age = new Float32Array(most).fill(9), life = new Float32Array(most).fill(1), sx = new Float32Array(most), sy = new Float32Array(most), pull = new Float32Array(most);
+  let next = 0; const M = new THREE.Matrix4(), P = v3(), S = v3(), flat = new THREE.Quaternion();
+  return {
+    mesh,
+    put(x: number, y: number, z: number, vx: number, vy: number, vz: number, lasts: number, wide: number, high: number, fall = 0) { const k = next, j = k * 3; next = (next + 1) % most; p[j] = x; p[j + 1] = y; p[j + 2] = z; v[j] = vx; v[j + 1] = vy; v[j + 2] = vz; age[k] = 0; life[k] = lasts; sx[k] = wide; sy[k] = high; pull[k] = fall; },
+    /** `face`: the eye's turn (world space), or none for camera space. */
+    update(dt: number, face?: THREE.Quaternion) {
+      for (let i = 0; i < most; i++) {
+        const j = i * 3; age[i] += dt; const k = age[i] / life[i];
+        if (k >= 1) { mesh.setMatrixAt(i, M.makeScale(0, 0, 0)); fade.array[i] = 0; continue; }
+        v[j + 1] -= pull[i] * dt; p[j] += v[j] * dt; p[j + 1] += v[j + 1] * dt; p[j + 2] += v[j + 2] * dt;
+        const s = 1 - 0.55 * k; mesh.setMatrixAt(i, M.compose(P.set(p[j], p[j + 1], p[j + 2]), face ?? flat, S.set(sx[i] * s, sy[i] * s, 1))); fade.array[i] = Math.min(1, age[i] * 30 + 0.2) * (1 - k) ** 1.3;
+      }
+      mesh.instanceMatrix.needsUpdate = true; fade.needsUpdate = true;
+    },
+  };
+}
+/** The smear a cut leaves: a band between two curves, filled when it is cut. u along the swing, v from hilt to point. */
+const TRAIL = 30;
+function trail() {
+  const g = new THREE.BufferGeometry(), pos = new THREE.BufferAttribute(new Float32Array(TRAIL * 6), 3).setUsage(THREE.DynamicDrawUsage), uvs = new Float32Array(TRAIL * 4), index: number[] = [];
+  for (let i = 0; i < TRAIL; i++) { uvs.set([i / (TRAIL - 1), 0, i / (TRAIL - 1), 1], i * 4); if (i) { const a = i * 2 - 2; index.push(a, a + 1, a + 3, a, a + 3, a + 2); } }
+  g.setAttribute("position", pos); g.setAttribute("uv", new THREE.BufferAttribute(uvs, 2)); g.setIndex(index);
+  const head = uniform(0), fade = uniform(0), m = basic(true), u: N = uv(), behind: N = (head as N).sub(u.x);
+  // Only what the blade has passed, the newest brightest, thinned at its ends to a crescent, streaked along its way.
+  const shape: N = smoothstep(0, 0.02, behind).mul(float(1).sub(behind.mul(0.85)).clamp(0, 1)), band: N = smoothstep(float(1).sub(sin(u.x.mul(Math.PI).clamp(0, Math.PI))).mul(0.6), 0.9, u.y);
+  const streaks: N = sin(u.y.mul(61)).mul(sin(u.y.mul(23).add(u.x.mul(3)))).mul(0.3).add(0.8);
+  m.colorNode = mix(deep.mul(2), glow.mul(2.1), u.y).add(hot.mul(pow(u.y, 9).mul(2.4))); m.opacityNode = shape.mul(band).mul(streaks).mul(fade).clamp(0, 1);
+  return { mesh: still_(new THREE.Mesh(g, m), 1001), pos, head, fade, age: 9, swing: 0.06 };
+}
+/** A wave of sword qi: a crescent about 4 m across, seen from behind as an arc, its middle leading. */
+function waveShape() {
+  const N_ = 44, pos: number[] = [], uvs: number[] = [], index: number[] = [];
+  for (let i = 0; i <= N_; i++) {
+    const u = i / N_, a = (u - 0.5) * 2.5, thick = 1.0 * Math.sin(Math.PI * u) ** 0.8;
+    for (const [r, v] of [[2.1 - thick, 0], [2.1, 1]]) { pos.push(Math.sin(a) * r, (Math.cos(a) * r - 2.1) * 0.6 + 0.4, (1 - Math.cos(a)) * 1.3 + (1 - v) * thick * 0.7); uvs.push(u, v); }
+    if (i) { const k = i * 2 - 2; index.push(k, k + 1, k + 3, k, k + 3, k + 2); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2)); g.setIndex(index); return g;
+}
+function wave(shape: THREE.BufferGeometry) {
+  const fade = uniform(0), m = basic(true, true), u: N = uv(), t: N = time, ends: N = sin(u.x.mul(Math.PI)).clamp(0, 1);
+  const flame: N = sin(u.x.mul(47).add(u.y.mul(8)).sub(t.mul(31))).mul(sin(u.x.mul(23).sub(t.mul(17)).sub(u.y.mul(13)))).mul(0.5).add(0.5);
+  m.colorNode = deep.mul(2.5).add(glow.mul(pow(u.y, 1.6).mul(3.5).add(flame.mul(1.6)))).add(hot.mul(pow(u.y, 6).mul(7)));
+  m.opacityNode = pow(u.y, 0.75).add(flame.mul(0.35).mul(u.y)).mul(pow(ends, 0.45)).mul(fade).clamp(0, 1);
+  return { mesh: still_(new THREE.Mesh(shape, m), 1002), fade, on: false, gone: 0, power: 0, width: 1, pos: v3(), dir: v3(0, 0, -1), struck: new Set<Target>(), broke: 0 };
+}
+/** A ring of sparks where a cut lands. */
+function ring() {
+  const fade = uniform(0), m = basic(true), u: N = uv(), teeth: N = pow(sin(u.x.mul(Math.PI * 34)).mul(0.5).add(0.5), 3);
+  m.colorNode = glow.mul(3).add(hot.mul(teeth.mul(2.5))); m.opacityNode = fade.mul(teeth.mul(0.6).add(0.4));
+  return { mesh: still_(new THREE.Mesh(new THREE.RingGeometry(0.78, 1, 56, 1), m), 1003), fade, age: 9, at: v3() };
+}
+
+export async function sword(town: Town): Promise<System> {
+  const scene = town.scene, camera = town.camera as THREE.PerspectiveCamera;
+  const blade = still_(new THREE.Mesh(bladeShape(), bladeMaterial()), 996);
+  const handle = still_(new THREE.Mesh(new THREE.CylinderGeometry(0.0148, 0.0156, 0.255, 20, 1).translate(0, -0.1275, 0), wrapMaterial()), 995);
+  const fitting = fittingMaterial();
+  const guard = still_(new THREE.Mesh(new THREE.CylinderGeometry(0.037, 0.037, 0.007, 28), fitting), 997);
+  const ringOf = still_(new THREE.Mesh(new THREE.TorusGeometry(0.037, 0.0036, 8, 32).rotateX(Math.PI / 2), fitting), 997);
+  const habaki = still_(new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.03, 0.033).translate(0, 0.018, 0), fitting), 997);
+  const pommel = still_(new THREE.Mesh(new THREE.CylinderGeometry(0.0165, 0.0135, 0.018, 20).translate(0, -0.262, 0), fitting), 997);
+  const parts = [handle, blade, guard, ringOf, habaki, pommel];
+  const flames = motes(150, 1000, false), embers = motes(420, 1001, true);
+  const trails = [trail(), trail(), trail()], rings = [ring(), ring(), ring(), ring()];
+  const shape = waveShape(), waves = [0, 1, 2, 3].map(() => wave(shape));
+  for (const m of [...parts, flames.mesh, ...trails.map(t => t.mesh)]) { m.matrixAutoUpdate = false; m.matrix.makeScale(1e-4, 1e-4, 1e-4); scene.add(m); }
+  for (const m of [...waves.map(w => w.mesh), ...rings.map(r => r.mesh)]) { m.scale.setScalar(1e-4); scene.add(m); }
+  scene.add(embers.mesh);
+  const light = new THREE.PointLight(0xff8a20, 0, 16, 2); light.castShadow = false; scene.add(light);
+
+  const eye = camera.position, a = v3(), b = v3(), c = v3(), dir = v3(), q = new THREE.Quaternion(), camQ = new THREE.Quaternion(), S = v3(), P = v3(), f = frame(), held = frame();
+  let nextTrail = 0, nextRing = 0, flash = 0, flameClock = 0, emberClock = 0, full = false, tint = 0, before = performance.now();
+  /** The screen cut under way: seconds since the release (-1: none), its lines, and what has happened of it. */
+  const glass = { t: -1, fell: false, lines: 0, slowing: false };
+
+  /** Sparks where it lands. */
+  function sparks(at: THREE.Vector3, n: number, speed: number) {
+    for (let i = 0; i < n; i++) { a.set(rand(-1, 1), rand(-0.7, 1), rand(-1, 1)).normalize().multiplyScalar(speed * rand(0.3, 1)); const s = rand(0.012, 0.05); embers.put(at.x, at.y, at.z, a.x, a.y + 1, a.z, rand(0.18, 0.55), s, s, 8); }
+  }
+  function burstRing(at: THREE.Vector3) { const r = rings[nextRing]; nextRing = (nextRing + 1) % rings.length; r.age = 0; r.at.copy(at); }
+
+  events.swing = index => {
+    swordSwish(index);
+    const t = trails[nextTrail]; nextTrail = (nextTrail + 1) % trails.length; t.age = 0; t.swing = swingEnd(index) - swingStart(index);
+    const K = cutOf(index), L = SWORD_GRIP.length, inner = 1.02 - Math.min(1.1, 0.75 * SWORD_FEEL.smear);
+    for (let i = 0; i < TRAIL; i++) {
+      swung(K, i / (TRAIL - 1), f);
+      for (let v = 0; v < 2; v++) { a.copy(f.at).addScaledVector(f.b, SWORD_GRIP.hold + L * (v ? 1.06 : inner)); t.pos.setXYZ(i * 2 + v, a.x, a.y, a.z); }
+    }
+    t.pos.needsUpdate = true; FX.busy = Math.max(FX.busy, 1);
+    // The eye goes with the cut and springs back.
+    const n = SWORD_FEEL.nudge * DEG, way = [[1, -0.5, 1], [-1, 0.5, -1], [1, 0, 0.6], [1.3, -0.2, 1.2]][index];
+    FX.kick.yaw = way[0] * n * 0.6; FX.kick.pitch = way[1] * n * 0.6; FX.kick.age = 0; FX.tip.roll = way[2] * n; FX.tip.age = 0;
+    FX.punch.fov = index === 3 ? 7 : 2.6; FX.punch.age = 0;
+  };
+  events.flick = () => { if (SPELL.current === ME && !SWORD.preview) swordSwish(1); };
+
+  events.strike = index => {
+    if (SWORD.preview || SWORD.frozen) return;
+    camera.getWorldDirection(dir); const flat = Math.hypot(dir.x, dir.z) || 1, fx = dir.x / flat, fz = dir.z / flat;
+    let struck = false, killed = false, near = Infinity;
+    for (const t of TARGETS.slice()) {
+      if (!t.alive) continue; const dx = t.at.x - eye.x, dz = t.at.z - eye.z, d = Math.hypot(dx, dz);
+      if (d - t.reach * 0.5 > 3 || Math.abs(t.at.y - eye.y) > 2.2 || (d > 0.6 && (dx * fx + dz * fz) / d < 0.5)) continue;
+      const at = t.at.clone(); at.x -= dx / (d || 1) * 0.35; at.z -= dz / (d || 1) * 0.35; at.y += rand(-0.2, 0.3);
+      t.struck(0.25, at, eye.clone()); if (!t.alive) killed = true; sparks(at, 44, 6.5); burstRing(at); struck = true; near = Math.min(near, d);
+      hit(eye, at, 0.5, SWORD_FEEL.hitStop, 10); flash = Math.max(flash, 70); light.position.copy(at);
+    }
+    // And what of the street is within its reach.
+    a.copy(eye).addScaledVector(dir, 2); FX.breakAt?.(a.clone(), 0.8, 0.2);
+    if (struck) { swordClank(); FX.lunge = Math.max(0, Math.min(SWORD_TIMING.lunge, near - 1.1)); uFlash.value = 0.5; if (index === 2 || killed) impact(2, undefined, 0.8); }
+  };
+  events.ready = () => { if (!SWORD.preview) document.querySelector("#hud .h-slot:nth-child(4)")?.animate([{ filter: "brightness(2.6)", transform: "scale(1.09)" }, { filter: "brightness(1)", transform: "none" }], { duration: 220, easing: "ease-out" }); };
+
+  /** Sends a wave out along the view, rolled `roll` radians. */
+  function launch(power: number, roll: number, width: number) {
+    const w = waves.find(x => !x.on) ?? waves[0]; camera.getWorldDirection(w.dir);
+    camera.getWorldQuaternion(q); w.mesh.quaternion.copy(q).multiply(camQ.setFromAxisAngle(a.set(0, 0, 1), roll));
+    w.pos.copy(eye).addScaledVector(w.dir, 1.4).y -= 0.2; w.on = true; w.gone = 0; w.power = power; w.width = width; w.struck.clear(); w.broke = 0;
+  }
+  events.release = power => {
+    const whole = power >= 0.99;
+    if (whole) { launch(1, 0.62, 1); launch(1, -0.62, 1); } else launch(power, 0.2, 0.7 + 0.3 * power);
+    FX.shake = Math.min(1, FX.shake + (whole ? 0.6 : 0.22 + 0.15 * power)); FX.stop = Math.max(FX.stop, whole ? 0.12 : 0.03); FX.busy = Math.max(FX.busy, 2.5);
+    uFlash.value = 1; flash = whole ? 260 : 120; a.copy(eye).addScaledVector(camera.getWorldDirection(dir), 1.5); light.position.copy(a);
+    GLASS_WARP.flash.value = whole ? 0.8 : 0.25 * power;
+    if (whole) { impact(4, undefined, 1); shatter(); }
+  };
+
+  /** The screen is cut: slashes at random angles, then it breaks along them. */
+  function shatter() {
+    const n = Math.max(1, Math.min(8, Math.round(SWORD_GLASS.cuts))), aspect = camera.aspect, turn = rand(0, Math.PI);
+    for (let i = 0; i < 8; i++) {
+      // Angles spread round the half turn and taken out of order, so that no two lie on top of one another.
+      const angle = turn + ((i * 3) % n + rand(-0.35, 0.35)) / n * Math.PI;
+      (GLASS_WARP.lines[i].value as THREE.Vector4).set(rand(-0.3, 0.3) * aspect, rand(-0.26, 0.26), -Math.sin(angle), Math.cos(angle));
+    }
+    glass.t = 0; glass.fell = false; glass.lines = n;
+  }
+  function breaking(real: number) {
+    if (glass.t < 0) return;
+    const was_ = glass.t; glass.t += real; const t = glass.t, G = SWORD_GLASS, begin = 0.1, each = 0.028, broke = begin + glass.lines * each + 0.03, fall = broke + G.hold, end = fall + 0.24;
+    const count = Math.max(0, Math.min(glass.lines, (t - begin) / each));
+    for (let i = 0; i < glass.lines; i++) if (was_ < begin + i * each && t >= begin + i * each) swordGlass(i === 0 ? 0.5 : 0.25);
+    const apart = t < broke ? 0 : 1 - Math.exp(-(t - broke) * 28), falling = smooth((t - fall) / 0.24);
+    GLASS_WARP.count.value = t < end ? count : 0;
+    GLASS_WARP.split.value = apart * G.split * (1 + falling * 0.8); GLASS_WARP.fall.value = falling; GLASS_WARP.strength.value = G.strength;
+    if (was_ < broke && t >= broke) { swordGlass(1); FX.shake = Math.min(1, FX.shake + 0.25); }
+    if (t > begin && t < fall) { FX.slow = 0.85; glass.slowing = true; } else if (glass.slowing) { FX.slow = 0; glass.slowing = false; }
+    // As the shards fall, all in view within 25 m take it.
+    if (!glass.fell && t >= fall) {
+      glass.fell = true; camera.getWorldDirection(dir); let any = false;
+      for (const k of TARGETS.slice()) {
+        if (!k.alive) continue; b.subVectors(k.at, eye); const d = b.length(); if (d > 25 || (d > 2 && b.dot(dir) / d < 0.5)) continue;
+        const at = k.at.clone(); sparks(at, 40, 7); burstRing(at); any = true; k.struck(1, at, eye.clone()); hit(eye, at, 0.5, 0.06, 30);
+      }
+      if (any) impact(4, undefined, 1);
+      swordClank();
+    }
+    if (t >= end) { glass.t = -1; GLASS_WARP.count.value = 0; GLASS_WARP.split.value = 0; GLASS_WARP.fall.value = 0; GLASS_WARP.flash.value = 0.75; }
+  }
+
+  FX.casts.push(power => { if (SPELL.current !== ME) return; if (power < 0.25) cut(); else release(power); });
+  /* For testing. */ (globalThis as any).NEON_SWORD = { SWORD, waves, glass: shatter, cut, release, GLASS: SWORD_GLASS, FEEL: SWORD_FEEL, TIMING: SWORD_TIMING,
+    state: () => ({ act: act && { index: act.index, t: act.t, queued: act.queued }, combo, glass: glass.t, idle: idleClock }),
+    /** Holds the cut `index` (0 to 2, 3 the release) at `t` seconds of it, with its smear; false to let go. */
+    freeze: (index: number | false, t = 0) => { if (index === false) { SWORD.frozen = false; act = undefined; for (const x of trails) x.age = 9; return; } act = start(index, 1); act.hit = true; act.t = t; SWORD.frozen = true; for (const x of trails) x.age = 9; if (t >= swingStart(index)) { events.swing(index); trails[(nextTrail + trails.length - 1) % trails.length].age = Math.min(t, swingEnd(index) + 0.02) - swingStart(index); } },
+    /** Jumps the idle loop to `t` seconds. */ idle: (t: number) => { idleClock = t; still = 1; } };
+
+  /** Puts a mesh of the view at `at`, turned `turn`, scaled. */
+  const put = (m: THREE.Mesh, at: THREE.Vector3, turn: THREE.Quaternion, x: number, y: number, z: number) => { m.matrix.compose(at, turn, S.set(x, y, z)).premultiply(camera.matrixWorld); m.matrixWorldNeedsUpdate = true; };
+  const park = (m: THREE.Mesh) => { m.matrix.makeScale(1e-4, 1e-4, 1e-4); m.matrixWorldNeedsUpdate = true; };
+  const inView = (m: THREE.Mesh) => { m.matrix.copy(camera.matrixWorld); m.matrixWorldNeedsUpdate = true; };
+
+  // Just before the picture is taken: the heat over the blade (over what the fires have set), and the warped air along the
+  // smears and behind the waves.
+  const heat = { on: false, at: new THREE.Vector2(), much: 0 };
+  const p0 = v3(), p1 = v3(), e0 = v3(), e1 = v3(); let used = 0;
+  /** A world point on the picture (x in heights of it, y down) and its depth (z). */
+  const onScreen = (world: THREE.Vector3, out: THREE.Vector3) => { out.copy(world).applyMatrix4(camera.matrixWorldInverse); const depth = -out.z; if (depth < 0.15) return false; out.applyMatrix4(camera.projectionMatrix); out.set((out.x + 1) / 2 * camera.aspect, (1 - out.y) / 2, depth); return true; };
+  const slice = (from: THREE.Vector3, to: THREE.Vector3, k0: number, k1: number, wide: number) => {
+    if (used >= SWORD_SLICES.length || k0 + k1 <= 0.01 || !onScreen(from, e0) || !onScreen(to, e1)) return;
+    const half = (depth: number) => Math.min(0.09, wide / (depth * 2 * Math.tan(camera.fov * DEG / 2)));
+    SWORD_SLICES[used].line.value.set(e0.x, e0.y, e1.x, e1.y); SWORD_SLICES[used].look.value.set(k0, k1, half(e0.z), half(e1.z)); used++;
+  };
+  FX.frame.push(() => {
+    if (heat.on) { (WARP.heat.value as THREE.Vector2).copy(heat.at); WARP.heatAmount.value = heat.much; WARP.heatSize.value = 0.22; }
+    used = 0; const W = SWORD_FEEL.warp;
+    if (W > 0) {
+      for (const t of trails) {
+        const head = t.head.value as number, much = (t.fade.value as number) * W; if (much <= 0.01) continue;
+        const at = (s: number, out: THREE.Vector3) => out.fromBufferAttribute(t.pos, Math.round(clamp01(s) * (TRAIL - 1)) * 2 + 1).applyMatrix4(camera.matrixWorld);
+        const top = Math.min(1, head);
+        for (let k = 0; k < 4; k++) slice(at(top * k / 4, p0), at(top * (k + 1) / 4, p1), much * (0.3 + 0.17 * k), much * (0.47 + 0.17 * k), 0.03);
+      }
+      for (const w of waves) {
+        if (!w.on) continue; const size = w.mesh.scale.x, much = (w.fade.value as number) * W * 1.2;
+        const at = (u: number, out: THREE.Vector3) => { const g = (u - 0.5) * 2.5; return out.set(Math.sin(g) * 2.1, (Math.cos(g) - 1) * 1.26 + 0.4, (1 - Math.cos(g)) * 1.3 + 0.5).multiplyScalar(size).applyQuaternion(w.mesh.quaternion).add(w.pos); };
+        for (let k = 0; k < 4; k++) slice(at(k / 4, p0), at((k + 1) / 4, p1), much, much, 0.3 * size);
+      }
+    }
+    for (let i = used; i < SWORD_SLICES.length; i++) SWORD_SLICES[i].look.value.set(0, 0, 0.01, 0.01);
+  });
+
+  return {
+    update(dt: number, g: Game) {
+      const now = performance.now(), passed = Math.min(0.05, (now - before) / 1000); before = now;
+      const real = g.paused && !PREVIEW.state ? 0 : passed, mine = SPELL.current === ME; if (!mine) SWORD.shown = 0; const shown = SWORD.shown;
+      camera.updateMatrixWorld(); palette(SWORD_GRIP.hue); light.color.copy(GLOW);
+      const charge = mine ? SWORD.charge : 0, stance = mine ? SWORD.stance : 0, much = stance * charge;
+      uCharge.value = much; uFlash.value = (uFlash.value as number) > 0.002 ? (uFlash.value as number) * Math.exp(-real * 9) : 0;
+      uGlint.value = SWORD.turning > 0.05 ? SWORD.turning * 1.3 - 0.15 : -1;
+      swordHum(SWORD.preview || g.paused || stance <= 0 ? 0 : charge);
+      if (charge >= 1 && !full && !SWORD.preview) { full = true; chime(1); FX.shake = Math.min(1, FX.shake + 0.1); uFlash.value = 0.8; } if (charge < 0.5) full = false;
+      // The hands take the blade's colour; the screen's edges warm and close in.
+      const fading = tint > 0; tint = shown > 0.01 ? shown * (0.65 + 0.3 * charge) : Math.max(0, tint - real * 3);
+      if (tint > 0.01 && (mine || TINT.amount < tint)) { TINT.amount = tint; TINT.a.copy(GLOW).multiplyScalar(0.7); TINT.b.copy(HOT); } else if (fading && mine) TINT.amount = 0;
+      WARP.warm.value = much;
+
+      // The blade, in the hand (it grows out of the fist as it is taken up).
+      copy(SWORD.held, held); square(held);
+      if (shown > 0.01) {
+        turnOf(held, q); const L = SWORD_GRIP.length, grown = smooth(shown), W = SWORD_GRIP.width;
+        a.copy(held.at).addScaledVector(held.b, SWORD_GRIP.hold);
+        // In the swing itself the smear stands for the blade.
+        if (SWORD.smearing) park(blade); else put(blade, a, q, W, L * grown, W);
+        for (const m of [guard, ringOf, habaki, handle, pommel]) put(m, a, q, grown, 1, grown);
+        inView(flames.mesh);
+      } else { for (const m of parts) park(m); park(flames.mesh); }
+      // Flames of qi off the blade: a few always, many as it gathers.
+      if (shown > 0.9 && real > 0 && !SWORD.smearing) {
+        flameClock += real * (7 + 170 * much);
+        for (; flameClock >= 1; flameClock--) {
+          const s = Math.random() * SWORD_GRIP.length;
+          a.copy(held.at).addScaledVector(held.b, SWORD_GRIP.hold + s).addScaledVector(held.e, rand(-0.022, 0.008));
+          const wide = rand(0.006, 0.014) + 0.016 * much * Math.random();
+          flames.put(a.x, a.y, a.z, rand(-0.03, 0.03), rand(0.04, 0.12) + 0.22 * much, rand(-0.02, 0.02), rand(0.22, 0.5), wide, wide * rand(1.6, 3.2));
+        }
+      }
+      flames.update(real);
+      for (const t of trails) {
+        if (!SWORD.frozen) t.age += real * (FX.stop > 0 ? 0.3 : 1);
+        const x = clamp01(t.age / t.swing), after = Math.max(0, t.age - t.swing);
+        t.head.value = x ** 3 + after * 1.4; t.fade.value = t.age < 9 && after < SWORD_TIMING.trail ? 1 - after / SWORD_TIMING.trail : 0;
+        if ((t.fade.value as number) > 0) inView(t.mesh); else park(t.mesh);
+      }
+      camera.getWorldQuaternion(camQ);
+      for (const r of rings) {
+        r.age += real * (FX.stop > 0 ? 0.35 : 1); const k = r.age / 0.24;
+        if (k >= 1) { r.mesh.scale.setScalar(1e-4); r.fade.value = 0; continue; }
+        r.mesh.position.copy(r.at); r.mesh.quaternion.copy(camQ); r.mesh.scale.setScalar(0.08 + 0.75 * (1 - (1 - k) ** 3)); r.fade.value = (1 - k) ** 1.4;
+      }
+
+      // Waves in flight, on the world's time.
+      let lit = false;
+      for (const w of waves) {
+        if (!w.on) { w.mesh.scale.setScalar(1e-4); w.fade.value = 0; continue; }
+        const step_ = 40 * dt, from = c.copy(w.pos); w.pos.addScaledVector(w.dir, step_); w.gone += step_;
+        const size = w.width * Math.min(1, 0.35 + w.gone / 5), half = 1.95 * size;
+        if (dt > 0) for (const t of TARGETS.slice()) {
+          if (!t.alive || w.struck.has(t)) continue; a.subVectors(t.at, from); const along = a.dot(w.dir); if (along < -0.8 || along > step_ + 0.8) continue;
+          a.addScaledVector(w.dir, -along); if (a.length() > half + t.reach) continue;
+          w.struck.add(t); const at = t.at.clone(); t.struck(w.power, at, eye.clone()); sparks(at, 30 + Math.round(30 * w.power), 7); burstRing(at); swordClank();
+          hit(eye, at, 0.35 + 0.35 * w.power, 0.03 + 0.04 * w.power, 25); flash = Math.max(flash, 160);
+          if (w.power >= 0.99) { b.copy(at).project(camera); impact(3, new THREE.Vector2((b.x + 1) / 2, (1 - b.y) / 2)); }
+        }
+        w.broke -= step_; if (w.broke <= 0 && dt > 0) { w.broke = 3; FX.breakAt?.(w.pos.clone(), 1.2 * size, w.power); }
+        // Embers shed along its arc.
+        emberClock += dt * 260 * size;
+        for (; emberClock >= 1; emberClock--) {
+          const u = rand(-1.2, 1.2), r = 2.1 * size; a.set(Math.sin(u) * r, ((Math.cos(u) - 1) * 1.26 + 0.4) * size, (1 - Math.cos(u)) * 1.3 * size).applyQuaternion(w.mesh.quaternion).add(w.pos);
+          const s = rand(0.02, 0.09); embers.put(a.x, a.y, a.z, w.dir.x * rand(1, 6) + rand(-0.8, 0.8), rand(-0.4, 1.4), w.dir.z * rand(1, 6) + rand(-0.8, 0.8), rand(0.25, 0.8), s, s, 1.5);
+        }
+        w.mesh.position.copy(w.pos); w.mesh.scale.setScalar(size); w.fade.value = Math.min(1, (40 - w.gone) / 8);
+        if (!lit) { light.position.copy(w.pos); flash = Math.max(flash, 90); lit = true; }
+        if (w.gone >= 40) w.on = false;
+      }
+      embers.update(dt, camQ);
+      breaking(real);
+      GLASS_WARP.flash.value = (GLASS_WARP.flash.value as number) > 0.004 ? (GLASS_WARP.flash.value as number) * Math.exp(-real * 13) : 0;
+
+      flash *= Math.exp(-real * 7); const glowing = shown > 0.01 ? 0.3 + 1.8 * much : 0;
+      if (glowing > flash) light.position.copy(held.at).addScaledVector(held.b, 0.3).applyMatrix4(camera.matrixWorld);
+      light.intensity = Math.max(flash, glowing);
+      heat.on = shown > 0.5 && much > 0.02;
+      if (heat.on) { P.copy(held.at).addScaledVector(held.b, SWORD_GRIP.hold + SWORD_GRIP.length * 0.5).applyMatrix4(camera.matrixWorld).project(camera); heat.at.set((P.x + 1) / 2, (1 - P.y) / 2); heat.much = 1.6 * much; }
+    },
+  };
+}

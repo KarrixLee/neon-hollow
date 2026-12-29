@@ -131,3 +131,27 @@ export function splash(distance: number, power = 0) {
   rush(t, 0.5 + 0.5 * power, "lowpass", 2600, 300, (0.6 + 0.8 * power) * k); rush(t + 0.02, 0.7 + 0.4 * power, "highpass", 3500, 1800, (0.2 + 0.25 * power) * k, 0.06);
   for (let i = 0; i < 4 + Math.round(8 * power); i++) plink(t + 0.08 + Math.random() * (0.4 + 0.4 * power), 600 + Math.random() * 1400, 0.07 * k * Math.random());
 }
+
+// --- Spirit Blade ---
+/** The blade through the air; the release (3) is bigger. */
+export function swordSwish(index = 0) {
+  const c = audio(); if (!c) return; const t = c.currentTime, big = index === 3, pitch = [1, 1.18, 0.86, 0.7][index] ?? 1;
+  rush(t, big ? 0.3 : 0.11, "bandpass", 1600 * pitch, 7200 * pitch, big ? 1.1 : 0.9, 0.025, 2.4); rush(t + 0.015, big ? 0.6 : 0.09, "highpass", 6000, 2600, big ? 0.7 : 0.35, 0.006);
+  if (big) { thump(t, 140, 30, 1.2, 0.55); rush(t + 0.02, 0.9, "lowpass", 1400, 100, 0.8, 0.01); clang(t, 1240, 0.12, 0.7); }
+}
+/** Steel finds its mark. */
+export function swordClank() { const c = audio(); if (!c) return; const t = c.currentTime; clang(t, 820 + Math.random() * 120, 0.2, 0.28); clang(t + 0.012, 2150, 0.08, 0.18); thump(t, 130, 48, 0.55, 0.16); rush(t, 0.06, "highpass", 6000, 3000, 0.5, 0.002); }
+/** A pane cut, or coming apart. */
+export function swordGlass(much = 1) {
+  const c = audio(); if (!c) return; const t = c.currentTime; rush(t, 0.05 + 0.2 * much, "highpass", 7500, 3500, 0.25 + 0.5 * much, 0.002);
+  for (let i = 0; i < Math.round(1 + 7 * much); i++) clang(t + Math.random() * 0.12 * much, 1800 + Math.random() * 3200, 0.02 + 0.04 * much, 0.12);
+  if (much >= 1) thump(t, 90, 26, 0.9, 0.5);
+}
+/** The hum of the qi gathering: two tones that rise with the charge and beat against each other; 0 stops it. */
+let blade: { a: OscillatorNode; b: OscillatorNode; gain: GainNode } | undefined;
+export function swordHum(level: number) {
+  if (level <= 0) { if (blade && ctx) { blade.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.03); blade.a.stop(ctx.currentTime + 0.2); blade.b.stop(ctx.currentTime + 0.2); blade = undefined; } return; }
+  const c = audio(); if (!c || !out) return;
+  if (!blade) { const a = c.createOscillator(), b = c.createOscillator(), gain = c.createGain(), low = c.createBiquadFilter(); a.type = "sawtooth"; b.type = "triangle"; low.type = "lowpass"; low.frequency.value = 1800; gain.gain.value = 0; a.connect(low); b.connect(low); low.connect(gain).connect(out); a.start(); b.start(); blade = { a, b, gain }; }
+  const t = c.currentTime; blade.a.frequency.setTargetAtTime(90 + level * 300, t, 0.04); blade.b.frequency.setTargetAtTime((90 + level * 300) * 1.5 + 3 + level * 9, t, 0.04); blade.gain.gain.setTargetAtTime(0.04 + level * 0.14, t, 0.04);
+}

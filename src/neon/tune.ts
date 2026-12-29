@@ -9,6 +9,7 @@ import { world } from "../material.ts";
 import { STUDIO, BRACE, CARD_BACK, CARD_CATCH, CARD_CHEST, CARD_COCK, CARD_FOLLOW, CARD_SWEEP, CARD_FANNED, CARD_THROW, CARD_TOSS, CARD_TWIRL, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, SPEAR_THROW, fingerLayer, type Fingers } from "./hands.ts";
 import { BURST, CARD, CARD_FAN, CARD_GRAB, CARD_KEYS, CARD_MOTION, FLOURISH, flourishMarks, throwRelease, throwSeconds } from "./cards.ts";
 import { SPELL } from "./fx.ts";
+import { SWORD, SWORD_CHARGE, SWORD_CUTS, SWORD_FEEL, SWORD_GLASS, SWORD_GRIP, SWORD_IDLE, SWORD_READY, SWORD_TIMING } from "./sword.ts";
 import type { Town } from "../town.ts";
 
 /** Our own night: darker than TokyoRT's photographic one, with rain that shows mostly where light catches it. */
@@ -84,6 +85,19 @@ export const POSES: [name: string, title: string, pose: Pose, fields: Field[]][]
 ];
 /* A hand pose's finger-by-finger sliders (hands.ts's Fingers). */
 const DIGITS = ["Thumb", "Index", "Middle", "Ring", "Pinky"], JOINTS = ["base", "middle", "tip"], BEND: Range = [-0.6, 1.6, 0.01], SIDE: Range = [-0.6, 0.6, 0.01], SWUNG: Range = [-1, 1, 0.01];
+/** A place of the sword: where the fist holds it, and how the blade stands. */
+const BLADE = (key: string, what: string): Field[] => [[`${key}.at`, `${what}: grip (camera space, m)`, [[-0.4, 0.4, 0.005], [-0.4, 0.15, 0.005], [-0.7, -0.2, 0.005]], XYZ], [`${key}.rot`, `${what}: blade (degrees)`, [-180, 180, 1], ["Lean forward", "Lean right", "Turn (edge)"]]];
+const sword = (name: string, title: string, pose: object, fields: Field[]): [string, string, Pose, Field[]] => [name, title, pose as Pose, fields];
+POSES.push(
+  sword("swordGrip", "Spirit Blade: grip and blade", SWORD_GRIP, [["angle", "Blade's angle in the fist (degrees)", [-90, 90, 1], ["Tilt", "Turn", "Roll"]], ["palm", "Handle in the hand", [[0, 1.3, 0.01], [-0.02, 0.08, 0.002], [0, 1, 0.01]], ["Wrist→palm", "Off palm", "(unused)"]], ["hold", "Right fist below the guard (m)", [0.03, 0.2, 0.002]], ["gap", "Left fist below the right (m)", [0.06, 0.2, 0.005]], ["length", "Blade length (m)", [0.4, 1, 0.01]], ["width", "Blade width", [0.5, 2, 0.05]], ["hue", "Colour (hue)", [0, 60, 1]], ...FINGERS]),
+  sword("swordIdle", "Spirit Blade: idle and the left hand", SWORD_IDLE, [...BLADE("pose", "Standing"), ["from", "Glide from (share of blade)", [0, 1, 0.01]], ["to", "Glide to", [0, 1, 0.01]], ["off", "Fingers off the flat (m)", [0, 0.08, 0.002]], ["out", "Glide out (s)", [0.5, 8, 0.1]], ["back", "Way back (s)", [0.3, 5, 0.1]], ["rest", "On the grip (s)", [0, 5, 0.1]], ["turn", "Wrist turn (degrees)", [-180, 180, 1]], ...BLADE("flick", "Chiburi flick to"), ["flickFor", "Chiburi (s)", [0.4, 3, 0.05]], ["curl", "Gliding hand: fingers", CURL, ["Index", "Middle", "Ring", "Pinky"]], ["thumb", "Gliding hand: thumb", [0, 1.4, 0.01]]]),
+  sword("swordReady", "Spirit Blade: ready (walking, running)", SWORD_READY, [...BLADE("walk", "Walking"), ...BLADE("run", "Running")]),
+  ...SWORD_CUTS.map((c, i) => sword(`swordCut${i + 1}`, `Spirit Blade: cut ${i + 1} (${["kesa-giri", "kiri-age", "yoko-giri"][i]})`, c, [...BLADE("from", "Start"), ...BLADE("to", "End"), ["bow", "Leans forward halfway (degrees)", [-90, 120, 1]]])),
+  sword("swordCharge", "Spirit Blade: charge stance and release", SWORD_CHARGE, [...BLADE("pose", "Charge"), ...BLADE("end", "Release ends"), ["bow", "Release leans forward halfway (degrees)", [-90, 120, 1]]]),
+  sword("swordTiming", "Spirit Blade: timing", SWORD_TIMING, [["swing", "Swing speed: seconds a swing takes", [0.03, 0.2, 0.005]], ["cooldown", "Cooldown between cuts (s)", [0.1, 0.8, 0.01]], ["windup", "Wind-up (s)", [0.01, 0.3, 0.005]], ["beat", "Beat held before the swing (s)", [0, 0.2, 0.005]], ["follow", "Recoil (s)", [0.02, 0.6, 0.01]], ["settle", "Way back (s)", [0.05, 1, 0.01]], ["combo", "Combo waits (s)", [0.2, 2, 0.05]], ["release", "Release swing (s)", [0.03, 0.2, 0.005]], ["releaseHold", "Release hold (s)", [0, 1, 0.01]], ["trail", "Smear fades (s)", [0.03, 0.6, 0.01]], ["lunge", "Lunge on a hit (m)", [0, 3, 0.1]]]),
+  sword("swordFeel", "Spirit Blade: impact", SWORD_FEEL, [["hitStop", "Hit-stop (s)", [0, 0.2, 0.005]], ["nudge", "Camera nudge (degrees)", [0, 8, 0.1]], ["smear", "Smear width", [0.2, 1.4, 0.05]], ["warp", "Warped air", [0, 3, 0.05]]]),
+  sword("swordGlass", "Spirit Blade: screen cut (full charge)", SWORD_GLASS, [["cuts", "Cuts", [3, 8, 1]], ["split", "Shards part", [0, 3, 0.05]], ["hold", "Hang (s)", [0, 1.5, 0.01]], ["strength", "Strength", [0, 2, 0.05]]]),
+);
 const AXES = ["x", "y", "z"] as const;
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 const list = (x: any[]): any[] => x.map(c => (Array.isArray(c) ? list(c) : r3(c)));
@@ -148,7 +162,7 @@ export function tune(town: Town) {
     for (const k of keys) slider(box, RANGES[k][0], RANGES[k].slice(1) as Range, () => look[k], x => { look[k] = x; apply(); show(); });
   });
   // Holding the hands in one state while they are tuned: the pause menu steps aside so they can be seen.
-  const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state, shown?: HTMLButtonElement) => { PREVIEW.state = state; if (!state) { CARD.scrub = -1; CARD.moment = -1; CARD.looping = false; } const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", shown ? b === shown : !state && b.dataset.state === ""); };
+  const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state, shown?: HTMLButtonElement) => { PREVIEW.state = state; if (!state) SWORD.preview = ""; if (!state) { CARD.scrub = -1; CARD.moment = -1; CARD.looping = false; } const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", shown ? b === shown : !state && b.dataset.state === ""); };
   /** The scrub slider's value, and where in the flourish each of its poses is seen. */
   let scrub = 0; const at = (name: string) => { const m = flourishMarks(); return name === "cardToss" ? m.toss * 0.98 : name === "cardCatch" ? (m.catch + m.twirl) / 2 : name === "cardTwirl" ? m.twirl + (m.back - m.twirl) * 0.65 : m.back + (m.settle - m.back) * 0.84; };
   /** Holds a throw at a section's own moment, or runs it on and on. */
@@ -176,8 +190,16 @@ export function tune(town: Town) {
     const box = section(title);
     const row = document.createElement("div"); row.className = "preview"; row.append(Object.assign(document.createElement("i"), { textContent: "Hold the hands:" }));
     const cards = pname.startsWith(CARD_SECTION), flourish = ["cardToss", "cardCatch", "cardTwirl", "cardBack"].includes(pname);
+    if (pname.startsWith("sword")) {
+      row.firstChild!.textContent = "Show:";
+      for (const [label, what] of [["Off", ""], ["Idle", "idle"], ["Cut 1", "cut1"], ["Cut 2", "cut2"], ["Cut 3", "cut3"], ["Charge", "charge"], ["Release", "release"]]) {
+        const b = button(label, () => { if (what) SPELL.current = 3; SWORD.preview = what; CARD.scrub = CARD.moment = -1; hold(what ? "hold" : "", b); });
+        b.dataset.state = what; holds.push(b); row.append(b);
+      }
+      if (pname === "swordGlass") row.append(button("Cut the screen", () => (globalThis as any).NEON_SWORD?.glass()));
+    }
     const burst = pname === "cardBurst", states: [string, typeof PREVIEW.state][] = burst ? [["Off", ""], ["Show a hit", "hold"], ["Show a kill", "hold"]] : !cards ? [["Off", ""], ["Charging", "charge"], ["Release", "push"]] : flourish ? [["Off", ""], ["Show this moment", "hold"]] : pname === "cardFlourish" ? [["Off", ""], ["Play flourish", "hold"]] : pname === "cardHold" ? [["Off", ""], ["Holding", "hold"]] : pname === "cardCock" ? [["Off", ""], ["Wind-up", "hold"]] : pname === "cardThrow" ? [["Off", ""], ["Release", "hold"]] : pname === "cardFollow" ? [["Off", ""], ["Follow-through", "hold"]] : pname === "cardChest" ? [["Off", ""], ["Set", "hold"]] : pname === "cardSweep" ? [["Off", ""], ["Release", "hold"]] : pname === "cardMotion" ? [["Off", ""], ["Play A tap", "hold"], ["Play A fan", "hold"], ["Play B tap", "hold"], ["Play B fan", "hold"]] : [["Off", ""], ["Fan", "charge"]];
-    for (const [label, state] of states) {
+    for (const [label, state] of pname.startsWith("sword") ? [] : states) {
       const b = button(label, () => { /* A section shows its own spell. */ if (state) SPELL.current = cards ? 2 : pname.startsWith("spear") ? 1 : 0; CARD.scrub = flourish && state ? at(pname) : -1; if (pname === "cardFlourish" && state) CARD.play = true; throwShow(pname, label, state); hold(state, b); if (burst && state) (globalThis as any).NEON_CARDS?.preview(label === "Show a kill"); });
       b.dataset.state = state; holds.push(b); row.append(b);
     }

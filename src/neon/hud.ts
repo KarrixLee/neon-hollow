@@ -11,6 +11,7 @@ const SPELLS = [
   { name: "LIGHTNING ARC", color: "var(--hud-cyan)", jp: "雷撃", gather: "蓄電 CHARGE", icon: '<path d="M14 2 6 13h5l-2 9 9-12h-5z"/>' },
   { name: "RAIN SPEAR", color: "var(--hud-spear)", jp: "雨槍", gather: "凝水 CONDENSE", icon: '<path d="M21 3l-3 8-2-3-3-2zM15 9 4 20M7 13l-3 1M11 17l-1 3"/>' },
   { name: "SAKURA CARDS", color: "var(--hud-sakura, #ff7eb6)", jp: "桜札", gather: "展開 DEAL", icon: '<rect x="7" y="3" width="11" height="17" rx="2" transform="rotate(12 12.5 11.5)"/><path d="M12.5 8.5l1 2 2.2.3-1.6 1.6.4 2.2-2-1.1-2 1.1.4-2.2-1.6-1.6 2.2-.3zM4 8l-1 11 3 2"/>' },
+  { name: "SPIRIT BLADE", color: "var(--hud-blade, #ff8a1f)", jp: "刀", gather: "練気 FOCUS", icon: '<path d="M21 3c-4 1-9 6-13 11l2 2c5-4 10-9 11-13zM6 13l5 5M8.5 15.5 3 21"/>' },
 ];
 const ARROWS = 6;
 // What a curse does to the player, as fx.ts names it.

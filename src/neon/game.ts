@@ -13,6 +13,7 @@ import { ghosts } from "./ghosts.ts";
 import { rainSpear } from "./rainspear.ts";
 import { hud } from "./hud.ts";
 import { sakuraCards } from "./cards.ts";
+import { sword } from "./sword.ts";
 import { brutes } from "./brutes.ts";
 import { tune } from "./tune.ts";
 
@@ -45,6 +46,7 @@ const { camera, net, city } = town, canvas = town.renderer.domElement, looks = t
 /* The ghosts. */ ghosts(town).then(s => systems.push(s), e => console.warn("no ghosts:", e));
 /* The brutes, who fight up close. */ brutes(town).then(s => systems.push(s), e => console.warn("no brutes:", e));
 /* Sakura Cards, the third spell. */ sakuraCards(town).then(s => systems.push(s), e => console.warn("no sakura cards:", e));
+/* Spirit Blade, the fourth spell. */ sword(town).then(s => systems.push(s), e => console.warn("no sword:", e));
 /* The heads-up display. */ hud(town).then(s => systems.push(s), e => console.warn("no hud:", e));
 
 // The steps the frame rate may take, from sharpest to coarsest; a lower quality on patch begins further down.
@@ -120,6 +122,7 @@ function walk(dt: number, x: number, z: number, run: boolean, jump: boolean) {
   const fly = dashing(dt, x, z, stands);
   if (!fly) { vel.x += (x * v - vel.x) * k; vel.z += (z * v - vel.z) * k; at.x += vel.x * dt; at.z += vel.z * dt; walls.push(at); }
   shoved(dt);
+  if (FX.lunge > 0.001 && dt > 0) { const far = FX.lunge * (1 - Math.exp(-dt * 20)), n = Math.max(1, Math.ceil(far / 0.2)); for (let i = 0; i < n; i++) { at.x += Math.cos(heading) * far / n; at.z += Math.sin(heading) * far / n; walls.push(at); } FX.lunge -= far; }
   const dx = at.x - ARENA.centre.x, dz = at.z - ARENA.centre.z, d = Math.hypot(dx, dz);
   if (d > ARENA.radius) { const back = (d - ARENA.radius) / d; at.x -= dx * back; at.z -= dz * back; }
   if (jump && stands) vel.y = 4.2; vel.y = fly && !stands ? 0 : vel.y - 9.8 * dt; at.y += vel.y * dt;
@@ -145,6 +148,8 @@ function move(dt: number) {
   { const k = rush(), side = dash.z * Math.cos(heading) - dash.x * Math.sin(heading); WARP.dash.value = k > 0.01 ? k : 0; camera.position.y -= 0.13 * k; camera.rotateZ(-side * 0.075 * k); }
   // A card's throw jerks the eye after it: there in a frame or two, gone in a fifth of a second.
   if (FX.kick.age < 0.5) { const a = FX.kick.age, k = (1 - Math.exp(-a * 70)) * Math.exp(-a * 15) * 1.6; camera.rotateY(FX.kick.yaw * k); camera.rotateX(FX.kick.pitch * k); FX.kick.age += dt; }
+  // A sword cut rolls the eye after it, and it springs back.
+  if (FX.tip.age < 0.35) { const a = FX.tip.age; camera.rotateZ(-FX.tip.roll * (1 - Math.exp(-a * 90)) * Math.exp(-a * 14) * Math.cos(a * 16) * 1.5); FX.tip.age += dt; }
   // Knocked back: the head is thrown back, and comes up again.
   if (shove.age < 0.7) camera.rotateX(shove.tip * (1 - Math.exp(-shove.age * 40)) * Math.exp(-shove.age * 7));
   // Dizzy: the eye rolls and drifts, over where the player looks, which stays as it is.

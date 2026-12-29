@@ -34,6 +34,10 @@ export const FX = {
   slow: 0,
   /** The player's dash (game.ts): `ready` 0 to 1 through its cooldown (1: can dash), `active` above 0 while dashing (1 falling to 0), when orbs miss. */
   dash: { ready: 1, active: 0 },
+  /** Metres the player is still to lunge forward (a sword cut that lands); game.ts moves them and counts it down. */
+  lunge: 0,
+  /** A roll of the eye (radians, + to the right) that springs back, `age` seconds old: it goes the way a cut goes. */
+  tip: { roll: 0, age: 9 },
   /** Set by Sakura Cards: `n` petals at `at`, drifting at `speed` (m/s) along `dir` if given. They share its pool of petals, so their cost is bounded. */
   petals: undefined as undefined | ((at: THREE.Vector3, n: number, speed: number, dir?: THREE.Vector3, size?: number) => void),
 };

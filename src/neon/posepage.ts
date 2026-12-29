@@ -12,7 +12,7 @@ const DIGITS = ["Thumb", "Index", "Middle", "Ring", "Pinky"], JOINTS = ["base", 
 const ORDER = ["cardFan", "cardHold", "cardCock", "cardThrow", "cardFollow", "cardChest", "cardSweep", "cardToss", "cardCatch", "cardTwirl", "cardBack", "grab", "spearGrab", "spearThrow", "push", "brace"];
 const LEFT = ["cardCatch", "cardTwirl", "brace"];
 const defaults = loadPoses();
-const list = POSES.map((p, i) => ({ name: p[0], title: p[1], pose: p[2], fields: p[3], i })).filter(p => isHand(p.fields)).sort((a, b) => ((ORDER.indexOf(a.name) + 1) || 99) - ((ORDER.indexOf(b.name) + 1) || 99));
+const list = POSES.map((p, i) => ({ name: p[0], title: p[1], pose: p[2], fields: p[3], i })).filter(p => isHand(p.fields) && !p.name.startsWith("sword")).sort((a, b) => ((ORDER.indexOf(a.name) + 1) || 99) - ((ORDER.indexOf(b.name) + 1) || 99));
 let current = list[0];
 const posed = () => current.pose as unknown as Posed;
 const look = { ...LOOK, ...(() => { try { return JSON.parse(localStorage.getItem(STORE) ?? "{}"); } catch { return {}; } })() } as typeof LOOK;
