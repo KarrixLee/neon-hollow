@@ -30,10 +30,10 @@ export const BLUR = { amount: uniform(0.35), /** The longest streak, as a share 
 export const WARP = { at: uniform(new THREE.Vector2(0.7, 0.25)), haze: uniform(0), ring: uniform(0), radius: uniform(0), split: uniform(0),
   /** A blast somewhere else: its own ring, and the glitch, which tears the picture in bands and blocks round it (0 to 1). */ blast: uniform(new THREE.Vector2(0.5, 0.5)), blastRing: uniform(0), blastRadius: uniform(0), glitch: uniform(0),
   /** Air that shimmers over a fire: where (the middle of it), how much, how big as a share of the picture's height. */ /** A spell gathering, 0 to 1: the edges of the picture darken and lose some colour. */ focus: uniform(0), /** A spell gathering in the hand draws the air round it in, 0 to 1. */ suck: uniform(0), /** The player is hurt (0 to 1.5), from which side of the screen (a unit 2D direction, y down), and how long since (s). */ hurt: uniform(0), hurtDir: uniform(new THREE.Vector2(1, 0)), hurtAge: uniform(0), /** Water on the lens while Rain Spear gathers (0 to 1), and the colour its edges go. */ wet: uniform(0), wetTint: uniform(new THREE.Color(0.35, 0.45, 1)), /** Impact frames: 0 or 1 now, whether this frame is the negative, where its lines run from (0 to 1, y down). */ impact: uniform(0), impactFlip: uniform(0), impactAt: uniform(new THREE.Vector2(0.5, 0.5)), /** The player dashes (0 to 1): the picture streaks out from its middle, bows, and its colours part. */ dash: uniform(0), /** Curses on the player, 0 to 1 (game.ts eases them): poison sickens the edges, dizzy doubles and twists the picture, heavy (slowed) smears motion more. */ poison: uniform(0), dizzy: uniform(0), heavy: uniform(0), /** A glitch over the whole picture, as when the player is hit (0 to 1). */ shatter: uniform(0), /** How far the pull reaches (share of the picture's height), and the ball's own radius on screen, inside which nothing bends. */ suckSize: uniform(0.25), ballR: uniform(0), heat: uniform(new THREE.Vector2(0.5, 0.5)), heatAmount: uniform(0), heatSize: uniform(0.2), /** A small quick ripple where a card leaves the hand: where (0 to 1, y down), how far it has run (share of the height), how strong. */ shockAt: uniform(new THREE.Vector2(0.5, 0.5)), shockRadius: uniform(0), shock: uniform(0), /** Spirit Blade gathering (0 to 1): the edges of the picture go warm. */ warm: uniform(0) };
-/** The picture itself cut and broken like glass (Spirit Blade's full release): up to eight straight cuts, each `lines[i]` a
+/** The picture itself broken like glass along the cuts that Spirit Blade's full release makes in the world: up to eight straight lines, each `lines[i]` a
  *  point on it (from the middle of the picture, in its heights, y down) and its normal. `count` how many have been drawn
  *  (the one being drawn in part), `split` how far the shards have parted, `fall` how far they have fallen, `flash` a flash. */
-export const GLASS_WARP = { lines: Array.from({ length: 8 }, () => uniform(new THREE.Vector4(9, 9, 1, 0))), count: uniform(0), split: uniform(0), fall: uniform(0), flash: uniform(0), strength: uniform(1) };
+export const GLASS_WARP = { lines: Array.from({ length: 8 }, () => uniform(new THREE.Vector4(9, 9, 1, 0))), count: uniform(0), split: uniform(0), fall: uniform(0), flash: uniform(0), strength: uniform(1), /** The bright seam along the cuts, 0 to 1. */ seam: uniform(1), /** Where the picture breaks: round these only, each `xy` from the middle (in heights, y down) and `z` its radius (0: none). */ spots: Array.from({ length: 4 }, () => uniform(new THREE.Vector4(0, 0, 0, 0))) };
 /** For each pixel: which side of every cut it lies on names its shard; each shard is read a little turned and shifted. */
 let glassNodes: any;
 function glass(): { offset: any; apart: any; shade: any; glow: any; amount: any } {
@@ -48,16 +48,22 @@ function glass(): { offset: any; apart: any; shade: any; glow: any; amount: any 
     crack = crack.add(exp(far.mul(-190).div(fresh)).mul(has)); core = core.add(smoothstep(0.0028, 0.0004, far).mul(has));
     nearest = nearest.min(mix(float(9), far, has));
   });
-  const shard: any = id.add(17), h = (k: number): any => hash(shard.mul(31).add(k)), on: any = step(0.001, count), split: any = GLASS_WARP.split.mul(GLASS_WARP.strength), fall: any = GLASS_WARP.fall;
+  // Only round the spots: each shard turns about the middle of the spot it is in.
+  let inside: any = float(0), mid: any = vec2(0);
+  for (const s of GLASS_WARP.spots) {
+    const spot: any = s, r: any = spot.z.max(1e-4), m: any = float(1).sub(smoothstep(r.mul(0.7), r, p.sub(spot.xy).length())).mul(step(0.001, spot.z)), wins: any = step(inside, m);
+    mid = mix(mid, spot.xy, wins); inside = inside.max(m);
+  }
+  const shard: any = id.add(17), h = (k: number): any => hash(shard.mul(31).add(k)), on: any = step(0.001, count).mul(inside), split: any = GLASS_WARP.split.mul(GLASS_WARP.strength), fall: any = GLASS_WARP.fall;
   const turn: any = h(3).sub(0.5).mul(split.mul(0.05).add(fall.mul(0.22))), shift: any = vec2(h(1).sub(0.5), h(2).sub(0.5)).mul(split.mul(0.05)).add(vec2(h(4).sub(0.5).mul(fall.mul(0.07)), fall.mul(fall).mul(h(5).mul(0.22).add(0.08)).negate()));
-  const offset: any = vec2(p.y.negate(), p.x).mul(turn).add(shift).mul(on).div(vec2(aspect, 1));
+  const offset: any = vec2(mid.y.sub(p.y), p.x.sub(mid.x)).mul(turn).add(shift).mul(on).div(vec2(aspect, 1));
   const edge: any = smoothstep(0.022, 0, nearest).mul(split.min(1));
   return glassNodes = {
     offset,
     apart: vec2(h(6).sub(0.5), h(7).sub(0.5)).mul(split.mul(0.004).add(edge.mul(0.012))).mul(on),
     // Each shard catches the light its own way.
     shade: mix(float(1), h(8).mul(0.75).add(0.62).mul(fall.mul(0.35).oneMinus()), split.min(1).mul(on)),
-    glow: vec3(1.0, 0.36, 0.04).mul(crack.min(1.5).mul(0.85)).add(vec3(1.0, 0.92, 0.75).mul(core.min(1))).mul(GLASS_WARP.strength).mul(on),
+    glow: vec3(1.0, 0.36, 0.04).mul(crack.min(1.5).mul(0.85)).add(vec3(1.0, 0.92, 0.75).mul(core.min(1))).mul(GLASS_WARP.strength).mul(GLASS_WARP.seam).mul(on),
     amount: split.mul(0.5).add(edge).min(1).mul(on),
   };
 }
@@ -81,6 +87,38 @@ function sliced(): { offset: any; apart: any; amount: any } {
     offset = mix(offset, n.mul(bend), wins); apart = mix(apart, n.mul(fall.mul(wide).mul(0.11)), wins); best = max(best, fall);
   }
   return sliceNodes = { offset, apart, amount: best.min(1) };
+}
+/** Spirit Blade's tears in space, one along each cut in the world: `line` on the screen from `line.xy` to `line.zw` (x in heights
+ *  of the picture, y down), `look`: strength, seconds since it was made, half width (in heights). */
+export const CUT_TEARS = Array.from({ length: 16 }, () => ({ line: uniform(new THREE.Vector4()), look: uniform(new THREE.Vector4(0, 0, 0.05, 0)) }));
+/** The sphere of bent space round each enemy the release cuts: `xy` on the screen (as CUT_TEARS), `z` its radius, `w` its strength. */
+export const CUT_SPHERES = Array.from({ length: 4 }, () => uniform(new THREE.Vector4()));
+/** Along a tear the two sides of the picture slide past each other and are drawn apart, ripples run out from it, and the colours part. */
+let tearNodes: any;
+function tears(): { offset: any; apart: any; amount: any } {
+  if (tearNodes) return tearNodes;
+  const p: any = uv().mul(vec2(screenSize.x.div(screenSize.y), 1));
+  let offset: any = vec2(0), apart: any = vec2(0), most: any = float(0);
+  for (const s of CUT_TEARS) {
+    const line: any = s.line, look: any = s.look, pa: any = p.sub(line.xy), ba: any = line.zw.sub(line.xy), long: any = ba.length().max(1e-4), way: any = ba.div(long), n: any = vec2(way.y.negate(), way.x);
+    const h: any = pa.dot(ba).div(long.mul(long)), ends: any = smoothstep(0, 0.12, h).mul(smoothstep(1, 0.88, h));
+    const d: any = pa.dot(n), far: any = d.abs().div(look.z), side: any = step(0, d).mul(2).sub(1), fall: any = exp(far.mul(-1.6)).mul(ends).mul(look.x);
+    const ripple: any = sin(far.mul(7).sub(look.y.mul(42))).mul(exp(far.mul(-0.7))).mul(ends).mul(look.x);
+    // Where tears cross, the strongest has the pixel: added up they would crumple the picture.
+    const wins: any = step(most, fall);
+    offset = mix(offset, way.mul(side.mul(fall).mul(0.03)).add(n.mul(side.mul(fall).mul(-0.012).add(ripple.mul(side).mul(0.006)))), wins);
+    apart = mix(apart, n.mul(fall.mul(0.005)), wins);
+    most = most.max(fall);
+  }
+  // A lens of bent space: what is behind it is drawn towards its middle, with a ripple on its skin.
+  for (const s of CUT_SPHERES) {
+    const ball: any = s, q: any = p.sub(ball.xy), d: any = q.length().max(1e-4), r: any = ball.z.max(1e-4), u: any = d.div(r), out: any = q.div(d), here: any = step(0.001, ball.z);
+    const lens: any = sin(u.clamp(0, 1).mul(Math.PI)), skin: any = exp(u.sub(1).mul(11).pow(2).negate()), ripple: any = sin(u.mul(26).sub((time as any).mul(31))).mul(0.35).add(1);
+    offset = offset.add(out.mul(r.mul(lens.mul(-0.11)).add(skin.mul(ripple).mul(0.012))).mul(ball.w).mul(here));
+    apart = apart.add(out.mul(skin.mul(0.006).add(lens.mul(0.0015))).mul(ball.w).mul(here));
+    most = most.max(skin.add(lens.mul(0.4)).mul(ball.w).mul(here));
+  }
+  return tearNodes = { offset, apart, amount: most.mul(1.4).min(1) };
 }
 /** Water on the lens: one layer of round drops in a grid of `cells` to the screen's height, some columns sliding down (+y) with a trail. */
 function drops(cells: number, speed: number, seed: number): { bend: any; mask: any; rim: any; dark: any; light: any } {
@@ -121,7 +159,7 @@ function warped(): any {
   // Dizzy: the middle of the picture turns a little one way and the other.
   const swirl: any = vec2(c0.y.negate(), c0.x).mul(exp(c0.dot(c0).mul(-3)).mul(sin(t.mul(1.1))).mul(0.085).mul(WARP.dizzy)).div(vec2(aspect, 1));
   const at: any = p.sub(WARP.shockAt).mul(vec2(aspect, 1)), ar: any = at.length().max(1e-4), aband: any = ar.sub(WARP.shockRadius).div(0.028), burst: any = at.div(ar).mul(exp(aband.mul(aband).negate())).mul(WARP.shock).mul(-0.022);
-  return warpedNode = p.add(swirl).add(wobble.add(ring).add(shock).add(pull).add(burst).add(sliced().offset).div(vec2(aspect, 1))).add(tear.offset).add(shimmer).add(sting).add(lens().offset).add(bow).add(glass().offset);
+  return warpedNode = p.add(swirl).add(wobble.add(ring).add(shock).add(pull).add(burst).add(sliced().offset).add(tears().offset).div(vec2(aspect, 1))).add(tear.offset).add(shimmer).add(sting).add(lens().offset).add(bow).add(glass().offset);
 }
 /** Darker and paler towards the edges, as WARP.focus says. */
 function framed(c: any): any {
@@ -220,7 +258,7 @@ export class Picture {
     if (options.raw) { this.pipeline = new THREE.RenderPipeline(renderer, vec4(log2(light.rgb.mul(this.level).div(this.white).max(1e-5)).add(10).div(16).clamp(0, 1), 1)); this.pipeline.outputColorTransform = false; return; }
     // `level` is the exposure of open ground at this hour. At night what is dark stays so.
     const by = (day: number, night: number) => mix(float(night), float(day), this.day), /* At night it does not go as far: what is dark stays so. */ whole: any = this.meter.gain.min(by(128, 24)), evened: any = this.meter.localGain({ strength: Math.max(local, 1e-3), shadows: 3, highlights: 1.4 }).div(this.meter.gain), parts = evened.mul((log2 as any)(evened).div(Math.max(local, 1e-3)).sub(from).clamp(0, 5).mul(this.day.mul(lift)).exp2());
-    const gain = whole.mul(parts).mul(this.level.div(whole).pow(by(1 - adapt, 0.62))).mul(this.bias).mul(key / 0.2), bent: any = options.motionBlur ? blurred(light, view.getTextureNode("velocity")) : light.sample(warped()).rgb, apart: any = uv().sub(WARP.at).mul(WARP.split.mul(0.006)).mul(exp(uv().sub(WARP.at).length().mul(uv().sub(WARP.at).length()).mul(-6))).add(torn().shift).add(uv().sub(0.5).mul(WARP.shatter.mul(0.016).add(WARP.dash.mul(0.006)))).add(lens().apart).add(double().mul(0.25)).add(sliced().apart.div(vec2(screenSize.x.div(screenSize.y), 1))).add(glass().apart), parted: any = vec3((light as any).sample(warped().add(apart)).r, bent.g, (light as any).sample(warped().sub(apart)).b), seen = framed(mix(mix(bent, parted, WARP.split.add(torn().strength.mul(3)).add(WARP.hurt.mul(0.7)).add(lens().mask).add(sliced().amount).add(glass().amount).add(WARP.dash.mul(0.2)).add(WARP.dizzy.mul(0.35)).min(1)), (light as any).sample(warped().add(double())).rgb, WARP.dizzy.mul(0.4)).add(mirrored.mul(torn().strength.mul(-0.8).add(1))).mul(gain).mul(float(1).sub(torn().lines))), shines = (glow ? seen.add(bloom(vec4(seen.min(24), 1), glow, 0.55, 1.1).rgb) : seen).div(this.white).mul(mix(vec3(1), this.balance.gain, this.day)).mul(this.own).mul(vec3(1 + warm, 1 - tint, 1 - warm));
+    const gain = whole.mul(parts).mul(this.level.div(whole).pow(by(1 - adapt, 0.62))).mul(this.bias).mul(key / 0.2), bent: any = options.motionBlur ? blurred(light, view.getTextureNode("velocity")) : light.sample(warped()).rgb, apart: any = uv().sub(WARP.at).mul(WARP.split.mul(0.006)).mul(exp(uv().sub(WARP.at).length().mul(uv().sub(WARP.at).length()).mul(-6))).add(torn().shift).add(uv().sub(0.5).mul(WARP.shatter.mul(0.016).add(WARP.dash.mul(0.006)))).add(lens().apart).add(double().mul(0.25)).add(sliced().apart.add(tears().apart).div(vec2(screenSize.x.div(screenSize.y), 1))).add(glass().apart), parted: any = vec3((light as any).sample(warped().add(apart)).r, bent.g, (light as any).sample(warped().sub(apart)).b), seen = framed(mix(mix(bent, parted, WARP.split.add(torn().strength.mul(3)).add(WARP.hurt.mul(0.7)).add(lens().mask).add(sliced().amount).add(tears().amount).add(glass().amount).add(WARP.dash.mul(0.2)).add(WARP.dizzy.mul(0.35)).min(1)), (light as any).sample(warped().add(double())).rgb, WARP.dizzy.mul(0.4)).add(mirrored.mul(torn().strength.mul(-0.8).add(1))).mul(gain).mul(float(1).sub(torn().lines))), shines = (glow ? seen.add(bloom(vec4(seen.min(24), 1), glow, 0.55, 1.1).rgb) : seen).div(this.white).mul(mix(vec3(1), this.balance.gain, this.day)).mul(this.own).mul(vec3(1 + warm, 1 - tint, 1 - warm));
     // Through (black, 0), middle grey and (white, 1), with a toe and a shoulder: the curve of T. Lottes, "Advanced Techniques and Optimization of HDR Color Pipelines", GDC 2016.
     const mid = 0.18, A = hi ** (a * shoulder), M = mid ** (a * shoulder), b = (hi ** a * mid - mid ** a) / ((A - M) * mid), c = (A * mid ** a - hi ** a * M * mid) / ((A - M) * mid), stretch = mid / (mid - black);
     // No `Fn` round this: the renderer looks for the scene's pass in what the picture is made of, and does not look into functions.
