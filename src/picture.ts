@@ -29,17 +29,20 @@ export const BLUR = { amount: uniform(0.35), /** The longest streak, as a share 
  *  `at` is where, in the picture (0 to 1, y up); `haze` and `ring` how much; `radius` how far the ring has run, as a share of the picture's height. */
 export const WARP = { at: uniform(new THREE.Vector2(0.7, 0.25)), haze: uniform(0), ring: uniform(0), radius: uniform(0), split: uniform(0),
   /** A blast somewhere else: its own ring, and the glitch, which tears the picture in bands and blocks round it (0 to 1). */ blast: uniform(new THREE.Vector2(0.5, 0.5)), blastRing: uniform(0), blastRadius: uniform(0), glitch: uniform(0),
-  /** Air that shimmers over a fire: where (the middle of it), how much, how big as a share of the picture's height. */ /** A spell gathering, 0 to 1: the edges of the picture darken and lose some colour. */ focus: uniform(0), heat: uniform(new THREE.Vector2(0.5, 0.5)), heatAmount: uniform(0), heatSize: uniform(0.2) };
+  /** Air that shimmers over a fire: where (the middle of it), how much, how big as a share of the picture's height. */ /** A spell gathering, 0 to 1: the edges of the picture darken and lose some colour. */ focus: uniform(0), /** A spell gathering in the hand draws the air round it in, 0 to 1. */ suck: uniform(0), heat: uniform(new THREE.Vector2(0.5, 0.5)), heatAmount: uniform(0), heatSize: uniform(0.2) };
 /** Where to read the picture from, bent by WARP. */
 function warped(): any {
   const p: any = uv(), aspect: any = screenSize.x.div(screenSize.y), d: any = p.sub(WARP.at).mul(vec2(aspect, 1)), r: any = d.length().max(1e-4), dir: any = d.div(r), t: any = time;
   const near: any = exp(r.mul(r).mul(-45)), wobble: any = vec2(sin(p.y.mul(90).add(t.mul(7)).add(sin(p.x.mul(40).sub(t.mul(3))).mul(2))), sin(p.x.mul(70).sub(t.mul(6)).add(sin(p.y.mul(55).add(t.mul(4))).mul(2)))).mul(0.006).mul(near).mul(WARP.haze);
   const band: any = r.sub(WARP.radius).div(0.05), ring: any = dir.mul(exp(band.mul(band).negate())).mul(WARP.ring).mul(-0.012);
   const e: any = p.sub(WARP.blast).mul(vec2(aspect, 1)), er: any = e.length().max(1e-4), eband: any = er.sub(WARP.blastRadius).div(0.07), shock: any = e.div(er).mul(exp(eband.mul(eband).negate())).mul(WARP.blastRing).mul(-0.025);
+  // Drawn in: the picture round the ball read from further out (so it looks pulled in), in ripples that run inward, turning a little.
+  const zone: any = exp(r.mul(r).mul(-60)).mul(smoothstep(0, 0.025, r)).mul(WARP.suck), ripple: any = sin(r.mul(110).add(t.mul(16))).mul(0.4).add(0.6);
+  const pull: any = dir.mul(zone.mul(ripple).mul(0.03)).add(vec2(dir.y.negate(), dir.x).mul(zone.mul(0.012)));
   const tear: any = torn(), slide: any = tear.slide;
   const hh: any = p.sub(WARP.heat).mul(vec2(aspect, 1)).div(vec2(WARP.heatSize.mul(0.7), WARP.heatSize.mul(1.3))), over: any = exp(hh.dot(hh).negate()).mul(WARP.heatAmount);
   const shimmer: any = vec2(sin(p.y.mul(160).sub(t.mul(12)).add(sin(p.x.mul(70).add(t.mul(2))).mul(2.5))), sin(p.x.mul(110).add(t.mul(6)).add(sin(p.y.mul(90).sub(t.mul(9)))))).mul(0.0011).mul(over);
-  return p.add(wobble.add(ring).add(shock).div(vec2(aspect, 1))).add(vec2(slide, tear.jump)).add(shimmer);
+  return p.add(wobble.add(ring).add(shock).add(pull).div(vec2(aspect, 1))).add(vec2(slide, tear.jump)).add(shimmer);
 }
 /** Darker and paler towards the edges, as WARP.focus says. */
 function framed(c: any): any {

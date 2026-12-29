@@ -172,7 +172,7 @@ export class Effects {
     // Gathering: streaks spiral in, faster as they come (ease-in), more of them the fuller it is; rings close on it; the light in the hand grows.
     const L = this.gatherLevel, G = this.gatherAt;
     if (L > 0) {
-      for (let n = dt * (10 + 46 * L); n > 0; n--) { if (n < 1 && Math.random() > n) break; const d = new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(); this.inflow.push({ d, t: new THREE.Vector3().crossVectors(d, this.up).normalize(), r: rand(0.05, 0.11), age: 0, life: rand(0.2, 0.32) }); }
+      for (let n = 0; n > 0; n--) { if (n < 1 && Math.random() > n) break; const d = new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(); this.inflow.push({ d, t: new THREE.Vector3().crossVectors(d, this.up).normalize(), r: rand(0.05, 0.11), age: 0, life: rand(0.2, 0.32) }); }
       this.ringClock -= dt; if (this.ringClock <= 0) { this.ringClock = 0.3 - 0.17 * L; this.gatherRings.push({ age: 0, life: 0.32 - 0.08 * L, out: false, size: 1 }); }
       this.flash.position.copy(G); this.flash.intensity = Math.max(this.flash.intensity, 14 * L * L * (0.7 + 0.3 * Math.random()));
     }
@@ -217,7 +217,7 @@ export class Effects {
       if (Math.random() < dt * 14 * s) this.spray(base.clone().addScaledVector(f.along, rand(-0.5, 0.5) * f.length).setY(y0 + 0.6), 1, "ember", 1.2, 2 + 2 * s);
       if (Math.random() < dt * 0.8 * s) { const p = base.clone().addScaledVector(f.along, rand(-0.5, 0.5) * f.length).setY(y0 + 0.8); this.spray(p, 18, "spark", 4, 2); this.spray(p, 3, "fireball", 1.5, 1); }
       const li = lit.indexOf(f); if (li >= 0 && li < this.fireLights.length) { const l = this.fireLights[li]; l.position.copy(base).setY(y0 + 1.4); l.intensity = 220 * s * (0.72 + 0.28 * Math.sin(t * 23 + li) * Math.sin(t * 7.3 + li)); }
-      if (li === 0) { const seen = base.clone().setY(y0 + 1.5 + 1.5 * s).project(this.camera); if (seen.z < 1) { (WARP.heat.value as THREE.Vector2).set((seen.x + 1) / 2, (seen.y + 1) / 2); haze = s / (1 + base.distanceTo(eye) / 15); WARP.heatSize.value = Math.min(0.5, 2.2 / Math.max(1, base.distanceTo(eye))); } }
+      if (li === 0) { const seen = base.clone().setY(y0 + 1.5 + 1.5 * s).project(this.camera); if (seen.z < 1) { (WARP.heat.value as THREE.Vector2).set((seen.x + 1) / 2, (1 - seen.y) / 2); haze = s / (1 + base.distanceTo(eye) / 15); WARP.heatSize.value = Math.min(0.5, 2.2 / Math.max(1, base.distanceTo(eye))); } }
     }
     this.fireLights.forEach((l, i) => { if (i >= lit.length) l.intensity *= Math.exp(-dt * 4); }); WARP.heatAmount.value = haze;
 
@@ -258,6 +258,6 @@ export class Effects {
 
     // The picture's ring and glitch.
     this.blastAge += dt; this.glitch *= Math.exp(-dt * 9); const seen = this.blastAt.clone().project(this.camera), front = seen.z < 1;
-    (WARP.blast.value as THREE.Vector2).set((seen.x + 1) / 2, (seen.y + 1) / 2); WARP.glitch.value = this.glitch > 0.01 ? this.glitch : 0; WARP.blastRing.value = front && this.blastAge < 0.6 ? (1 - this.blastAge / 0.6) ** 2 : 0; WARP.blastRadius.value = this.blastAge * 1.4;
+    (WARP.blast.value as THREE.Vector2).set((seen.x + 1) / 2, (1 - seen.y) / 2); WARP.glitch.value = this.glitch > 0.01 ? this.glitch : 0; WARP.blastRing.value = front && this.blastAge < 0.6 ? (1 - this.blastAge / 0.6) ** 2 : 0; WARP.blastRadius.value = this.blastAge * 1.4;
   }
 }

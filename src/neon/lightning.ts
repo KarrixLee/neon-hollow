@@ -178,11 +178,7 @@ export async function lightning(town: Town): Promise<System> {
       // Arcs, more of them the fuller it is (from six a second to nearly thirty): round the palm, between the fingertips, from a fingertip to the charge, and near the end from the street into the hand.
       const C = FX.charge; fx.gather(FX.palm, C);
       if (C > 0.1 && clock > crackleAt) {
-        crackleAt = clock + 1 / (6 + 22 * C); const p = FX.palm, tips = FX.tips, pick = Math.random(), o = { width: 0.3, branches: 0, life: rand(0.05, 0.12), calm: 0.01 };
-        if (pick < 0.3) { const d = new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(0.03 + C * 0.04); fx.bolt(p.clone().add(d.clone().multiplyScalar(0.3)), p.clone().add(d), o); }
-        else if (pick < 0.6) { const i = Math.floor(rand(0, 4)); fx.bolt(tips[i], tips[i + 1], o); }
-        else if (pick < 0.85 || C < 0.7) fx.bolt(tips[Math.floor(rand(0, 5))], p, o);
-        else { const eye = camera.position, a = rand(0, Math.PI * 2), r = rand(1, 2.4), x = eye.x + Math.cos(a) * r, z = eye.z + Math.sin(a) * r; fx.bolt(new THREE.Vector3(x, net.height(x, z) + 0.02, z), p, { width: 0.012, branches: 1, life: 0.1, calm: 0.01 }); }
+        crackleAt = clock + 1 / (6 + 22 * C); 
         if (Math.random() < 0.25) crackle(16 - 10 * C);
       }
       // The steps of a charge: a pulse at half, and at full a burst, a chime and a flash.
