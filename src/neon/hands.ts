@@ -112,7 +112,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
   let game: Game | undefined, cast = -9, clock = 0, holding = false, charge = 0, held = 0, fov0: number | undefined; const cup = new THREE.Vector3(), m3v = new THREE.Vector3(), rightAt = new THREE.Vector3(); let lastPower = 0, previewAt = 0;
   // Casting time: holding gathers the spell (full in CHARGE seconds); letting go casts it, as strong as it was gathered.
   const press = () => { if (game && !game.paused && clock - cast > 0.3) holding = true; };
-  const release = () => { if (!holding) return; holding = false; const power = charge; lastPower = power; charge = 0; FX.charge = 0; cast = clock; for (const f of FX.casts) f(power); };
+  const release = () => { if (!holding) return; holding = false; const power = charge; lastPower = power; held = 0; charge = 0; FX.charge = 0; cast = clock; for (const f of FX.casts) f(power); };
   const fire = (power = 0) => { press(); if (holding) { charge = power; release(); } };
   /* For testing. */ (globalThis as any).NEON_CAST = fire; (globalThis as any).NEON_HOLD = (on: boolean) => on ? press() : release(); (globalThis as any).NEON_HANDS = { get clock() { return clock; }, get cast() { return cast; }, warp: WARP, GRAB, BRACE, PUSH, PREVIEW };
   addEventListener("mousedown", e => { if (e.button === 0 && document.pointerLockElement) press(); });
@@ -129,7 +129,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
   return {
     update(dt: number, g: Game) {
       if (PREVIEW.state) { const now = performance.now() / 1000; dt = Math.min(0.05, now - (previewAt || now)); previewAt = now; if (PREVIEW.state === "charge") { charge = 1; cast = -9; } else { charge = 0; cast = clock + dt - 0.45; lastPower = 1; } } else if (previewAt) { previewAt = 0; charge = 0; cast = -9; }
-      game = g; clock += dt; const t = clock;
+      game = g; clock += dt; const t = clock; g.camera.updateMatrixWorld();
       const pad = navigator.getGamepads?.().find(p => p?.mapping === "standard"), rt = (pad?.buttons[7]?.value ?? 0) > 0.5; if (rt && !trigger) press(); if (!rt && trigger) release(); trigger = rt; if (g.paused && holding) { holding = false; charge = 0; FX.charge = 0; }
       if (holding) { charge = Math.min(1, charge + dt / CHARGE); FX.charge = charge; }
       // While previewing, the hands need their own (unpaused) clock; pressing is not involved.
@@ -149,7 +149,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       if (was < 0.1 && up === 1 && vy > 0) dipV += 0.35 * (1 - running); if (was > 0.5 && up === 0) { dipV -= Math.min(0.7, 0.18 - rise * 0.06); rise = 0; } dipV += (-dip * 170 - dipV * 17) * dt; dip += dipV * dt;
       // Stopping from a sprint: the hands swing on forward a moment, and come back.
       if (wasRunning - running > dt * 1.5) kickV -= 0.9 * (wasRunning - running) / Math.max(dt, 1e-3) * dt; wasRunning = running; kickV += (-kick * 120 - kickV * 13) * dt; kick += kickV * dt;
-      const cs = t - cast; let pulse = cs < 0 ? 0 : cs < 0.09 ? smooth(cs / 0.09) : cs < 0.6 ? 1 - smooth((cs - 0.09) / 0.51) : 0, H = PUSH.hold + 0.2 * lastPower, push = cs < 0 ? 0 : cs < 0.09 ? smooth(cs / 0.09) : cs < H ? 1 : cs < H + 0.45 ? 1 - smooth((cs - H) / 0.45) : 0; if (PREVIEW.state === "push") { push = 1; pulse = 0; } const ch = smooth(charge), tremble = ch * ch; /** The left hand holds the right wrist: while it gathers, and through the push. */ const brace = Math.max(ch, push); shared.flash.value = Math.max(pulse * 0.35, ch * (0.2 + 0.1 * Math.sin(t * 31)));
+      const cs = t - cast; let pulse = cs < 0 ? 0 : cs < 0.09 ? smooth(cs / 0.09) : cs < 0.6 ? 1 - smooth((cs - 0.09) / 0.51) : 0, H = Math.max(PUSH.hold + 0.2 * lastPower, FX.flying > 0 ? cs + 0.2 : 0), push = cs < 0 ? 0 : cs < 0.09 ? smooth(cs / 0.09) : cs < H ? 1 : cs < H + 0.45 ? 1 - smooth((cs - H) / 0.45) : 0; if (PREVIEW.state === "push") { push = 1; pulse = 0; } const ch = smooth(charge), tremble = ch * ch; /** The left hand holds the right wrist: while it gathers, and through the push. */ const brace = Math.max(ch, push); shared.flash.value = Math.max(pulse * 0.35, ch * (0.2 + 0.1 * Math.sin(t * 31)));
       const still = 1 - moving, breathe = Math.sin(t * 1.4) * 0.004 * still, idle = Math.sin(t * 2.1) * 0.05 * still;
       for (const side of [1, -1]) {
         const h = side > 0 ? R : L, rest = side > 0 ? REST_R : REST_L, at = rest.at.clone(), F = rest.F.clone(), P = rest.P.clone();

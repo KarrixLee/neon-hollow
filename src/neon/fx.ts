@@ -9,6 +9,8 @@ export const FX = {
   stop: 0,
   /** Where the charge in the right hand is, in the world. */
   palm: new THREE.Vector3(),
+  /** Seconds the ball has still to fly before it bursts (0: none in the air); the hand holds its push till then. */
+  flying: 0,
   /** The right hand's fingertips, thumb first, in the world. */
   tips: [0, 1, 2, 3, 4].map(() => new THREE.Vector3()),
   /** Called when the right hand casts, with how far it was charged (0 a tap, 1 full). */

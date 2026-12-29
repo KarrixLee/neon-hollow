@@ -159,12 +159,22 @@ export async function lightning(town: Town): Promise<System> {
     if (best) { reading = true; void shape(best.piece, best.tint).finally(() => { reading = false; }); } }, 250);
 
   // A cast: a tap is one hit's worth; a full charge is three, thicker, with more branches, a brighter flash and a harder kick.
-  FX.casts.push(power => { warm(); FX.shake = Math.min(1, FX.shake + 0.08 + 0.22 * power); if (power > 0.5) FX.stop = Math.max(FX.stop, 0.03 + 0.03 * power); soon.push({ at: clock + 0.07, f: () => {
-    const { thing, point } = aim(), eye = camera.position; zap(eye.distanceTo(point), power);
+  // The ball itself: a bright core in a soft halo, and a light that goes with it.
+  const glowOf = (k: number) => { const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }); m.colorNode = vec3(0.55, 0.9, 1.3).mul(k); return m; };
+  const ball = new THREE.Group(), core = plain(new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), glowOf(6))), halo = plain(new THREE.Mesh(new THREE.SphereGeometry(2.4, 16, 12), glowOf(0.35)));
+  ball.add(core, halo); ball.scale.setScalar(1e-4); scene.add(ball); /* left in sight, tiny, so that it is ready when first thrown */
+  const shots: { from: THREE.Vector3; to: THREE.Vector3; thing?: Thing; power: number; age: number; time: number; arcAt: number }[] = [];
+  // Letting go: the ball leaves the hand for where it is aimed, fast and faster, a thread of lightning back to the hand; there it bursts.
+  FX.casts.push(power => { warm(); FX.shake = Math.min(1, FX.shake + 0.08 + 0.22 * power); if (power > 0.5) FX.stop = Math.max(FX.stop, 0.03 + 0.03 * power);
+    const { thing, point } = aim(), from = FX.palm.clone(), time = Math.max(0.18, from.distanceTo(point) / (22 + 18 * power)); crackle(4);
+    shots.push({ from, to: point.clone(), thing, power, age: 0, time, arcAt: 0 }); FX.flying = time;
+  });
+  const burst = (thing: Thing | undefined, point: THREE.Vector3, power: number) => {
+    const eye = camera.position; zap(eye.distanceTo(point), power);
     fx.bolt(FX.palm, point, { calm: 3, width: 0.06 * (1 + power * 1.2), branches: 4 + Math.round(power * 5), life: 0.24 + power * 0.14 }); fx.flash.position.copy(point).y += 1.6; fx.flash.intensity = 420 * (1 + power * 0.7);
     if (power > 0.6) fx.bolt(FX.palm, point, { calm: 3, width: 0.03, branches: 2, life: 0.3, delay: 0.04 });
     if (thing) strike(thing, point, 1 + Math.round(power * 2), power); else { hit(eye, point, 0.15 + power * 0.25, 0.03 + power * 0.05); fx.spray(point, 30 + power * 50, "spark", 6 + power * 4, 1); fx.spray(point, 1, "flash", 0); fx.glitchAt(point, 0.1 + power * 0.25); if (power > 0.6) fx.ring(point.clone().setY(net.height(point.x, point.z) + 0.06), 3, 0.35); }
-  } }); });
+  };
   // While a spell gathers, small arcs crackle round the palm.
   let crackleAt = 0, step = 0;
 
@@ -175,6 +185,16 @@ export async function lightning(town: Town): Promise<System> {
       clock += dt;
       if (warming > 0) { warming -= dt || 0.016; if (warming <= 0) camera.remove(warmer); }
       for (let i = soon.length - 1; i >= 0; i--) if (clock >= soon[i].at) { const s = soon.splice(i, 1)[0]; s.f(); }
+      // Balls in flight.
+      FX.flying = 0;
+      for (let i = shots.length - 1; i >= 0; i--) {
+        const s = shots[i]; s.age += dt; const k = Math.min(1, s.age / s.time), at = ball.position.copy(s.from).lerp(s.to, k * k * (0.4 + 0.6 * k)), r = 0.05 + 0.04 * s.power;
+        ball.scale.setScalar(r * (1 + 0.15 * Math.sin(clock * 60))); fx.flash.position.copy(at); fx.flash.intensity = Math.max(fx.flash.intensity, 40 + 60 * s.power);
+        if (clock > s.arcAt) { s.arcAt = clock + 0.05; fx.bolt(FX.palm, at, { calm: 1, width: 0.012 + 0.012 * s.power, branches: 1, life: 0.07 }); }
+        if (Math.random() < dt * 40) fx.spray(at, 1, "spark", 1.5, 0.4);
+        if (k >= 1) { shots.splice(i, 1); ball.scale.setScalar(1e-4); ball.position.copy(FX.palm); burst(s.thing, s.to, s.power); } else FX.flying = Math.max(FX.flying, s.time - s.age);
+      }
+      if (!shots.length) ball.position.copy(FX.palm);
       // Arcs, more of them the fuller it is (from six a second to nearly thirty): round the palm, between the fingertips, from a fingertip to the charge, and near the end from the street into the hand.
       const C = FX.charge; fx.gather(FX.palm, C);
       if (C > 0.1 && clock > crackleAt) {
