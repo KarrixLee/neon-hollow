@@ -12,7 +12,7 @@ export const LOOK = { exposure: 0.5, neon: 2.2, boards: 0.35, cityGlow: 0.18, ra
 type Key = keyof typeof LOOK;
 const RANGES: Record<Key, [label: string, min: number, max: number, step: number]> = {
   exposure: ["Night exposure", 0.1, 1.2, 0.01], neon: ["Neon brightness (signs, screens, lamps)", 0.5, 5, 0.05], boards: ["Ad boards and sign faces", 0, 2, 0.01], cityGlow: ["Glow of the clouds", 0, 1.5, 0.01],
-  rainOpacity: ["Rain: how much it shows", 0, 0.9, 0.01], rainBright: ["Rain: brightness", 0, 1.5, 0.01], cyber: ["Cyberpunk grade (teal shadows, magenta lights)", 0, 1, 0.01], blur: ["Motion blur", 0, 1, 0.01], hands: ["Hands: brightness", 0, 10, 0.05], handsApart: ["Hands: apart", 0.5, 1.6, 0.01], handsReach: ["Hands: distance from the eye", 0.6, 1.8, 0.01],
+  rainOpacity: ["Rain: how much it shows", 0, 0.9, 0.01], rainBright: ["Rain: brightness", 0, 1.5, 0.01], cyber: ["Cyberpunk grade (teal shadows, magenta lights)", 0, 1, 0.01], blur: ["Motion blur", 0, 1, 0.01], hands: ["Hands: brightness", 0, 10, 0.05], handsApart: ["Hands: apart", 0.5, 1.6, 0.01], handsReach: ["Hands: how far forward", 0.6, 1.8, 0.01],
 };
 /* A new name whenever the defaults change, so that values saved from older ones do not hide them. */ const STORE = "neon.look.4";
 
