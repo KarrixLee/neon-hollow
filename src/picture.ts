@@ -17,6 +17,8 @@ export const CAMERA = {
   /** And how much of the cast that all of the picture has: a street that lies in the shade comes out grey as well. */ balance: 0.55,
   /** How far fine detail is brought out against what is round it. */ crisp: 1.3, /** Light that the lens scatters. */ glow: 0.03, /** Noise of the sensor, in steps of L*: where nothing is to be seen a photograph has 0.4 to 0.7. */ grain: 0.55, /** Noise in its colours, in steps of a* and b*, in blots of three pixels: flat grey has 0.6 to 0.8 of it on a photograph. */ blots: 0.75,
 };
+/** A grade a game may lay over the film (src/neon/tune.ts): shadows towards one colour, what is bright towards another. 0 leaves TokyoRT as it was. */
+export const GRADE = { amount: uniform(0), shadows: uniform(new THREE.Color(0.2, 0.75, 1)), lights: uniform(new THREE.Color(1, 0.3, 0.8)) };
 export type PictureOptions = Partial<typeof CAMERA> & { /** The light itself, for fitting the camera. */ raw?: boolean };
 export class Picture {
   /** No two cameras agree on what is white: how much more red, green and blue this one sees. */ readonly own = uniform(new THREE.Vector3(1, 1, 1));
@@ -41,7 +43,8 @@ export class Picture {
     // A sensor sees one colour at a time and guesses the others from what is round it, so its noise in them is wider than its noise in the light. Red goes up as green goes down: the light stays.
     const wide: any = screenCoordinate.xy.div(3), corner: any = uvec2(wide.floor()), into: any = wide.fract(), ease: any = into.mul(into).mul(into.mul(-2).add(3)), blot = (k: number) => { const v = (i: number, j: number) => hash(corner.y.add(j).mul(8192).add(corner.x.add(i)).add(this.frame.mul(9973341)).add(k * 715827883 >>> 0)); return (mix as any)((mix as any)(v(0, 0), v(1, 0), ease.x), (mix as any)(v(0, 1), v(1, 1), ease.x), ease.y).sub(0.5).mul(5.3 * blots); };
     const root: any = Y.max(1e-4).pow(-1 / 3), reds: any = blot(1).mul(0.0188).mul(root), blues: any = blot(2).mul(0.015).mul(root), grainy: any = film.mul(vec3(1, 1, 1).add(vec3(reds, reds.mul(-0.3), blues).mul(Y.mul(-0.6).add(1))));
-    this.pipeline = new THREE.RenderPipeline(renderer, vec4((max as any)(grainy.add(noise.mul(by(1, 1.7)).mul(grain * 3 / 116).mul(Y.pow(2 / 3)).mul(Y.mul(-0.55).add(1))), 0), 1));
+    const L: any = luminance(grainy), graded: any = mix(grainy, grainy.mul(mix(GRADE.shadows as any, GRADE.lights as any, smoothstep(0.05, 0.6, L)).mul(1.6)), (GRADE.amount as any).mul(smoothstep(0.0, 0.04, L)));
+    this.pipeline = new THREE.RenderPipeline(renderer, vec4((max as any)(graded.add(noise.mul(by(1, 1.7)).mul(grain * 3 / 116).mul(Y.pow(2 / 3)).mul(Y.mul(-0.55).add(1))), 0), 1));
   }
   /** Draws the scene with a share of the window's pixels along each edge, where nothing else does that. What is put together over time still has all of them. */
   set share(s: number) { this.view.setResolutionScale(s); }
