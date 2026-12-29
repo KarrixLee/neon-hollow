@@ -53,6 +53,14 @@ export function hum(level: number) {
   if (!humming) { const osc = c.createOscillator(), buzz = c.createOscillator(), gain = c.createGain(), band = c.createBiquadFilter(); osc.type = "sawtooth"; buzz.type = "square"; band.type = "bandpass"; band.Q.value = 2; band.frequency.value = 900; gain.gain.value = 0; osc.connect(band); buzz.connect(band); band.connect(gain).connect(out); osc.start(); buzz.start(); humming = { osc, buzz, gain }; }
   const t = c.currentTime; humming.osc.frequency.setTargetAtTime(110 + level * 260, t, 0.03); humming.buzz.frequency.setTargetAtTime(55 + level * 130 + Math.random() * 8, t, 0.02); humming.gain.gain.setTargetAtTime(0.05 + level * 0.18, t, 0.03);
 }
+/** The spell is full: a bright rising chime, `level` 1, or a soft tick at half. */
+export function ready(level = 1) {
+  const c = audio(); if (!c || !out) return; const t = c.currentTime;
+  for (const [f0, f1, k] of level >= 1 ? [[880, 1760, 1], [1320, 2640, 0.5]] as const : [[660, 990, 0.5]] as const) {
+    const o = c.createOscillator(), g = c.createGain(); o.type = "sine"; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + 0.12);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16 * k * level, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45); o.connect(g).connect(out); o.start(t); o.stop(t + 0.5);
+  }
+}
 /** A car goes up. */
 export async function boom(distance: number) {
   const c = audio(); if (!c || !out) return; const [low, crunch] = await Promise.all([sample("explosion-low"), sample("explosion-crunch")]); const t = c.currentTime;

@@ -9,6 +9,8 @@ export const FX = {
   stop: 0,
   /** Where the charge in the right hand is, in the world. */
   palm: new THREE.Vector3(),
+  /** The right hand's fingertips, thumb first, in the world. */
+  tips: [0, 1, 2, 3, 4].map(() => new THREE.Vector3()),
   /** Called when the right hand casts, with how far it was charged (0 a tap, 1 full). */
   casts: [] as ((power: number) => void)[],
   /** How far the spell in the hand is charged now, 0 to 1 (0 when it is not held). */

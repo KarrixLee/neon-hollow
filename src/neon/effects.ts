@@ -24,7 +24,7 @@ const NOISE = (() => {
   const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
 })();
 /** Noise from -1 to 1 (about as the procedural one gives it), from layer `c` of the picture. */
-const noise = (at: N, c: "r" | "g" | "b" | "a"): N => (texture(NOISE, at) as N)[c].mul(2).sub(1);
+export const noise = (at: N, c: "r" | "g" | "b" | "a"): N => (texture(NOISE, at) as N)[c].mul(2).sub(1);
 export const rand = (a: number, b: number) => a + Math.random() * (b - a);
 /** The city's neon: magenta, cyan, a hot yellow, violet. */ const NEON = [[3, 0.25, 1.8], [0.3, 2.4, 3], [2.8, 2.2, 0.3], [2.2, 0.4, 2.6]];
 /** How bright fire is drawn: the picture's night exposure is high, and many tongues overlap. */ export const FIRE = { bright: uniform(0.35) };
@@ -119,6 +119,17 @@ export class Effects {
   /** Dust thrown out along the ground, all round. */
   dust(at: THREE.Vector3, n: number, speed: number) { for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + rand(-0.2, 0.2), [size, life, grow, drag, fall] = KINDS.dust(); this.bits.push({ kind: "dust", p: at.clone().add(new THREE.Vector3(Math.cos(a) * 0.8, 0.2, Math.sin(a) * 0.8)), v: new THREE.Vector3(Math.cos(a), 0.15, Math.sin(a)).multiplyScalar(speed * rand(0.6, 1)), age: 0, life, size, grow, drag, fall, hue: 0, heat: 0.4, smokes: false }); } }
   bolt(from: THREE.Vector3, to: THREE.Vector3, o: { width?: number; branches?: number; life?: number; calm?: number; delay?: number } = {}) { this.boltList.push({ from: from.clone(), to: to.clone(), age: -(o.delay ?? 0), life: o.life ?? 0.24, width: o.width ?? 0.06, branches: o.branches ?? 4, calm: o.calm ?? 0.01, paths: [], next: 0 }); }
+  /** A spell gathering at `at`, `level` 0 to 1 (0: none): streaks of light flow into it, rings close on it. Call every frame. */
+  gather(at: THREE.Vector3, level: number) { this.gatherAt.copy(at); this.gatherLevel = level; }
+  /** The moment a charge is full (or half): a ring bursts out of it. */
+  burst(size = 1) { this.gatherRings.push({ age: 0, life: 0.2, out: true, size }); }
+  private readonly gatherAt = new THREE.Vector3(); private gatherLevel = 0; private ringClock = 0;
+  private readonly inflow: { d: THREE.Vector3; t: THREE.Vector3; r: number; age: number; life: number }[] = []; private readonly gatherRings: { age: number; life: number; out: boolean; size: number }[] = [];
+  /** A thin streak from `a` to `b`, as wide as it is said: no narrowing near the eye, as a bolt has. */
+  private streak(a: THREE.Vector3, b: THREE.Vector3, w: number, r: number, g: number, bl: number, al: number) {
+    const { seg, toEye, side, A, B, C, D } = this; seg.subVectors(b, a); toEye.subVectors(this.camera.position, a); side.crossVectors(seg, toEye).normalize().multiplyScalar(w);
+    this.bolts.quad(A.copy(a).sub(side), B.copy(b).sub(side), C.copy(b).add(side), D.copy(a).add(side), r, g, bl, al);
+  }
   ring(at: THREE.Vector3, most: number, life = 0.5) { this.ringList.push({ at: at.clone(), age: 0, life, most }); }
   mark(at: THREE.Vector3, r: number) { this.marks.push({ at: at.clone(), r, turn: rand(0, 6.28) }); }
   /** A fire of many tongues over a footprint `length` along `along` by `width`, for `seconds`. */
@@ -157,6 +168,25 @@ export class Effects {
     this.flash.intensity *= Math.exp(-dt * 16); this.blast.intensity *= Math.exp(-dt * 6);
     this.right.setFromMatrixColumn(this.camera.matrixWorld, 0); this.up.setFromMatrixColumn(this.camera.matrixWorld, 1);
     for (const q of [this.bolts, this.sparks, this.fireballs, this.smoke, this.shards, this.rings, this.flames, this.scorch]) q.begin();
+
+    // Gathering: streaks spiral in, faster as they come (ease-in), more of them the fuller it is; rings close on it; the light in the hand grows.
+    const L = this.gatherLevel, G = this.gatherAt;
+    if (L > 0) {
+      for (let n = dt * (10 + 46 * L); n > 0; n--) { if (n < 1 && Math.random() > n) break; const d = new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(); this.inflow.push({ d, t: new THREE.Vector3().crossVectors(d, this.up).normalize(), r: rand(0.05, 0.11), age: 0, life: rand(0.2, 0.32) }); }
+      this.ringClock -= dt; if (this.ringClock <= 0) { this.ringClock = 0.3 - 0.17 * L; this.gatherRings.push({ age: 0, life: 0.32 - 0.08 * L, out: false, size: 1 }); }
+      this.flash.position.copy(G); this.flash.intensity = Math.max(this.flash.intensity, 14 * L * L * (0.7 + 0.3 * Math.random()));
+    }
+    for (let i = this.inflow.length - 1; i >= 0; i--) {
+      const s = this.inflow[i]; s.age += dt * (L > 0 ? 1 : 2.5); const k = s.age / s.life; if (k >= 1) { this.inflow.splice(i, 1); continue; }
+      const at = (q: number) => { const dist = s.r * (1 - q * q), a = q * 1.3; return this.mid.copy(s.d).multiplyScalar(Math.cos(a)).addScaledVector(s.t, Math.sin(a)).multiplyScalar(dist).add(G); };
+      const head = at(k).clone(), tail = at(Math.max(0, k - 0.14)).clone(), b = 0.35 + 1.1 * k;
+      this.streak(tail, head, 0.00045, 0.2 * b, 0.75 * b, 1.4 * b, Math.min(1, k * 3) * 0.85);
+    }
+    for (let i = this.gatherRings.length - 1; i >= 0; i--) {
+      const r = this.gatherRings[i]; r.age += dt; const k = r.age / r.life; if (k >= 1 || (!r.out && L <= 0)) { this.gatherRings.splice(i, 1); continue; }
+      if (r.out) this.face(this.rings, G, (0.012 + 0.07 * Math.sqrt(k)) * r.size, 0.5, 1.5, 2.4, (1 - k) * 0.8);
+      else this.face(this.rings, G, 0.006 + (0.028 + 0.01 * L) * (1 - k * k), 0.15 + 0.2 * L, 0.6 + 0.4 * L, 1.1 + 0.5 * L, (0.1 + 0.5 * k) * (0.5 + 0.5 * L));
+    }
 
     // Bolts: a new jagged path every few hundredths of a second, flickering out.
     for (let i = this.boltList.length - 1; i >= 0; i--) {

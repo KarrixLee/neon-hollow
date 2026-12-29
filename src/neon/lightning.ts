@@ -3,12 +3,12 @@
 // cars blow apart on the third hit and burn, a vending machine bursts on the second, a hydrant breaks into a fountain,
 // and the small things (bicycles, signs, crates, posts, seats) shatter on the first. Effects: effects.ts.
 import * as THREE from "three/webgpu";
-import { attribute, float, floor, fract, hash as hash0, mix, positionLocal, sin, time, uniform, vec3 } from "three/tsl";
+import { attribute, float, floor, fract, hash as hash0, mix, positionLocal, sin, smoothstep, time, uniform, vec3 } from "three/tsl";
 import type { Town } from "../town.ts";
-import { Effects, rand } from "./effects.ts";
+import { Effects, noise, rand } from "./effects.ts";
 import { FX, hit } from "./fx.ts";
 import type { Game, System } from "./game.ts";
-import { boom, crackle, hum, warm, zap } from "./sound.ts";
+import { boom, crackle, hum, ready, warm, zap } from "./sound.ts";
 
 type N = any;
 const hash = hash0 as (x: N) => N;
@@ -47,11 +47,14 @@ export async function lightning(town: Town): Promise<System> {
   const shared = { glow: own_("glow"), burn: own_("burn"), heat: own_("heat") };
   const paint = (o: { glow: N; burn: N; heat: N }) => {
     const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.38, metalness: 0.25 }), base: N = attribute("color", "vec3"), t: N = time, p: N = positionLocal;
-    const crawl: N = fract(sin(p.x.mul(13).add(p.y.mul(29)).add(p.z.mul(17)).add(floor(t.mul(24)))).mul(43758.5)).pow(18), ember: N = hash(floor(p.mul(9))).mul(sin(t.mul(3).add(p.x.mul(7))).mul(0.3).add(0.7));
+    const crawl: N = fract(sin(p.x.mul(13).add(p.y.mul(29)).add(p.z.mul(17)).add(floor(t.mul(24)))).mul(43758.5)).pow(18), ember: N = smoothstep(0.3, 0.62, noise((p.xz as N).add((p.y as N).mul(0.6)).mul(0.9), "b")).mul(sin(t.mul(2.3).add(p.x.mul(5))).mul(0.25).add(0.75));
     m.colorNode = mix(base, vec3(0.012, 0.011, 0.01), o.burn); m.roughnessNode = mix(float(0.38), float(0.95), o.burn);
-    m.emissiveNode = vec3(0.35, 0.85, 1).mul(crawl.mul(6).add(0.25)).mul(o.glow).add(vec3(1, 0.32, 0.06).mul(ember.pow(3).mul(3)).mul(o.heat)); return m;
+    m.emissiveNode = vec3(0.35, 0.85, 1).mul(crawl.mul(6).add(0.25)).mul(o.glow).add(vec3(1, 0.32, 0.06).mul(ember.mul(2.2)).mul(o.heat)); return m;
   };
-  const PAINT = paint(shared);
+  const PAINT = paint(shared); PAINT.side = THREE.DoubleSide;
+  /** Solid bits of metal, all one shape scaled every way: they have thickness, as no piece of a shell has. */
+  const BIT = (() => { const g = new THREE.IcosahedronGeometry(1, 0), p = g.attributes.position as THREE.BufferAttribute, n = p.count; for (let i = 0; i < n; i++) p.setXYZ(i, p.getX(i) * rand(0.6, 1.3), p.getY(i) * rand(0.4, 0.8), p.getZ(i) * rand(0.7, 1.2)); g.computeVertexNormals();
+    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3).fill(0.06), 3)); g.setIndex(new THREE.BufferAttribute(Uint32Array.from({ length: n }, (_, i) => i), 1)); g.computeBoundingSphere(); return g; })();
   /** Drawn as a plain mesh: three's meshlet pipeline would cut each new one into clusters on the spot, a tenth of a second or more. */
   const plain = (m: THREE.Mesh) => { m.onBeforeRender = () => {}; return m; };
   /** Puts our own copy where the city's part was, and takes the city's away. */
@@ -112,8 +115,10 @@ export async function lightning(town: Town): Promise<System> {
       if (o.style === "hydrant") o.fountain = 18;
     }
     const g = o.mesh.geometry, pos = g.attributes.position as THREE.BufferAttribute, nor = g.attributes.normal as THREE.BufferAttribute, col = g.attributes.color as THREE.BufferAttribute, idx = g.index!, box = g.boundingBox!, size = box.getSize(new THREE.Vector3());
-    const long = size.x > size.z ? 0 : 2, cols = car ? 3 : 2, cell = (v: THREE.Vector3) => { const u = (v.getComponent(long) - box.min.getComponent(long)) / (size.getComponent(long) || 1), w = (v.getComponent(2 - long) - box.min.getComponent(2 - long)) / (size.getComponent(2 - long) || 1), h = (v.y - box.min.y) / (size.y || 1); return Math.min(cols - 1, Math.floor(u * cols)) * 4 + Math.min(1, Math.floor(w * 2)) * 2 + (h > 0.45 ? 1 : 0); };
-    const P = pos.array as Float32Array, Q = nor.array as Float32Array, C = col.array as Float32Array, I = idx.array as Uint32Array, tris = idx.count / 3, where = new Uint8Array(tris), counts = new Uint32Array(cols * 4), a = new THREE.Vector3();
+    const long = size.x > size.z ? 0 : 2, cols = car ? 3 : 2, cut = box.min.y + size.y * 0.5, rel = (v: THREE.Vector3, c: number) => (v.getComponent(c) - box.min.getComponent(c)) / (size.getComponent(c) || 1);
+    const keep = Array.from({ length: 11 }, (_, k) => k === 0 || Math.random() < 0.35), carCell = (v: THREE.Vector3) => { if (v.y < cut) return 0; const k = 1 + Math.min(4, Math.floor(rel(v, long) * 5)) * 2 + Math.min(1, Math.floor(rel(v, 2 - long) * 2)); return keep[k] ? 0 : k; };
+    const cell = car ? carCell : (v: THREE.Vector3) => { const u = (v.getComponent(long) - box.min.getComponent(long)) / (size.getComponent(long) || 1), w = (v.getComponent(2 - long) - box.min.getComponent(2 - long)) / (size.getComponent(2 - long) || 1), h = (v.y - box.min.y) / (size.y || 1); return Math.min(cols - 1, Math.floor(u * cols)) * 4 + Math.min(1, Math.floor(w * 2)) * 2 + (h > 0.45 ? 1 : 0); };
+    const P = pos.array as Float32Array, Q = nor.array as Float32Array, C = col.array as Float32Array, I = idx.array as Uint32Array, tris = idx.count / 3, where = new Uint8Array(tris), counts = new Uint32Array(car ? 11 : cols * 4), a = new THREE.Vector3();
     for (let t = 0; t < tris; t++) { const i0 = I[t * 3] * 3, i1 = I[t * 3 + 1] * 3, i2 = I[t * 3 + 2] * 3; a.set((P[i0] + P[i1] + P[i2]) / 3, (P[i0 + 1] + P[i1 + 1] + P[i2 + 1]) / 3, (P[i0 + 2] + P[i1 + 2] + P[i2 + 2]) / 3); const k = cell(a); where[t] = k; counts[k]++; }
     o.at.add(o.shove); const M = o.mesh.matrix.clone(), normalM = new THREE.Matrix3().getNormalMatrix(M); scene.remove(o.mesh);
     const kick = car ? 1 : o.style === "vending" ? 0.7 : 0.55;
@@ -121,7 +126,8 @@ export async function lightning(town: Town): Promise<System> {
     counts.forEach((count, k) => {
       if (!count) return; const n = count * 3, p = new Float32Array(n * 3), q = new Float32Array(n * 3), cc = new Float32Array(n * 3), mid = new THREE.Vector3(); let at = 0;
       for (let t = 0; t < tris; t++) if (where[t] === k) for (let j = 0; j < 3; j++, at += 3) {
-        const s = I[t * 3 + j] * 3, x = P[s], y = P[s + 1], z = P[s + 2], nx = Q[s], ny = Q[s + 1], nz = Q[s + 2];
+        const s = I[t * 3 + j] * 3, x = P[s], z = P[s + 2], nx = Q[s], ny = Q[s + 1], nz = Q[s + 2]; let y = P[s + 1];
+        if (car && k === 0) { if (y > cut) y = cut + (y - cut) * 0.55; y -= size.y * 0.035 * (1 + Math.sin(x * 5.3 + z * 3.1) * Math.sin(z * 4.7 - x * 2.3)) * Math.min(1, Math.max(0, (y - box.min.y) / size.y * 2)); }
         const wx = me[0] * x + me[4] * y + me[8] * z + me[12], wy = me[1] * x + me[5] * y + me[9] * z + me[13], wz = me[2] * x + me[6] * y + me[10] * z + me[14]; p[at] = wx; p[at + 1] = wy; p[at + 2] = wz; mid.x += wx; mid.y += wy; mid.z += wz;
         const ax = ne[0] * nx + ne[3] * ny + ne[6] * nz, ay = ne[1] * nx + ne[4] * ny + ne[7] * nz, az = ne[2] * nx + ne[5] * ny + ne[8] * nz, len = Math.hypot(ax, ay, az) || 1; q[at] = ax / len; q[at + 1] = ay / len; q[at + 2] = az / len;
         cc[at] = C[s]; cc[at + 1] = C[s + 1]; cc[at + 2] = C[s + 2];
@@ -129,9 +135,15 @@ export async function lightning(town: Town): Promise<System> {
       mid.divideScalar(n); let low = 0; for (let i = 0; i < n; i++) { p[i * 3] -= mid.x; p[i * 3 + 1] -= mid.y; p[i * 3 + 2] -= mid.z; low = Math.min(low, p[i * 3 + 1]); }
       const piece = new THREE.BufferGeometry(); piece.setAttribute("position", new THREE.BufferAttribute(p, 3)); piece.setAttribute("normal", new THREE.BufferAttribute(q, 3)); piece.setAttribute("color", new THREE.BufferAttribute(cc, 3)); /* Indexed, as the paint was warmed up with. */ const seq = new Uint32Array(n); for (let i = 0; i < n; i++) seq[i] = i; piece.setIndex(new THREE.BufferAttribute(seq, 1)); piece.computeBoundingSphere();
       const mesh = plain(new THREE.Mesh(piece, o.material)); mesh.userData.thing = o; mesh.position.copy(mid); mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
-      const stays = car && (k === 4 || k === 6), out = mid.clone().sub(centre).setY(0).normalize(), hard = stays ? 0.5 : rand(2.5, 6) * kick, up = stays ? rand(1.8, 2.6) : rand(3, 6.5) * kick;
-      o.chunks.push({ mesh, v: out.multiplyScalar(hard).setY(up), spin: new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(stays ? 1.2 : rand(4, 10)), low: -low * 0.6, still: false, stays, age: 0 });
+      const stays = car && k === 0, out = mid.clone().sub(centre).setY(0).normalize(), hard = stays ? 0.3 : rand(2.5, 6) * kick, up = stays ? rand(1.1, 1.5) : rand(4, 7.5) * kick;
+      o.chunks.push({ mesh, v: out.multiplyScalar(hard).setY(up), spin: new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(stays ? 0.5 : rand(4, 10)), low: -low * 0.6, still: false, stays, age: 0 });
     });
+    // Bits of metal, thrown every way out of the blast.
+    if (car) for (let i = 0; i < 24; i++) {
+      const r = rand(0.05, 0.2), mesh = plain(new THREE.Mesh(BIT, o.material)); mesh.userData.thing = o; mesh.scale.set(r * rand(0.8, 2), r * rand(0.4, 1), r * rand(0.8, 1.6)); mesh.position.copy(centre).add(new THREE.Vector3(rand(-1, 1), rand(-0.3, 0.5), rand(-1, 1)).multiplyScalar(0.8)); mesh.quaternion.setFromEuler(new THREE.Euler(rand(0, 6), rand(0, 6), rand(0, 6))); mesh.castShadow = true; scene.add(mesh);
+      const out = mesh.position.clone().sub(centre).setY(0).normalize();
+      o.chunks.push({ mesh, v: out.multiplyScalar(rand(3, 11)).setY(rand(3, 9)), spin: new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(rand(6, 16)), low: mesh.scale.y * 0.5, still: false, stays: false, age: 0 });
+    }
     if (car) {
       const left = o.chunks.filter(k => k.stays), along = new THREE.Vector3(long === 0 ? 1 : 0, 0, long === 2 ? 1 : 0).applyMatrix4(turnOf(o)), middle = new THREE.Vector3();
       fx.fire(() => left.length ? middle.set(0, 0, 0).add(left.reduce((s, k) => s.add(k.mesh.position), new THREE.Vector3()).divideScalar(left.length)) : o.at, along, size.getComponent(long) * 0.85, size.getComponent(2 - long) * 0.8, 30);
@@ -147,14 +159,14 @@ export async function lightning(town: Town): Promise<System> {
     if (best) { reading = true; void shape(best.piece, best.tint).finally(() => { reading = false; }); } }, 250);
 
   // A cast: a tap is one hit's worth; a full charge is three, thicker, with more branches, a brighter flash and a harder kick.
-  FX.casts.push(power => { warm(); soon.push({ at: clock + 0.07, f: () => {
+  FX.casts.push(power => { warm(); FX.shake = Math.min(1, FX.shake + 0.08 + 0.22 * power); if (power > 0.5) FX.stop = Math.max(FX.stop, 0.03 + 0.03 * power); soon.push({ at: clock + 0.07, f: () => {
     const { thing, point } = aim(), eye = camera.position; zap(eye.distanceTo(point), power);
     fx.bolt(FX.palm, point, { calm: 3, width: 0.06 * (1 + power * 1.2), branches: 4 + Math.round(power * 5), life: 0.24 + power * 0.14 }); fx.flash.position.copy(point).y += 1.6; fx.flash.intensity = 420 * (1 + power * 0.7);
     if (power > 0.6) fx.bolt(FX.palm, point, { calm: 3, width: 0.03, branches: 2, life: 0.3, delay: 0.04 });
     if (thing) strike(thing, point, 1 + Math.round(power * 2), power); else { hit(eye, point, 0.15 + power * 0.25, 0.03 + power * 0.05); fx.spray(point, 30 + power * 50, "spark", 6 + power * 4, 1); fx.spray(point, 1, "flash", 0); fx.glitchAt(point, 0.1 + power * 0.25); if (power > 0.6) fx.ring(point.clone().setY(net.height(point.x, point.z) + 0.06), 3, 0.35); }
   } }); });
   // While a spell gathers, small arcs crackle round the palm.
-  let crackleAt = 0;
+  let crackleAt = 0, step = 0;
 
   /* For testing. */ (globalThis as any).NEON_BREAK = { things, aim, fx, breakUp, own, strike };
   const e = new THREE.Euler(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), m3 = new THREE.Matrix4();
@@ -163,7 +175,18 @@ export async function lightning(town: Town): Promise<System> {
       clock += dt;
       if (warming > 0) { warming -= dt || 0.016; if (warming <= 0) camera.remove(warmer); }
       for (let i = soon.length - 1; i >= 0; i--) if (clock >= soon[i].at) { const s = soon.splice(i, 1)[0]; s.f(); }
-      if (FX.charge > 0.25 && clock > crackleAt) { crackleAt = clock + 0.12 - FX.charge * 0.07; const p = FX.palm, d = new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(0.03 + FX.charge * 0.04); fx.bolt(p.clone().add(d.clone().multiplyScalar(0.3)), p.clone().add(d), { width: 0.4, branches: 0, life: 0.06, calm: 0.01 }); }
+      // Arcs, more of them the fuller it is (from six a second to nearly thirty): round the palm, between the fingertips, from a fingertip to the charge, and near the end from the street into the hand.
+      const C = FX.charge; fx.gather(FX.palm, C);
+      if (C > 0.1 && clock > crackleAt) {
+        crackleAt = clock + 1 / (6 + 22 * C); const p = FX.palm, tips = FX.tips, pick = Math.random(), o = { width: 0.3, branches: 0, life: rand(0.05, 0.12), calm: 0.01 };
+        if (pick < 0.3) { const d = new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(0.03 + C * 0.04); fx.bolt(p.clone().add(d.clone().multiplyScalar(0.3)), p.clone().add(d), o); }
+        else if (pick < 0.6) { const i = Math.floor(rand(0, 4)); fx.bolt(tips[i], tips[i + 1], o); }
+        else if (pick < 0.85 || C < 0.7) fx.bolt(tips[Math.floor(rand(0, 5))], p, o);
+        else { const eye = camera.position, a = rand(0, Math.PI * 2), r = rand(1, 2.4), x = eye.x + Math.cos(a) * r, z = eye.z + Math.sin(a) * r; fx.bolt(new THREE.Vector3(x, net.height(x, z) + 0.02, z), p, { width: 0.012, branches: 1, life: 0.1, calm: 0.01 }); }
+        if (Math.random() < 0.25) crackle(16 - 10 * C);
+      }
+      // The steps of a charge: a pulse at half, and at full a burst, a chime and a flash.
+      if (C >= 0.5 && step < 1) { step = 1; fx.burst(0.5); ready(0.5); } if (C >= 1 && step < 2) { step = 2; fx.burst(1); ready(1); fx.flash.intensity = 60; FX.shake = Math.min(1, FX.shake + 0.08); } if (C <= 0) step = 0;
       hum(FX.charge);
       for (const o of things) {
         if (!o.mesh) continue; o.glow.value = Math.max(0, (o.glow.value as number) - dt * 3.5);

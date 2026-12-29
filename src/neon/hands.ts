@@ -58,7 +58,7 @@ function rig(gltf: { scene: THREE.Object3D }) {
   const own = { wrist: uniform(new THREE.Vector3()), along: uniform(new THREE.Vector3()), side: uniform(new THREE.Vector3()) };
   mesh.material = material(own); mesh.frustumCulled = false; mesh.renderOrder = 999; mesh.castShadow = mesh.receiveShadow = false;
   const hand = Math.sign(new THREE.Vector3().crossVectors(f, across).dot(p)), group = new THREE.Group(); group.add(root);
-  return { group, mesh, fingers, thumb, f, p, across, hand, own, src: new THREE.Matrix4().makeBasis(f, p, f.clone().cross(p)), wristRest: W("wrist"), palmRest: W("middle-finger-phalanx-proximal").lerp(W("middle-finger-phalanx-intermediate"), 0.4) };
+  return { group, mesh, fingers, thumb, f, p, across, hand, own, src: new THREE.Matrix4().makeBasis(f, p, f.clone().cross(p)), tips: ["thumb-tip", "index-finger-tip", "middle-finger-tip", "ring-finger-tip", "pinky-finger-tip"].map(B), wristRest: W("wrist"), palmRest: W("middle-finger-phalanx-proximal").lerp(W("middle-finger-phalanx-intermediate"), 0.4) };
 }
 
 const q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), m4 = new THREE.Matrix4(), v3 = new THREE.Vector3();
@@ -102,7 +102,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
   apply();
   // The look's name shows for a moment when it changes.
   const label = document.createElement("div"); label.id = "look"; label.hidden = true; document.body.append(label); let hide = 0;
-  let game: Game | undefined, cast = -9, clock = 0, holding = false, charge = 0;
+  let game: Game | undefined, cast = -9, clock = 0, holding = false, charge = 0, fov0: number | undefined;
   // Casting time: holding gathers the spell (full in CHARGE seconds); letting go casts it, as strong as it was gathered.
   const press = () => { if (game && !game.paused && clock - cast > 0.3) holding = true; };
   const release = () => { if (!holding) return; holding = false; const power = charge; charge = 0; FX.charge = 0; cast = clock; for (const f of FX.casts) f(power); };
@@ -159,7 +159,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
         // Jumping: see above; landing dips them.
         /* In the air the hands go down and loosen, the more so from a sprint. */ at.add(v(side * 0.015 * air, -(0.03 + 0.11 * running) * air + dip, 0.02 * air * running)); curl = curl.map(c => c * (1 - 0.3 * air)); spread += 0.08 * air;
         // Gathering (right hand): drawn back, palm turned forward, fingers bent into a claw that trembles more as the charge grows. The left comes up a little.
-        if (side > 0 && ch > 0) { at.lerp(v(0.16, -0.2, -0.3), ch).add(v(Math.sin(t * 47), Math.sin(t * 53 + 1), 0).multiplyScalar(0.0025 * tremble)); F.lerp(v(-0.15, 0.95, -0.2), ch); P.lerp(v(-0.25, 0.15, -1), ch); curl = curl.map((c, i) => c + (0.62 + i * 0.05 - c) * ch + Math.sin(t * 40 + i) * 0.04 * tremble); spread += 0.25 * ch; thumb += (0.5 - thumb) * ch; }
+        if (side > 0 && ch > 0) { at.lerp(v(0.16, -0.2, -0.3), ch).add(v(Math.sin(t * 47), Math.sin(t * 53 + 1), 0).multiplyScalar(0.0045 * tremble)); F.lerp(v(-0.15, 0.95, -0.2), ch); P.lerp(v(-0.25, 0.15, -1), ch); curl = curl.map((c, i) => c + (0.62 + i * 0.05 - c) * ch + Math.sin(t * 40 + i) * 0.04 * tremble); spread += 0.25 * ch; thumb += (0.5 - thumb) * ch; }
         if (side < 0 && ch > 0) { at.lerp(v(-0.19, -0.19, -0.36), ch * 0.6); curl = curl.map(c => c + 0.15 * ch); }
         // The cast (right hand): a palm strike that the gait gives way to.
         if (side > 0 && push > 0) { at.lerp(v(0.13, -0.15, -0.43), push); F.lerp(v(-0.08, 0.95, -0.25), push); P.lerp(v(-0.15, 0, -1), push); curl = curl.map(c => c * (1 - push) - 0.08 * push); spread += push * 0.12; thumb -= push * 0.2; across -= push * 0.3; }
@@ -171,11 +171,13 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       }
       view.matrix.copy(g.camera.matrixWorld); view.updateMatrixWorld(true);
       for (const h of [L, R]) { h.own.wrist.value.copy(h.wristRest).applyMatrix4(h.group.matrixWorld); h.own.along.value.copy(h.f).transformDirection(h.group.matrixWorld); h.own.side.value.copy(h.across).transformDirection(h.group.matrixWorld); }
-      orb.position.copy(R.palmRest).applyMatrix4(R.group.matrix).add(v3.copy(R.p).applyQuaternion(R.group.quaternion).multiplyScalar((0.045 + push * 0.3) * (HANDS.size.value as number))); orb.scale.setScalar((1 + 0.15 * Math.sin(t * (9 + 20 * ch))) * (1 + ch * 2.2) * (1 + push * 1.5) * (HANDS.size.value as number)); orb.updateMatrix();
+      orb.position.copy(R.palmRest).applyMatrix4(R.group.matrix).add(v3.copy(R.p).applyQuaternion(R.group.quaternion).multiplyScalar((0.045 + push * 0.3) * (HANDS.size.value as number))); orb.scale.setScalar((1 + 0.15 * Math.sin(t * (9 + 20 * ch))) * (1 + ch * 1.2) * (charge >= 1 ? 1 + 0.12 * Math.sin(t * 31.4) : 1) * (cs >= 0 && cs < 0.07 ? 0.55 : 1) * (1 + push * 1.5) * (HANDS.size.value as number)); orb.updateMatrix();
       for (let i = 0; i < S; i++) { const [a0, bb, r0, sp] = seeds[i], u = a0 + t * sp * (1 + 3 * ch), r = r0 * (1 - 0.45 * ch) * (HANDS.size.value as number); m4.makeTranslation(orb.position.x + Math.cos(u) * r * Math.sin(bb + t), orb.position.y + Math.sin(u * 1.3) * r, orb.position.z + Math.sin(u) * r * Math.cos(bb)); sparks.setMatrixAt(i, m4); }
       sparks.instanceMatrix.needsUpdate = true; view.updateMatrixWorld(true);
       // The air round the hand bends while it casts, and a ring runs out from it as it lets go; the colours part.
-      orb.getWorldPosition(FX.palm); const seen = FX.palm.clone().project(g.camera), ring = cs >= 0 && cs < 0.55 ? (1 - cs / 0.55) ** 2 : 0;
+      orb.getWorldPosition(FX.palm); R.tips.forEach((b, i) => b.getWorldPosition(FX.tips[i]));
+      // The view closes in a little as it gathers, and kicks back out as it lets go.
+      { const cam = g.camera as THREE.PerspectiveCamera; fov0 ??= cam.fov; const want = fov0 - 3 * ch + 2.2 * push; if (Math.abs(cam.fov - want) > 1e-3) { cam.fov = want; cam.updateProjectionMatrix(); } WARP.focus.value = ch; } const seen = FX.palm.clone().project(g.camera), ring = cs >= 0 && cs < 0.55 ? (1 - cs / 0.55) ** 2 : 0;
       (WARP.at.value as THREE.Vector2).set((seen.x + 1) / 2, WARP_UP ? (seen.y + 1) / 2 : (1 - seen.y) / 2); WARP.haze.value = ch * 1.1 + push * 0.7 + ring * 0.35; WARP.ring.value = ring; WARP.radius.value = Math.max(0, cs) * 1.5; WARP.split.value = ch * 0.55 + push * 0.6 + ring * 0.4;
     },
   };
