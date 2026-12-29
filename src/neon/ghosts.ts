@@ -234,7 +234,7 @@ export async function ghosts(town: Town): Promise<System> {
   {
     const round: N = uv().sub(0.5).length().mul(2), a: N = noise(uv().mul(1.4).add((vec2 as N)(t.mul(0.05), 0)), "g"), b: N = noise(uv().mul(2.6).sub((vec2 as N)(0, t.mul(0.09))), "b");
     const veins: N = pow(float(1).sub(abs(a.add(b.mul(0.6)))).clamp(0, 1), 5), lip: N = smoothstep(0.7, 0.9, round.add(a.mul(0.2))).mul(float(1).sub(smoothstep(0.9, 1, round.add(a.mul(0.2)))));
-    poolMat.colorNode = mix((vec3 as N)(0.18, 1.1, 0.06), (vec3 as N)(0.55, 0.04, 1.3), smoothstep(-0.3, 0.4, b));
+    poolMat.colorNode = mix((vec3 as N)(0.08, 0.5, 0.03), (vec3 as N)(0.25, 0.02, 0.6), smoothstep(-0.3, 0.4, b));
     poolMat.opacityNode = veins.mul(0.55).add(lip).add(0.08).mul(float(1).sub(smoothstep(0.85, 1, round))).mul(orbLevel).clamp(0, 1);
   }
   const disc = new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2);
@@ -495,8 +495,8 @@ export async function ghosts(town: Town): Promise<System> {
         // Each sign stutters: gone for a moment, or knocked out of place.
         const beat = Math.sin(Math.floor(clock * 9) * 12.9898 + i * 78.233) * 43758.5453, odd = beat - Math.floor(beat), on = odd < 0.16 ? 0 : shown * (odd > 0.93 ? 1.8 : 0.7);
         J.set(p.x + Math.cos(a) * r + (odd > 0.93 ? 0.15 : 0), p.y + y + (1.55 - y) * draw * 0.75, p.z + Math.sin(a) * r);
-        glyphMesh.setMatrixAt(first + i, M.compose(J, camera.quaternion, S.setScalar(0.055 + 0.075 * ((i * 0.73) % 1))));
-        glyphMesh.setColorAt(first + i, i % 3 ? colour.setRGB(0.22 * on, 1.5 * on, 0.14 * on) : colour.setRGB(0.75 * on, 0.1 * on, 2 * on));
+        glyphMesh.setMatrixAt(first + i, M.compose(J, camera.quaternion, S.setScalar(0.09 + 0.1 * ((i * 0.73) % 1))));
+        glyphMesh.setColorAt(first + i, i % 3 ? colour.setRGB(0.3 * on, 2.2 * on, 0.18 * on) : colour.setRGB(1.1 * on, 0.14 * on, 3 * on));
       }
       if (shown > 0.3 && Math.random() < 0.12) miasma(p.x + rand(-0.4, 0.4), p.y + rand(0.1, 1.2), p.z + rand(-0.4, 0.4), 0, rand(0.1, 0.35), 0, 1.4, 0.6, 0.4, 0.8 * shown);
     }
