@@ -95,7 +95,8 @@ export const TINT = { a: new THREE.Color(), b: new THREE.Color(), amount: 0 };
 /** Its release: the arm whips forward and down, the hand open, and holds there a moment (fields as PUSH's). */
 export const SPEAR_THROW = { at: v(0.12, -0.14, -0.48), F: v(-0.22, 0.25, -0.95), P: v(-0.35, -0.93, -0.12), curl: [0.12, 0.18, 0.26, 0.34], spread: 0.1, thumb: 0.2, across: 0.2, rot: v(0, 0, 0), hold: 0.4 };
 /** Sakura Cards (the grip between two fingers is CARD_GRAB, in cards.ts): the hand while a fan is gathered, the release of the flick (CARD_THROW) with its wind-up and follow-through, the chest sweep's set and end, and the flourish's four keys. */
-export const CARD_FANNED = { at: v(0.12, -0.13, -0.39), F: v(-0.25, 0.93, -0.27), P: v(-0.4, 0.1, -0.9), curl: [0.14, 0.1, 0.95, 1.08], spread: 0.04, thumb: 0.72, across: 0.45, rot: v(0, 0, 0) };
+/** The fan, held close: pinched between the thumb and a bent index, the other fingers tucked. */
+export const CARD_FANNED = { at: v(0.15, -0.12, -0.3), F: v(-0.25, 0.93, -0.27), P: v(-0.4, 0.1, -0.9), curl: [0.75, 1.15, 1.25, 1.3], spread: 0.02, thumb: 1.3, across: 1, rot: v(0, 0, 0) };
 export const CARD_THROW = { at: v(0.07, -0.1, -0.5), F: v(-0.15, 0.3, -0.95), P: v(-0.35, -0.92, -0.15), curl: [-0.06, -0.04, 1.1, 1.2], spread: 0.08, thumb: 0.4, across: 0.3, rot: v(0, 0, 0), hold: 0.3 };
 /** The flick, cocked: drawn up and back by the right cheek, the wrist curled, the card behind. */
 export const CARD_COCK = { at: v(0.15, -0.125, -0.37), F: v(0.15, 0.8, 0.45), P: v(-0.9, 0.25, -0.35), curl: [0.3, 0.26, 1.2, 1.3], spread: -0.04, thumb: 0.6, across: 0.35, rot: v(0, 0, 0) };
@@ -342,6 +343,9 @@ export async function hands(scene: THREE.Scene): Promise<System> {
             to(CARD_FANNED, smooth(cardPower) * (1 - ease(gonefor, 0, throwRelease(cardPower, style) - (style ? CARD_MOTION.sweepSnap : CARD_MOTION.snap))));
             if (style) { to(CARD_CHEST, toss.cock); to(CARD_SWEEP, toss.thrown); /* The bow of the slash: forward, round the chest. */ at.z -= toss.arc * CARD_MOTION.sweepArc; }
             else { to(CARD_COCK, toss.cock); to(CARD_THROW, toss.thrown); to(CARD_FOLLOW, toss.follow); /* Up and out to the right before it comes across. */ at.x += toss.arc * CARD_MOTION.arc * 0.8; at.y += toss.arc * CARD_MOTION.arc; }
+            // A fan keeps its thumb-and-index pinch (CARD_FANNED's fingers) till it leaves, and then they fling open.
+            const pinch = smooth(Math.min(1, cardPower * 1.4)) * (1 - ease(gonefor, throwRelease(cardPower, style), throwRelease(cardPower, style) + 0.05));
+            if (pinch) { curl = curl.map((c, i) => c + (CARD_FANNED.curl[i] - c) * pinch); spread += (CARD_FANNED.spread - spread) * pinch; thumb += (CARD_FANNED.thumb - thumb) * pinch; across += (CARD_FANNED.across - across) * pinch; }
             curl = curl.map(c => Math.max(-0.24, Math.min(1.5, c))); thumb = Math.max(0, thumb);
           } else {
             const m = CARD_MOTION.counter, f = style ? toss.thrown : toss.follow, c = toss.cock * (1 - Math.max(0, Math.min(1, toss.thrown)));
