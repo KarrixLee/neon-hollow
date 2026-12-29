@@ -7,8 +7,10 @@ import { SKY } from "../sky.ts";
 import { BLUR, GRADE, REFLECT } from "../picture.ts";
 import { world } from "../material.ts";
 import { STUDIO, BRACE, CARD_BACK, CARD_CATCH, CARD_CHEST, CARD_COCK, CARD_FOLLOW, CARD_SWEEP, CARD_FANNED, CARD_THROW, CARD_TOSS, CARD_TWIRL, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, SPEAR_THROW } from "./hands.ts";
+import type { Idle } from "./idle.ts";
 import { BURST, CARD, CARD_FAN, CARD_GRAB, CARD_KEYS, CARD_MOTION, FLOURISH, flourishMarks, throwRelease, throwSeconds } from "./cards.ts";
 import { SPELL } from "./fx.ts";
+import { KNUCKLE, SPARK_IDLE, SPEAR_IDLE, TWIRL } from "./idle.ts";
 import type { Town } from "../town.ts";
 
 /** Our own night: darker than TokyoRT's photographic one, with rain that shows mostly where light catches it. */
@@ -82,6 +84,20 @@ const POSES: [name: string, title: string, pose: Pose, fields: Field[]][] = [
     ["energy", "Hand motion: all of it", [0, 2, 0.05]], ["dip", "Anticipation: depth (m)", [0, 0.1, 0.002]], ["reach", "Flick and reach across (m)", [0, 0.15, 0.005]], ["lift", "Left rises to meet it (m)", [0, 0.12, 0.005]], ["give", "Catch: give (m)", [0, 0.08, 0.002]], ["drift", "Right drifts to the middle (m)", [0, 0.15, 0.005]], ["snap", "Wrist snap (degrees)", [0, 70, 1]], ["roll", "Wrist roll under the twirl (degrees)", [0, 80, 1]], ["walk", "Fingers walking (amount)", [0, 0.8, 0.01]], ["lag", "Fingers trail by (s each)", [0, 0.09, 0.002]], ["overshoot", "Overshoot and settle", [0, 3, 0.05]], ["arcHand", "Bow of the hand's path (m)", [0, 0.08, 0.002]],
     ["arc", "Toss arc height (m)", [0, 0.25, 0.005]], ["turns", "Thumb twirl: turns", [0, 5, 1]], ["spin", "Fingertip spin: turns a second", [0, 15, 0.5]], ["min", "Seconds between flourishes: least", [1, 30, 0.5]], ["max", "Seconds between flourishes: most", [1, 60, 0.5]]]],
 ];
+/* The idles (idle.ts), one section each: timing, then the key hand poses, each under its own key. */
+const posed = (key: string, what: string): Field[] => [[key + ".at", what + ": wrist (m)", [[-0.4, 0.4, 0.005], [-0.4, 0.15, 0.005], [-0.7, 0, 0.005]], XYZ], [key + ".F", what + ": fingers point", UNIT, XYZ], [key + ".P", what + ": palm faces", UNIT, XYZ], [key + ".curl", what + ": fingers", CURL, ["Index curl", "Middle curl", "Ring curl", "Pinky curl"]]];
+POSES.push(
+  ["spearTwirl", "Rain Spear: twirl", TWIRL as unknown as Pose, [
+    ["spins", "Turns in the right hand", [0, 6, 1]], ["rev", "Seconds a turn", [0.15, 1.2, 0.01]], ["left", "Pass to the left hand (0 no, 1 yes)", [0, 1, 1]], ["plane", "Wheel turned to face the eye (degrees)", [0, 90, 1]], ["lean", "Wheel leans (degrees)", [-60, 60, 1]], ["length", "Spear length in the twirl", [0.4, 1.6, 0.01]],
+    ["form", "Rise and form (s)", [0.05, 1, 0.01]], ["settle", "Stop, flick and hold (s)", [0.05, 1.5, 0.01]], ["out", "Let go (s)", [0.05, 1, 0.01]], ["flick", "Tip flick (degrees)", [0, 60, 1]], ["wrist", "Wrist rolling", [0, 2, 0.05]], ["fingers", "Fingers opening and passing it", [0, 2, 0.05]],
+    ["drops", "Drops flung off", [0, 3, 0.05]], ["trail", "Ribbon trail", [0, 3, 0.05]], ["min", "Seconds between, by itself: least", [1, 30, 0.5]], ["max", "Seconds between: most", [1, 60, 0.5]],
+    ...posed("spin", "Right hand spinning"), ...posed("pass", "Right hand at the pass"), ...posed("catch", "Left hand")]],
+  ["knuckle", "Lightning: knuckle roll", KNUCKLE as unknown as Pose, [
+    ["appear", "Spark appears (s)", [0.05, 1, 0.01]], ["turn", "Hand turns over (s)", [0.05, 1, 0.01]], ["hop", "Knuckle to knuckle (s, six hops)", [0.04, 0.5, 0.005]], ["snap", "Snaps shut (s)", [0.05, 0.6, 0.01]], ["burst", "Open burst (s)", [0.05, 1, 0.01]], ["back", "Back to rest (s)", [0.05, 1, 0.01]],
+    ["size", "Spark size", [0.3, 3, 0.05]], ["lift", "Hop height (m)", [0, 0.08, 0.002]], ["height", "Above the knuckles (m)", [0, 0.05, 0.001]], ["min", "Seconds between, by itself: least", [1, 30, 0.5]], ["max", "Seconds between: most", [1, 60, 0.5]],
+    ...posed("palm", "Spark in the palm"), ...posed("roll", "Rolling on the knuckles"), ...posed("open", "Burst")]],
+);
+const IDLES: Record<string, Idle> = { spearTwirl: SPEAR_IDLE, knuckle: SPARK_IDLE };
 const AXES = ["x", "y", "z"] as const;
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 const plain = (p: Pose): any => Object.fromEntries(Object.entries(p).map(([k, x]) => [k, x instanceof THREE.Vector3 ? [r3(x.x), r3(x.y), r3(x.z)] : Array.isArray(x) ? x.map(r3) : typeof x === "object" ? plain(x) : r3(x)]));
@@ -130,7 +146,7 @@ export function tune(town: Town) {
     for (const k of keys) slider(box, RANGES[k][0], RANGES[k].slice(1) as Range, () => look[k], x => { look[k] = x; apply(); show(); });
   });
   // Holding the hands in one state while they are tuned: the pause menu steps aside so they can be seen.
-  const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state, shown?: HTMLButtonElement) => { PREVIEW.state = state; if (!state) { CARD.scrub = -1; CARD.moment = -1; CARD.looping = false; } const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", shown ? b === shown : !state && b.dataset.state === ""); };
+  const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state, shown?: HTMLButtonElement) => { PREVIEW.state = state; if (!state) { CARD.scrub = -1; CARD.moment = -1; CARD.looping = false; SPEAR_IDLE.scrub = SPARK_IDLE.scrub = -1; } const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", shown ? b === shown : !state && b.dataset.state === ""); };
   /** The scrub slider's value, and where in the flourish each of its poses is seen. */
   let scrub = 0; const at = (name: string) => { const m = flourishMarks(); return name === "cardToss" ? m.toss * 0.98 : name === "cardCatch" ? (m.catch + m.twirl) / 2 : name === "cardTwirl" ? m.twirl + (m.back - m.twirl) * 0.65 : m.back + (m.settle - m.back) * 0.84; };
   /** Holds a throw at a section's own moment, or runs it on and on. */
@@ -145,11 +161,18 @@ export function tune(town: Town) {
     const row = document.createElement("div"); row.className = "preview"; row.append(Object.assign(document.createElement("i"), { textContent: "Hold the hands:" }));
     const cards = pname.startsWith(CARD_SECTION), flourish = ["cardToss", "cardCatch", "cardTwirl", "cardBack"].includes(pname);
     const burst = pname === "cardBurst", states: [string, typeof PREVIEW.state][] = burst ? [["Off", ""], ["Show a hit", "hold"], ["Show a kill", "hold"]] : !cards ? [["Off", ""], ["Charging", "charge"], ["Release", "push"]] : flourish ? [["Off", ""], ["Show this moment", "hold"]] : pname === "cardFlourish" ? [["Off", ""], ["Play flourish", "hold"]] : pname === "cardHold" ? [["Off", ""], ["Holding", "hold"]] : pname === "cardCock" ? [["Off", ""], ["Wind-up", "hold"]] : pname === "cardThrow" ? [["Off", ""], ["Release", "hold"]] : pname === "cardFollow" ? [["Off", ""], ["Follow-through", "hold"]] : pname === "cardChest" ? [["Off", ""], ["Set", "hold"]] : pname === "cardSweep" ? [["Off", ""], ["Release", "hold"]] : pname === "cardMotion" ? [["Off", ""], ["Play A tap", "hold"], ["Play A fan", "hold"], ["Play B tap", "hold"], ["Play B fan", "hold"]] : [["Off", ""], ["Fan", "charge"]];
-    for (const [label, state] of states) {
+    const idle = IDLES[pname];
+    if (idle) {
+      // An idle: play it through, or hold it at any moment.
+      let seen = 0;
+      const off = button("Off", b => { idle.scrub = -1; idle.t = -1; hold("", b); }), play = button("Play", b => { SPELL.current = idle.spell; SPEAR_IDLE.scrub = SPARK_IDLE.scrub = -1; idle.play = true; hold("hold", b); });
+      off.dataset.state = ""; play.dataset.state = "hold"; holds.push(off, play); row.append(off, play); box.append(row); hold("");
+      slider(box, "Scrub (start to end)", [0, 1, 0.005], () => seen, v => { seen = v; SPELL.current = idle.spell; hold("hold"); idle.scrub = v; });
+    } else for (const [label, state] of states) {
       const b = button(label, () => { /* A section shows its own spell. */ if (state) SPELL.current = cards ? 2 : pname.startsWith("spear") ? 1 : 0; CARD.scrub = flourish && state ? at(pname) : -1; if (pname === "cardFlourish" && state) CARD.play = true; throwShow(pname, label, state); hold(state, b); if (burst && state) (globalThis as any).NEON_CARDS?.preview(label === "Show a kill"); });
       b.dataset.state = state; holds.push(b); row.append(b);
     }
-    box.append(row); hold("");
+    if (!idle) { box.append(row); hold(""); }
     if (pname === "cardFlourish") slider(box, "Scrub the flourish (start to end)", [0, 1, 0.005], () => scrub, v => { scrub = v; SPELL.current = 2; CARD.scrub = v; hold("hold"); });
     if (pname === "cardMotion") {
       // Which throw a cast takes.

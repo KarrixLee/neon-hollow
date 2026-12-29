@@ -9,6 +9,7 @@ import { breakBoard, type Board } from "../screens.ts";
 import { Effects, noise, rand } from "./effects.ts";
 import { FX, SPELL, TARGETS, hit, impact, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
+import { APPEAR, BACK, BURST, IDLE_AT, KNUCKLE, ROLL, SNAP, SPARK_IDLE, TURN, sparkAt } from "./idle.ts";
 import { boom, crackle, hum, ready, warm, zap } from "./sound.ts";
 
 type N = any;
@@ -221,6 +222,65 @@ export async function lightning(town: Town): Promise<System> {
   };
   // While a spell gathers, small arcs crackle round the palm.
   let crackleAt = 0, step = 0;
+
+  // The idle knuckle roll (idle.ts): a little ball as the one that is thrown, and small arcs of its own, filled into one mesh.
+  const small = (k: number, size: number) => { const m = glowOf(k); m.depthTest = false; const mesh = plain(new THREE.Mesh(new THREE.SphereGeometry(size, 12, 8), m)); mesh.renderOrder = 1001; mesh.frustumCulled = false; return mesh; };
+  const coin = new THREE.Group(); coin.add(small(5, 1), small(0.3, 2.3)); coin.scale.setScalar(1e-4); scene.add(coin);
+  const ARCS = 14, KNOTS = 6, arcPos = new Float32Array(ARCS * (KNOTS - 1) * 12), arcGeometry = new THREE.BufferGeometry(), arcIndex = new Uint16Array(ARCS * (KNOTS - 1) * 6);
+  for (let i = 0; i < ARCS * (KNOTS - 1); i++) arcIndex.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6);
+  const arcAttr = new THREE.BufferAttribute(arcPos, 3).setUsage(THREE.DynamicDrawUsage); arcGeometry.setAttribute("position", arcAttr); arcGeometry.setIndex(new THREE.BufferAttribute(arcIndex, 1));
+  const arcMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }); arcMaterial.colorNode = vec3(0.45, 0.8, 1.0).mul(3.4);
+  const arcs = plain(new THREE.Mesh(arcGeometry, arcMaterial)); arcs.renderOrder = 1001; arcs.frustumCulled = false; arcs.scale.setScalar(1e-4); scene.add(arcs);
+  const at = new THREE.Vector3(), from = new THREE.Vector3(), to = new THREE.Vector3(), p0 = new THREE.Vector3(), p1 = new THREE.Vector3(), seg = new THREE.Vector3(), side = new THREE.Vector3(), view = new THREE.Vector3(), end = new THREE.Vector3();
+  let arcCount = 0, arcNext = 0, lastSpark = -1, lastPart = -1;
+  /** A jagged line from a to b, w wide at its root. */
+  function arc(a: THREE.Vector3, b: THREE.Vector3, rough: number, w: number) {
+    if (arcCount >= ARCS) return; const n = arcCount++;
+    p0.copy(a);
+    for (let i = 1; i < KNOTS; i++) {
+      const u = i / (KNOTS - 1), r = i === KNOTS - 1 ? 0 : rough;
+      p1.copy(a).lerp(b, u); p1.x += rand(-r, r); p1.y += rand(-r, r); p1.z += rand(-r, r);
+      seg.subVectors(p1, p0); view.subVectors(camera.position, p0); side.crossVectors(seg, view).normalize().multiplyScalar(w * (1 - 0.6 * u));
+      arcPos.set([p0.x - side.x, p0.y - side.y, p0.z - side.z, p1.x - side.x, p1.y - side.y, p1.z - side.z, p1.x + side.x, p1.y + side.y, p1.z + side.z, p0.x + side.x, p0.y + side.y, p0.z + side.z], (n * (KNOTS - 1) + i - 1) * 12);
+      p0.copy(p1);
+    }
+  }
+  const about = (out: THREE.Vector3, c: THREE.Vector3, r: number) => out.set(c.x + rand(-r, r), c.y + rand(-r, r), c.z + rand(-r, r));
+  const knuckle = (out: THREE.Vector3, i: number) => out.copy(IDLE_AT.knuckles[i]).addScaledVector(IDLE_AT.back, KNUCKLE.height);
+  function idleSpark(dt: number) {
+    const t = SPARK_IDLE.t;
+    if (t < 0 || SPELL.current !== 0) { if (lastSpark >= 0) { lastSpark = lastPart = -1; coin.scale.setScalar(1e-4); arcs.scale.setScalar(1e-4); } return; }
+    const m = sparkAt(t), w = SPARK_IDLE.w, x = m.x, soft = x * x * (3 - 2 * x), r = 0.0058 * KNUCKLE.size;
+    let size = 1;
+    if (m.part === APPEAR) { at.copy(FX.palm); size = Math.min(1, x * 1.8) * (1 + 0.5 * Math.sin(Math.PI * Math.min(1, x * 1.4))); }
+    else if (m.part === TURN) { knuckle(to, 0); at.copy(FX.palm).lerp(to, soft); at.y += Math.sin(Math.PI * x) * 0.035; }
+    else if (m.part === ROLL) { knuckle(from, m.from); knuckle(to, m.to); at.copy(from).lerp(to, soft).addScaledVector(IDLE_AT.back, Math.sin(Math.PI * x) * KNUCKLE.lift); }
+    else if (m.part === SNAP) { knuckle(from, 0); at.copy(from).lerp(FX.palm, soft); size = 1 - 0.6 * x; }
+    else { at.copy(FX.palm); size = m.part === BURST ? Math.max(0, 1.6 - 4 * x) : 0; }
+    coin.position.copy(at); coin.scale.setScalar(Math.max(1e-4, r * size * w * (1 + 0.2 * Math.sin(clock * 47))));
+    // The light that goes with it.
+    if (size > 0) { fx.flash.position.copy(at); fx.flash.intensity = Math.max(fx.flash.intensity, (m.part === BURST ? 9 : 1.2) * w); }
+    // Sounds, once as each part is come to (not while it is scrubbed).
+    if (SPARK_IDLE.scrub < 0 && m.part !== lastPart && w >= 1) { if (m.part === APPEAR || m.part === ROLL) crackle(14); else if (m.part === BURST) { crackle(2); crackle(5); } }
+    lastPart = m.part;
+    // The arcs, drawn anew some twenty-five times a second.
+    arcNext -= dt;
+    if (arcNext <= 0 || t < lastSpark) {
+      arcNext = 0.04; arcCount = 0; arcPos.fill(0);
+      if (m.part === BURST) {
+        const far = (0.025 + 0.06 * Math.min(1, x * 2.5)) * KNUCKLE.size, fade = 1 - x;
+        for (let i = 0; i < ARCS; i++) { end.set(rand(-1, 1), rand(-0.6, 1), rand(-1, 1)).normalize(); p1.copy(at).addScaledVector(end, far * rand(0.5, 1.2)); end.copy(p1); if (Math.random() < fade) arc(at, end, 0.008, 0.0011 * fade); }
+        // And from fingertip to fingertip as they fling open.
+        if (x < 0.5) for (let i = 1; i < 4; i++) if (Math.random() < 0.6) { arcCount = Math.min(arcCount, ARCS - 1); arc(FX.tips[i], FX.tips[i + 1], 0.006, 0.0008); }
+      } else if (m.part !== BACK && size > 0) {
+        for (let i = 0; i < 4; i++) arc(at, about(end, at, 0.02 * KNUCKLE.size * size), 0.004, 0.0006 * size);
+        // A thread back to where it has just been.
+        if (m.part === ROLL && x < 0.7) arc(at, from, 0.005, 0.0008 * (1 - x));
+      }
+      arcAttr.needsUpdate = true;
+    }
+    lastSpark = t; arcs.scale.setScalar(w > 0.5 ? 1 : 1e-4);
+  }
 
   /* For testing. */ (globalThis as any).NEON_BREAK = { things, aim, fx, breakUp, own, strike };
   const e = new THREE.Euler(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), m3 = new THREE.Matrix4();
