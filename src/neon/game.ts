@@ -21,7 +21,7 @@ const options = {
   memoryMiB: deviceMemory >= 8 ? 1216 : 704, sharp: true, exposure: 0.78, flightMiB: 14, pixels: 2.5, dots: 2.6e6, near: 50, open: [180, 480, 1800] as [number, number, number], coarse: 0.5,
   /* No `move`: no cars and nobody on foot, and none of their files in the release. */ fov: 72,
   /* A cinematic night, not a phone's night mode: shadows are not evened out, blacks are deeper, colours stronger. */
-  picture: { local: 0.12, contrast: 1.95, black: 0.03, saturation: 1.28, faint: 1.7, warm: -0.13, tint: 0.05, glow: 0.07 },
+  picture: { local: 0.24, contrast: 1.95, black: 0.03, saturation: 1.28, faint: 1.7, warm: -0.13, tint: 0.05, glow: 0.07 },
   hour: ARENA.hour, ...ARENA.weather, wet: 1,
   hybrid: { renderScale: innerWidth * innerHeight * devicePixelRatio ** 2 / 4 > 1600 * 900 * 1.02 ? 1 / 3 : innerWidth * devicePixelRatio > 1400 ? 0.5 : 0.5833, upscaler: "auto" },
 };
