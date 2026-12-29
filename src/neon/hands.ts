@@ -15,7 +15,7 @@ export const LOOKS = [
   { name: "Rainform", a: 0x9fd8ff, b: 0xffffff, mode: 4 },
 ];
 /** How bright the hands are (the picture's exposure is a night's), and which look they have. */
-export const HANDS = { bright: uniform(3), /** How far apart (1 as made), and how far forward of the eye (1 as made: further reaches out, toward the middle of the picture). */ apart: 1, reach: 1, look: Number(localStorage.getItem("neon.hands") ?? 0) % LOOKS.length };
+export const HANDS = { bright: uniform(3), /** How big, 1 as made: they grow from the wrist. */ size: uniform(1), /** How far apart (1 as made), and how far forward of the eye (1 as made: further reaches out, toward the middle of the picture). */ apart: 1, reach: 1, look: Number(localStorage.getItem("neon.hands") ?? 0) % LOOKS.length };
 const shared = { mode: uniform(0), a: uniform(new THREE.Color()), b: uniform(new THREE.Color()), flash: uniform(0) };
 
 /** The spirit: a rim of light, and within it what the look has; every hand fades out at its wrist. */
@@ -26,7 +26,7 @@ function material(own: { wrist: N; along: N; side: N }) {
   const band: N = floor(positionLocal.y.mul(300)).add(floor(t.mul(14))), torn: N = step(0.5, mode).mul(step(mode, 1.5));
   m.positionNode = positionLocal.add((vec3 as N)(step(0.92, hash(band)).mul(hash(band.add(3)).sub(0.5)).mul(0.012).mul(torn), 0, 0));
   const rim: N = pow(float(1).sub(abs(dot(normalize(normalView), normalize(positionView.negate())))), 2.2);
-  const rel: N = positionWorld.sub(own.wrist), from: N = dot(rel, own.along), sideways: N = dot(rel, own.side), fade: N = smoothstep(-0.015, 0.05, from);
+  const rel: N = positionWorld.sub(own.wrist).div(HANDS.size), from: N = dot(rel, own.along), sideways: N = dot(rel, own.side), fade: N = smoothstep(-0.015, 0.05, from);
   const vein: N = smoothstep(0.9, 1, abs(sin(sideways.mul(520).add(sin(from.mul(110)).mul(0.9))))).mul(smoothstep(0.02, 0.07, from)), pulse: N = sin(from.mul(90).sub(t.mul(6))).mul(0.5).add(0.5);
   const c0: N = a.mul(rim.mul(2.4)).add(b.mul(vein.mul(pulse.add(0.35)).mul(0.9))).add(vec3(0.004, 0.02, 0.03)), a0: N = rim.add(0.25);
   const scan: N = step(0.45, fract(positionView.y.mul(700).add(t.mul(3)))), tear: N = step(0.93, hash(floor(positionView.y.mul(180)).add(floor(t.mul(16)).mul(7.1)))), flick: N = hash(floor(t.mul(30))).mul(0.15).add(0.85);
@@ -70,7 +70,7 @@ function pose(h: Hand, o: { curl: number[]; spread?: number; thumb?: number; acr
 function place(h: Hand, wrist: THREE.Vector3, F: THREE.Vector3, P: THREE.Vector3) {
   F = F.clone().normalize(); P = P.clone().sub(F.clone().multiplyScalar(P.dot(F))).normalize();
   h.group.quaternion.setFromRotationMatrix(m4.makeBasis(F, P, F.clone().cross(P)).multiply(h.src.clone().transpose()));
-  h.group.position.copy(wrist).sub(h.wristRest.clone().applyQuaternion(h.group.quaternion));
+  const k = HANDS.size.value as number; h.group.scale.setScalar(k); h.group.position.copy(wrist).sub(h.wristRest.clone().multiplyScalar(k).applyQuaternion(h.group.quaternion));
 }
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), clamp01 = (x: number) => Math.min(1, Math.max(0, x)), mix3 = (a: THREE.Vector3, b: THREE.Vector3, t: number) => a.clone().lerp(b, t), smooth = (x: number) => x * x * (3 - 2 * x);
 
@@ -158,8 +158,8 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       }
       view.matrix.copy(g.camera.matrixWorld); view.updateMatrixWorld(true);
       for (const h of [L, R]) { h.own.wrist.value.copy(h.wristRest).applyMatrix4(h.group.matrixWorld); h.own.along.value.copy(h.f).transformDirection(h.group.matrixWorld); h.own.side.value.copy(h.across).transformDirection(h.group.matrixWorld); }
-      orb.position.copy(R.palmRest).applyMatrix4(R.group.matrix).add(v3.copy(R.p).applyQuaternion(R.group.quaternion).multiplyScalar(0.045 + push * 0.3)); orb.scale.setScalar((1 + 0.15 * Math.sin(t * 9)) * (1 + push * 1.5)); orb.updateMatrix();
-      for (let i = 0; i < S; i++) { const [a0, bb, r, sp] = seeds[i], u = a0 + t * sp; m4.makeTranslation(orb.position.x + Math.cos(u) * r * Math.sin(bb + t), orb.position.y + Math.sin(u * 1.3) * r, orb.position.z + Math.sin(u) * r * Math.cos(bb)); sparks.setMatrixAt(i, m4); }
+      orb.position.copy(R.palmRest).applyMatrix4(R.group.matrix).add(v3.copy(R.p).applyQuaternion(R.group.quaternion).multiplyScalar((0.045 + push * 0.3) * (HANDS.size.value as number))); orb.scale.setScalar((1 + 0.15 * Math.sin(t * 9)) * (1 + push * 1.5) * (HANDS.size.value as number)); orb.updateMatrix();
+      for (let i = 0; i < S; i++) { const [a0, bb, r0, sp] = seeds[i], u = a0 + t * sp, r = r0 * (HANDS.size.value as number); m4.makeTranslation(orb.position.x + Math.cos(u) * r * Math.sin(bb + t), orb.position.y + Math.sin(u * 1.3) * r, orb.position.z + Math.sin(u) * r * Math.cos(bb)); sparks.setMatrixAt(i, m4); }
       sparks.instanceMatrix.needsUpdate = true; view.updateMatrixWorld(true);
     },
   };
