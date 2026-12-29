@@ -31,11 +31,11 @@ const key = (at: [number, number, number], rot: [number, number, number]): Blade
 /** How the hands hold it: `angle` turns the blade in the fist (degrees), `palm` where in the hand the handle lies (x from
  *  the wrist to the palm, y off the palm in m), `hold` from the right fist up to the guard, `gap` from the right fist down
  *  to the left (m), the blade's length and width, its colour, then the fingers: little and ring tight, index and thumb loose. */
-export const SWORD_GRIP = { angle: v3(14, 180, 0), palm: v3(0.85, 0.03, 0), gap: 0.145, hold: 0.052, length: 0.66, width: 1, hue: 28, curl: [0.95, 1.2, 1.45, 1.55], thumb: 0.7, across: 0.65, spread: -0.04 };
+export const SWORD_GRIP = { reverse: 1, angle: v3(14, 0, 0), palm: v3(0.85, 0.03, 0), gap: 0.145, hold: 0.052, length: 0.66, width: 1, hue: 28, curl: [0.95, 1.2, 1.45, 1.55], thumb: 0.7, across: 0.65, spread: -0.04 };
 /** Standing: the blade held across the view, and the left hand's way along it (shares of the blade's length; `off` how far
  *  off its flat, m; seconds out, back and at rest; `turn` degrees the wrist turns now and then). The loop ends with a
  *  chiburi: `flick` where the blade is snapped to, and how long the flick and the way back take. */
-export const SWORD_IDLE = { pose: key([0.14, -0.125, -0.351], [22, -52, 78]), from: 0.08, to: 0.8, off: 0.022, out: 4.6, back: 2.3, rest: 1.4, turn: 70, flick: key([0.211, -0.156, -0.312], [78, 62, 90]), flickFor: 1.45, curl: [0.06, 0.04, 0.9, 1.05], thumb: 0.65, across: 0.45, spread: 0.02 };
+export const SWORD_IDLE = { pose: key([0.133, -0.028, -0.16], [16, -76, 90]), from: 0.08, to: 0.8, off: 0.022, out: 4.6, back: 2.3, rest: 1.4, turn: 70, flick: key([0.211, -0.156, -0.312], [78, 62, 90]), flickFor: 1.45, curl: [0.06, 0.04, 0.9, 1.05], thumb: 0.65, across: 0.45, spread: 0.02 };
 /** Ready: walking as in chudan (the point at the foe's throat), running with it low and trailing. */
 export const SWORD_READY = { walk: key([0.086, -0.164, -0.312], [52, -16, 0]), run: key([0.172, -0.179, -0.28], [72, 38, 20]) };
 /** The three cuts: from, to, and how much further forward the blade leans halfway (degrees). */
@@ -191,7 +191,10 @@ const turnOf = (f: Frame, out: THREE.Quaternion) => out.setFromRotationMatrix(m4
 /** How the blade lies in a hand's own model: out by the thumb, the edge the way the knuckles go. */
 function inHand(h: Rig) {
   own.b.copy(h.across).negate(); own.b.addScaledVector(h.f, -own.b.dot(h.f)).normalize(); own.e.copy(h.f); square(own);
-  const a = SWORD_GRIP.angle; return turnOf(own, lq).multiply(twist.setFromEuler(twistE.set(a.x * DEG, a.y * DEG, a.z * DEG)));
+  const a = SWORD_GRIP.angle; turnOf(own, lq).multiply(twist.setFromEuler(twistE.set(a.x * DEG, a.y * DEG, a.z * DEG)));
+  // Reverse grip: the blade out by the little finger instead, its edge still the knuckles' way.
+  if (SWORD_GRIP.reverse > 0.5) lq.multiply(twist.setFromAxisAngle(Z.set(0, 0, 1), Math.PI));
+  return lq;
 }
 /** Where the handle lies in a hand's model. */
 const fist = (h: Rig, out: THREE.Vector3) => out.copy(h.palmRest).sub(h.wristRest).multiplyScalar(SWORD_GRIP.palm.x).addScaledVector(h.p, SWORD_GRIP.palm.y).add(h.wristRest);

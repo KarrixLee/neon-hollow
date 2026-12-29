@@ -4,7 +4,7 @@
 import * as THREE from "three/webgpu";
 import { BRACE, GRAB, HANDS, THUMB_REST, holdHand, loadHands, type CardPose, type Hand } from "./hands.ts";
 import { CARD_FAN, CARD_GRAB, CARD_HIGH, CARD_KEYS, heldCard } from "./cards.ts";
-import { followSaved, isHand, loadPoses, LOOK, POSE_STORE, poseJSON, POSES, STORE, write, plain, type Pose } from "./tune.ts";
+import { followSaved, isHand, loadPoses, LOOK, POSE_STORE, poseJSON, savedJSON, POSES, STORE, write, plain, type Pose } from "./tune.ts";
 
 type Posed = CardPose & { joints: number[][]; splay: number[]; swing: number; off?: THREE.Vector3 };
 const DIGITS = ["Thumb", "Index", "Middle", "Ring", "Pinky"], JOINTS = ["base", "middle", "tip"], DEG = Math.PI / 180;
@@ -127,7 +127,7 @@ const readout = (p: Pick) => { const q = posed(); return `${label(p)} · bend ${
 type Step = { name: string; before: any; after: any };
 const undone: Step[] = [], done: Step[] = [];
 let before: string | undefined;
-const save = () => localStorage.setItem(POSE_STORE, poseJSON());
+const save = () => localStorage.setItem(POSE_STORE, savedJSON());
 const begin = () => { before ??= JSON.stringify(plain(current.pose)); };
 function end() {
   if (before === undefined) return; const after = JSON.stringify(plain(current.pose));

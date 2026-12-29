@@ -28,7 +28,7 @@ const GROUPS: [title: string, keys: Key[]][] = [
   ["Camera", ["blur"]],
   ["Hands", ["hands", "handsApart", "handsReach", "handsSize"]],
 ];
-/* A new name whenever the defaults change, so that values saved from older ones do not hide them. */ export const STORE = "neon.look.4", POSE_STORE = "neon.pose.1";
+/* A new name whenever the defaults change, so that values saved from older ones do not hide them. */ export const STORE = "neon.look.4", POSE_STORE = "neon.pose.2";
 
 /* The poses: each field a vector, a list of curls, or a number, written into GRAB and BRACE in place (hands.ts reads them every frame). */
 export type Pose = { [key: string]: THREE.Vector3 | number[] | number[][] | number | Pose };
@@ -88,10 +88,10 @@ export const POSES: [name: string, title: string, pose: Pose, fields: Field[]][]
 /* A hand pose's finger-by-finger sliders (hands.ts's Fingers). */
 const DIGITS = ["Thumb", "Index", "Middle", "Ring", "Pinky"], JOINTS = ["base", "middle", "tip"], BEND: Range = [-0.6, 1.6, 0.01], SIDE: Range = [-1.4, 1.4, 0.01], SWUNG: Range = [-1.5, 1.5, 0.01];
 /** A place of the sword: where the fist holds it, and how the blade stands. */
-const BLADE = (key: string, what: string): Field[] => [[`${key}.at`, `${what}: grip (camera space, m)`, [[-0.4, 0.4, 0.005], [-0.4, 0.15, 0.005], [-0.7, -0.2, 0.005]], XYZ], [`${key}.rot`, `${what}: blade (degrees)`, [-180, 180, 1], ["Lean forward", "Lean right", "Turn (edge)"]]];
+const BLADE = (key: string, what: string): Field[] => [[`${key}.at`, `${what}: grip (camera space, m)`, [[-0.5, 0.5, 0.005], [-0.45, 0.25, 0.005], [-0.7, -0.04, 0.005]], XYZ], [`${key}.rot`, `${what}: blade (degrees)`, [-180, 180, 1], ["Lean forward", "Lean right", "Turn (edge)"]]];
 const sword = (name: string, title: string, pose: object, fields: Field[]): [string, string, Pose, Field[]] => [name, title, pose as Pose, fields];
 POSES.push(
-  sword("swordGrip", "Spirit Blade: grip and blade", SWORD_GRIP, [["angle", "Blade's angle in the fist (degrees)", [-90, 90, 1], ["Tilt", "Turn", "Roll"]], ["palm", "Handle in the hand", [[0, 1.3, 0.01], [-0.02, 0.08, 0.002], [0, 1, 0.01]], ["Wrist→palm", "Off palm", "(unused)"]], ["hold", "Right fist below the guard (m)", [0.03, 0.2, 0.002]], ["gap", "Left fist below the right (m)", [0.06, 0.2, 0.005]], ["length", "Blade length (m)", [0.4, 1, 0.01]], ["width", "Blade width", [0.5, 2, 0.05]], ["hue", "Colour (hue)", [0, 60, 1]], ...FINGERS]),
+  sword("swordGrip", "Spirit Blade: grip and blade", SWORD_GRIP, [["reverse", "Reverse grip (1 yes, 0 no)", [0, 1, 1]], ["angle", "Blade's angle in the fist (degrees)", [-180, 180, 1], ["Tilt", "Turn", "Roll"]], ["palm", "Handle in the hand", [[0, 1.3, 0.01], [-0.02, 0.08, 0.002], [0, 1, 0.01]], ["Wrist→palm", "Off palm", "(unused)"]], ["hold", "Right fist below the guard (m)", [0.03, 0.2, 0.002]], ["gap", "Left fist below the right (m)", [0.06, 0.2, 0.005]], ["length", "Blade length (m)", [0.4, 1, 0.01]], ["width", "Blade width", [0.5, 2, 0.05]], ["hue", "Colour (hue)", [0, 60, 1]], ...FINGERS]),
   sword("swordIdle", "Spirit Blade: idle and the left hand", SWORD_IDLE, [...BLADE("pose", "Standing"), ["from", "Glide from (share of blade)", [0, 1, 0.01]], ["to", "Glide to", [0, 1, 0.01]], ["off", "Fingers off the flat (m)", [0, 0.08, 0.002]], ["out", "Glide out (s)", [0.5, 8, 0.1]], ["back", "Way back (s)", [0.3, 5, 0.1]], ["rest", "On the grip (s)", [0, 5, 0.1]], ["turn", "Wrist turn (degrees)", [-180, 180, 1]], ...BLADE("flick", "Chiburi flick to"), ["flickFor", "Chiburi (s)", [0.4, 3, 0.05]], ["curl", "Gliding hand: fingers", CURL, ["Index", "Middle", "Ring", "Pinky"]], ["thumb", "Gliding hand: thumb", [0, 1.4, 0.01]]]),
   sword("swordReady", "Spirit Blade: ready (walking, running)", SWORD_READY, [...BLADE("walk", "Walking"), ...BLADE("run", "Running")]),
   ...SWORD_CUTS.map((c, i) => sword(`swordCut${i + 1}`, `Spirit Blade: cut ${i + 1} (${["kesa-giri", "kiri-age", "yoko-giri"][i]})`, c, [...BLADE("from", "Start"), ...BLADE("to", "End"), ["bow", "Leans forward halfway (degrees)", [-90, 120, 1]]])),
@@ -131,18 +131,28 @@ export function write(p: Pose, saved: any) {
   }
 }
 export const poseJSON = () => JSON.stringify(Object.fromEntries(POSES.map(([name, , pose]) => [name, plain(pose)])));
+/** What is kept in the browser: only the values that differ from the defaults, so that defaults changed later still show. */
+export function savedJSON() {
+  const out: any = {}, defaults = loadPoses();
+  POSES.forEach(([name, , pose], i) => { const now = plain(pose), was = defaults[i] ?? {}, d: any = {}; for (const k of Object.keys(now)) if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) d[k] = now[k]; if (Object.keys(d).length) out[name] = d; });
+  return JSON.stringify(out);
+}
 /** Hand poses are those with curls: they have the finger-by-finger layer. */
 export const isHand = (fields: Field[]) => fields.some(f => f[0] === "curl");
 let poseDefaults: any[] | undefined;
 /** Writes what is saved (a string as the panel saves it; null: nothing is) over the poses. */
 export function followSaved(text: string | null) {
-  try { const saved = text ? JSON.parse(text) : undefined; POSES.forEach(([name, , pose], i) => write(pose, saved ? saved[name] : poseDefaults?.[i])); } catch { /* not ours */ }
+  try { const saved = text ? JSON.parse(text) : undefined; POSES.forEach(([name, , pose], i) => { write(pose, poseDefaults?.[i]); if (saved) write(pose, saved[name]); }); } catch { /* not ours */ }
 }
 /** Takes the poses' defaults (what hands.ts and cards.ts start with), then writes the saved ones over them; gives the defaults, in POSES' order. */
 export function loadPoses() {
   if (!poseDefaults) {
     for (const [, , pose, fields] of POSES) if (isHand(fields)) fingerLayer(pose as unknown as Fingers);
-    const defaults = POSES.map(([, , pose]) => plain(pose)); followSaved(localStorage.getItem(POSE_STORE)); poseDefaults = defaults;
+    const defaults = POSES.map(([, , pose]) => plain(pose)); poseDefaults = defaults;
+    // Values kept by the old store (every pose whole) come over once, but not the Spirit Blade's, whose defaults have moved since.
+    let text = localStorage.getItem(POSE_STORE), moved = false;
+    if (text === null) { const old = localStorage.getItem("neon.pose.1"); if (old) { try { const o = JSON.parse(old); for (const k of Object.keys(o)) if (k.startsWith("sword")) delete o[k]; text = JSON.stringify(o); moved = true; } catch { /* not ours */ } } }
+    followSaved(text); if (moved) localStorage.setItem(POSE_STORE, savedJSON());
   }
   return poseDefaults;
 }
@@ -152,7 +162,7 @@ export function tune(town: Town) {
   const apply = () => { REFLECT.strength.value = look.reflect; REFLECT.rough.value = look.reflectBlur; town.exposure = look.exposure; (world.lamps as any).value = look.neon; (world.boards as any).value = look.boards; HANDS.bright.value = look.hands; HANDS.apart = look.handsApart; HANDS.reach = look.handsReach; HANDS.size.value = look.handsSize; SKY.cityGlow = look.cityGlow; RAIN.opacity.value = look.rainOpacity; RAIN.bright.value = look.rainBright; GRADE.amount.value = look.cyber; BLUR.amount.value = look.blur; localStorage.setItem(STORE, JSON.stringify(look)); };
   apply();
   const poseDefaults = loadPoses();
-  const savePose = () => { localStorage.setItem(POSE_STORE, poseJSON()); };
+  const savePose = () => { localStorage.setItem(POSE_STORE, savedJSON()); };
 
   const panel = document.createElement("section"); panel.id = "tune"; panel.className = "panel side"; panel.hidden = true;
   panel.innerHTML = `<b>Look</b>`;
@@ -251,7 +261,7 @@ export function tune(town: Town) {
   const copy = button("Copy values", b => copied(b, JSON.stringify(look)));
   const reset = button("Back to defaults", () => {
     Object.assign(look, LOOK); apply(); show();
-    POSES.forEach(([, , pose], i) => write(pose, poseDefaults[i])); localStorage.removeItem(POSE_STORE);
+    POSES.forEach(([, , pose], i) => write(pose, poseDefaults[i])); localStorage.setItem(POSE_STORE, "{}");
     for (const put of refresh) put();
   });
   /* The idle card swap, played now as it plays in the game: the flourish section's own Play button, which runs it even while paused. */ const swap = button("Play card swap", () => holds.find(h => h.textContent === "Play flourish")?.click());
