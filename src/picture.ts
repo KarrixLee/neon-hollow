@@ -4,7 +4,8 @@ import * as THREE from "three/webgpu";
 import { float, log2, luminance, max, mix, mrt, output, pass, screenSize, smoothstep, uniform, uv, vec2, vec3, vec4, velocity, uvec2, screenCoordinate, hash } from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ssr } from "three/addons/tsl/display/SSRNode.js";
-import { dot, getNormalFromDepth, getViewPosition, normalize, pow } from "three/tsl";
+import { motionBlur } from "three/addons/tsl/display/MotionBlur.js";
+import { dot, int, getNormalFromDepth, getViewPosition, normalize, pow } from "three/tsl";
 import { world } from "./material.ts";
 import { createExposureMeter, createMotionResolve, createWhiteBalance } from "@threert/three/hybrid";
 
@@ -23,8 +24,10 @@ export const CAMERA = {
 /** A grade a game may lay over the film (src/neon/tune.ts): shadows towards one colour, what is bright towards another. 0 leaves TokyoRT as it was. */
 export const GRADE = { amount: uniform(0), shadows: uniform(new THREE.Color(0.2, 0.75, 1)), lights: uniform(new THREE.Color(1, 0.3, 0.8)) };
 /** Reflections of the street in what is wet and faces up, traced in the picture (Neon Hollow): how strong, and how rough the water is. */
+/** Motion blur from the pass's motion vectors (Neon Hollow): 0 none, 1 as far as things moved in a frame. */
+export const BLUR = { amount: uniform(0.6) };
 export const REFLECT = { strength: uniform(1), rough: uniform(0.12) };
-export type PictureOptions = Partial<typeof CAMERA> & { /** Screen-space reflections on wet ground: for a browser, which traces no rays. */ reflections?: boolean; /** The light itself, for fitting the camera. */ raw?: boolean };
+export type PictureOptions = Partial<typeof CAMERA> & { /** Screen-space reflections on wet ground: for a browser, which traces no rays. */ reflections?: boolean; /** Blur what moves across the picture. */ motionBlur?: boolean; /** The light itself, for fitting the camera. */ raw?: boolean };
 export class Picture {
   /** No two cameras agree on what is white: how much more red, green and blue this one sees. */ readonly own = uniform(new THREE.Vector3(1, 1, 1));
   private readonly pipeline: THREE.RenderPipeline; private readonly view: ReturnType<typeof pass>; private readonly meter: ReturnType<typeof createExposureMeter>; private readonly balance: ReturnType<typeof createWhiteBalance>; private readonly resolve: ReturnType<typeof createMotionResolve>; private readonly level = uniform(1); private readonly bias = uniform(1); private readonly frame = uniform(0, "uint"); /** 1 by day, 0 at night. */ private readonly day = uniform(1); /** The colour of the light, as far as the camera takes it for white. */ private readonly white = uniform(new THREE.Vector3(1, 1, 1));
@@ -45,7 +48,7 @@ export class Picture {
     if (options.raw) { this.pipeline = new THREE.RenderPipeline(renderer, vec4(log2(light.rgb.mul(this.level).div(this.white).max(1e-5)).add(10).div(16).clamp(0, 1), 1)); this.pipeline.outputColorTransform = false; return; }
     // `level` is the exposure of open ground at this hour. At night what is dark stays so.
     const by = (day: number, night: number) => mix(float(night), float(day), this.day), /* At night it does not go as far: what is dark stays so. */ whole: any = this.meter.gain.min(by(128, 24)), evened: any = this.meter.localGain({ strength: Math.max(local, 1e-3), shadows: 3, highlights: 1.4 }).div(this.meter.gain), parts = evened.mul((log2 as any)(evened).div(Math.max(local, 1e-3)).sub(from).clamp(0, 5).mul(this.day.mul(lift)).exp2());
-    const gain = whole.mul(parts).mul(this.level.div(whole).pow(by(1 - adapt, 0.62))).mul(this.bias).mul(key / 0.2), seen = light.rgb.add(mirrored).mul(gain), shines = (glow ? seen.add(bloom(vec4(seen.min(24), 1), glow, 0.55, 1.1).rgb) : seen).div(this.white).mul(mix(vec3(1), this.balance.gain, this.day)).mul(this.own).mul(vec3(1 + warm, 1 - tint, 1 - warm));
+    const gain = whole.mul(parts).mul(this.level.div(whole).pow(by(1 - adapt, 0.62))).mul(this.bias).mul(key / 0.2), seen = (options.motionBlur ? (motionBlur as any)(light, view.getTextureNode("velocity").mul(BLUR.amount), int(12)).rgb : light.rgb).add(mirrored).mul(gain), shines = (glow ? seen.add(bloom(vec4(seen.min(24), 1), glow, 0.55, 1.1).rgb) : seen).div(this.white).mul(mix(vec3(1), this.balance.gain, this.day)).mul(this.own).mul(vec3(1 + warm, 1 - tint, 1 - warm));
     // Through (black, 0), middle grey and (white, 1), with a toe and a shoulder: the curve of T. Lottes, "Advanced Techniques and Optimization of HDR Color Pipelines", GDC 2016.
     const mid = 0.18, A = hi ** (a * shoulder), M = mid ** (a * shoulder), b = (hi ** a * mid - mid ** a) / ((A - M) * mid), c = (A * mid ** a - hi ** a * M * mid) / ((A - M) * mid), stretch = mid / (mid - black);
     // No `Fn` round this: the renderer looks for the scene's pass in what the picture is made of, and does not look into functions.

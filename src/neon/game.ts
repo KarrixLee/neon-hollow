@@ -22,7 +22,7 @@ const options = {
   /* No `move`: no cars and nobody on foot, and none of their files in the release. */ fov: 72,
   /* A cinematic night, not a phone's night mode: shadows are not evened out, blacks are deeper, colours stronger. */
   picture: { local: 0.24, contrast: 1.95, black: 0.03, saturation: 1.28, faint: 1.7, warm: -0.13, tint: 0.05, glow: 0.07,
-    /* Less sharpening and grain: on distant windows they turn shimmer into sparkles. */ crisp: 0.55, grain: 0.25, blots: 0.3, reflections: true },
+    /* Less sharpening and grain: on distant windows they turn shimmer into sparkles. */ crisp: 0.55, grain: 0.25, blots: 0.3, reflections: true, motionBlur: true },
   hour: ARENA.hour, ...ARENA.weather, wet: 1,
   hybrid: { renderScale: innerWidth * innerHeight * devicePixelRatio ** 2 / 4 > 1600 * 900 * 1.02 ? 1 / 3 : innerWidth * devicePixelRatio > 1400 ? 0.5 : 0.5833, upscaler: "auto" },
 };
