@@ -5,6 +5,7 @@ import { Pace } from "../pace.ts";
 import { Town } from "../town.ts";
 import { Walls } from "../walls.ts";
 import { ARENA } from "./arena.ts";
+import { hands } from "./hands.ts";
 import { tune } from "./tune.ts";
 
 /** Something of the game that runs every frame: spells, ghosts, effects. */
@@ -30,6 +31,7 @@ const options = {
 const note = $("#wait span");
 const town = await Town.load(options, what => { if (note) note.textContent = `Loading ${what}`; });
 const { camera, net, city } = town, canvas = town.renderer.domElement, looks = tune(town);
+/* The hands come a moment after the city; till then there are none. */ hands(town.scene).then(s => systems.push(s), e => console.warn("no hands:", e));
 
 // The steps the frame rate may take, from sharpest to coarsest; a lower quality on patch begins further down.
 const steps = [[1, 1], [0.85, 1.1], [0.72, 1.2], [0.6, 1.3], [0.5, 1.5], [0.42, 1.8]].map(([share, p]) => ({ share, pixels: options.pixels * p }));

@@ -25,7 +25,7 @@ export async function screens(base: string, signs: THREE.DataArrayTexture): Prom
   const shown: N = (Fn as N)(() => { const st: N = uv(), dx: N = dFdx(st), dy: N = dFdy(st), c: N = vec3(0.045, 0.047, 0.05).toVar(); If(face, () => { c.assign(picture(signs, at, st, dx, dy)); }); return c; })().toVar(), screen: N = step(at.y, 0.5);
   // A screen shines by day as well; boards have lamps before them by night, brighter at the top.
   const lit: N = mix((world.night as N).mul((uv() as N).y.mul(0.7).add(0.55)).mul(1.15).add(0.02), mix(0.5, 3, world.night), screen);
-  m.colorNode = shown.mul(mix(1, 0.06, screen.mul(at.w))); m.roughnessNode = mix(0.6, 0.35, at.w); m.metalness = 0; m.emissiveNode = select(face, shown.mul(lit).mul(world.lamps), vec3(0));
+  m.colorNode = shown.mul(mix(1, 0.06, screen.mul(at.w))); m.roughnessNode = mix(0.6, 0.35, at.w); m.metalness = 0; m.emissiveNode = select(face, shown.mul(lit).mul(world.lamps).mul(world.boards), vec3(0));
   for (const list of squares.values()) {
     const p: number[] = [], n: number[] = [], t: number[] = [], b: number[] = [], idx: number[] = [], quad = (c: number[][], normal: number[], mark: number[]) => { const o = p.length / 3; c.forEach((v, i) => { p.push(...v); n.push(...normal); t.push(...[[0, 0], [1, 0], [1, 1], [0, 1]][i]); b.push(...mark); }); idx.push(o, o + 1, o + 2, o, o + 2, o + 3); };
     for (const [x, y, z, nx, nz, w, h, kind, seed] of list) {

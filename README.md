@@ -58,4 +58,5 @@ The survey data and the baked city are made on your machine and are not in this 
 
 - City, engine and tools: [TokyoRT](https://github.com/threert/TokyoRT) and [ThreeRT](https://github.com/meshy-dev/ThreeRT), MIT.
 - Neon Hollow's game code is also MIT. See [LICENSE](LICENSE), which keeps TokyoRT's copyright notice.
-- Third-party assets (models, sounds) will be listed here with their licenses as they are added.
+- The hands are the generic hand of [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), MIT © 2019 Amazon ([licence](web/neon/hands/LICENSE.md)). Neon Hollow rigs and shades them in code.
+- Other third-party assets (models, sounds) will be listed here with their licenses as they are added.
