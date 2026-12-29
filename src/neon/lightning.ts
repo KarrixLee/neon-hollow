@@ -1,0 +1,166 @@
+// Lightning Arc: the right hand casts a bolt at what it points at, and what stands in the street can be broken. The
+// first hit puts a copy of our own in place of the city's part (`CityStream.remove`), which then jolts and crackles;
+// cars blow apart on the third hit and burn, a vending machine bursts on the second, a hydrant breaks into a fountain,
+// and the small things (bicycles, signs, crates, posts, seats) shatter on the first. Effects: effects.ts.
+import * as THREE from "three/webgpu";
+import { attribute, float, floor, fract, hash as hash0, mix, positionLocal, sin, time, uniform, vec3 } from "three/tsl";
+import type { Town } from "../town.ts";
+import { Effects, rand } from "./effects.ts";
+import { FX, hit } from "./fx.ts";
+import type { Game, System } from "./game.ts";
+import { boom, crackle, warm, zap } from "./sound.ts";
+
+type N = any;
+const hash = hash0 as (x: N) => N;
+const LINEAR = (b: number) => (b / 255) ** 2.2;
+
+/** What can be broken, and how: hits it takes, how it breaks, where its middle is (m up), how near the line of sight it is hit (m). */
+type Style = "car" | "vending" | "hydrant" | "shatter";
+const BREAKABLE: { match: RegExp; hp: number; style: Style; middle: number; reach: number }[] = [
+  { match: /^car\.(?!lamp)/, hp: 3, style: "car", middle: 0.75, reach: 2.2 },
+  { match: /^prop\.vending/, hp: 2, style: "vending", middle: 0.9, reach: 1.1 },
+  { match: /^prop\.hydrant/, hp: 1, style: "hydrant", middle: 0.4, reach: 0.7 },
+  { match: /^(prop\.(bicycle|aboard|standsign|crates|cartons|pot|bags|stakes|rack|busstop)|road\.(soft|guardpipe|post|stonepost|bollard|chain|guardend)|open\.seat)/, hp: 1, style: "shatter", middle: 0.5, reach: 0.8 },
+];
+const kindOf = (piece: string) => BREAKABLE.find(b => b.match.test(piece));
+
+type Chunk = { mesh: THREE.Mesh; v: THREE.Vector3; spin: THREE.Vector3; low: number; still: boolean; /** What is left of a car, which burns. */ stays: boolean; age: number };
+type Thing = { name: string; style: Style; middle: number; reach: number; at: THREE.Vector3; matrix: THREE.Matrix4; tint: THREE.Color; mesh?: THREE.Mesh; material?: THREE.MeshStandardNodeMaterial; glow: N; burn: N; heat: N; hp: number; bounce: number; bounceV: number; rock: number; rockV: number; dead: boolean; chunks: Chunk[]; fountain: number };
+
+export async function lightning(town: Town): Promise<System> {
+  const { scene, city, net, camera } = town, fx = new Effects(scene, camera, (x, z) => net.height(x, z));
+  const shapes = new Map<string, Promise<THREE.BufferGeometry>>(), things: Thing[] = [], soon: { at: number; f: () => void }[] = [];
+  let clock = 0;
+
+  /** A part's own mesh, coloured as the city colours it: its tint where the mesh says so. */
+  const shape = (name: string, tint: THREE.Color) => {
+    const key = `${name}#${tint.getHexString()}`;
+    if (!shapes.has(key)) shapes.set(key, city.mesh(name).then(m => {
+      const n = m.position.length / 3, color = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { const painted = m.surf[i * 4 + 3] >= 128; color[i * 3] = LINEAR(m.surf[i * 4]) * (painted ? tint.r : 1); color[i * 3 + 1] = LINEAR(m.surf[i * 4 + 1]) * (painted ? tint.g : 1); color[i * 3 + 2] = LINEAR(m.surf[i * 4 + 2]) * (painted ? tint.b : 1); }
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(m.position, 3)); g.setAttribute("normal", new THREE.BufferAttribute(m.normal, 3)); g.setAttribute("color", new THREE.BufferAttribute(color, 3)); g.setIndex(new THREE.BufferAttribute(m.index, 1)); g.computeBoundingBox(); g.computeBoundingSphere(); return g;
+    }));
+    return shapes.get(key)!;
+  };
+  /** Paint that lightning crawls over, then that burns black and glows in its cracks. */
+  const paint = (o: { glow: N; burn: N; heat: N }) => {
+    const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.38, metalness: 0.25 }), base: N = attribute("color", "vec3"), t: N = time, p: N = positionLocal;
+    const crawl: N = fract(sin(p.x.mul(13).add(p.y.mul(29)).add(p.z.mul(17)).add(floor(t.mul(24)))).mul(43758.5)).pow(18), ember: N = hash(floor(p.mul(9))).mul(sin(t.mul(3).add(p.x.mul(7))).mul(0.3).add(0.7));
+    m.colorNode = mix(base, vec3(0.012, 0.011, 0.01), o.burn); m.roughnessNode = mix(float(0.38), float(0.95), o.burn);
+    m.emissiveNode = vec3(0.35, 0.85, 1).mul(crawl.mul(6).add(0.25)).mul(o.glow).add(vec3(1, 0.32, 0.06).mul(ember.pow(3).mul(3)).mul(o.heat)); return m;
+  };
+  /** Puts our own copy where the city's part was, and takes the city's away. */
+  async function own(o: Thing) {
+    const g = await shape(o.name, o.tint); if (o.mesh) return;
+    o.material = paint(o); o.mesh = new THREE.Mesh(g, o.material); o.mesh.matrixAutoUpdate = false; o.mesh.matrix.copy(o.matrix); o.mesh.castShadow = o.mesh.receiveShadow = true; scene.add(o.mesh);
+    city.remove(o.name, o.at.x, o.at.z);
+  }
+  const turnOf = (o: Thing) => new THREE.Matrix4().extractRotation(o.matrix);
+
+  /** What the hand points at: the breakable thing nearest the line of sight, or the street. */
+  function aim(): { thing?: Thing; point: THREE.Vector3 } {
+    const eye = camera.position, dir = camera.getWorldDirection(new THREE.Vector3()); let best: Thing | undefined, score = Infinity;
+    for (const c of city.find("", eye.x, eye.z, 48)) {
+      const k = kindOf(c.piece); if (!k) continue; const at = new THREE.Vector3().setFromMatrixPosition(c.matrix); if (things.some(t => t.at.distanceToSquared(at) < 0.04 && t.name === c.piece)) continue;
+      things.push({ name: c.piece, style: k.style, middle: k.middle, reach: k.reach, at, matrix: c.matrix, tint: c.tint, glow: uniform(0), burn: uniform(0), heat: uniform(0), hp: k.hp, bounce: 0, bounceV: 0, rock: 0, rockV: 0, dead: false, chunks: [], fountain: 0 });
+    }
+    for (const o of things) {
+      if (o.dead) continue; const centre = o.at.clone().setY(o.at.y + o.middle), to = centre.clone().sub(eye), d = to.length(); if (d > 48 || to.dot(dir) < 0) continue;
+      const off = to.clone().sub(dir.clone().multiplyScalar(to.dot(dir))).length(); if (off > o.reach + d * 0.05) continue;
+      const s = off / (o.reach + d * 0.05) + d * 0.012; if (s < score) { score = s; best = o; }
+    }
+    if (best) { const big = best.style === "car"; return { thing: best, point: best.at.clone().add(new THREE.Vector3(rand(-0.4, 0.4) * (big ? 1 : 0.3), best.middle * (big ? rand(1.2, 1.6) : 1), rand(-0.4, 0.4) * (big ? 1 : 0.3)).applyMatrix4(turnOf(best))) }; }
+    for (let s = 1; s < 40; s += 0.5) { const p = eye.clone().addScaledVector(dir, s); if (p.y <= net.height(p.x, p.z) + 0.05) return { point: p }; }
+    return { point: eye.clone().addScaledVector(dir, 40) };
+  }
+
+  function strike(o: Thing, point: THREE.Vector3) {
+    const eye = camera.position; hit(eye, point, o.style === "car" ? 0.28 : 0.2, 0.06); fx.spray(point, 40, "spark", 7, 1.5); fx.spray(point, 1, "flash", 0); crackle(eye.distanceTo(point));
+    if (o.dead) return;
+    fx.spray(point, 8, "shard", 4, 1); fx.glitchAt(point, 0.18);
+    o.hp--; o.glow.value = 1.4; o.bounceV += o.style === "car" ? 1.6 : 3; o.rockV += rand(-2.5, 2.5);
+    void own(o).then(() => { if (o.hp <= 0 && !o.dead) soon.push({ at: clock + (o.style === "car" ? 0.18 : 0.05), f: () => breakUp(o) }); });
+    // Arcs run over it for a moment.
+    const r = o.style === "car" ? [0.8, 2] : [0.3, 0.3];
+    for (let k = 0; k < 3; k++) { const a = o.at.clone().add(new THREE.Vector3(rand(-r[0], r[0]), o.middle * rand(0.7, 1.8), rand(-r[1], r[1])).applyMatrix4(turnOf(o))), b = o.at.clone().add(new THREE.Vector3(rand(-r[0], r[0]), o.middle * rand(0.4, 1.7), rand(-r[1], r[1])).applyMatrix4(turnOf(o))); fx.bolt(a, b, { width: 0.025, branches: 0, life: 0.14, delay: k * 0.05 }); }
+  }
+
+  /** Breaks a thing apart: a car in a grid of pieces of which the low middle stays and burns; anything else in eight that all fly. */
+  function breakUp(o: Thing) {
+    if (o.dead || !o.mesh) return; o.dead = true; o.glow.value = 0;
+    const eye = camera.position, centre = o.at.clone().setY(o.at.y + o.middle), car = o.style === "car", ground = net.height(o.at.x, o.at.z);
+    if (car) {
+      hit(eye, centre, 0.85, 0.13); void boom(eye.distanceTo(centre)); fx.blast.position.copy(centre).y += 1; fx.blast.intensity = 1800;
+      fx.spray(centre, 1, "core", 0); fx.spray(centre, 48, "fireball", 8, 2.5); fx.dust(centre.clone().setY(ground), 18, 7); fx.spray(centre, 90, "spark", 14, 4); fx.spray(centre, 40, "neon", 11, 3); fx.spray(centre, 60, "shard", 9, 3); fx.spray(centre, 50, "glass", 9, 3);
+      fx.ring(centre.clone().setY(ground + 0.08), 9); fx.blastFrom(centre); fx.glitchAt(centre, 0.7); fx.mark(centre.clone().setY(ground + 0.03), 2.8);
+      // A second pop a moment later: the glitch comes back, and more shards.
+      soon.push({ at: clock + 0.28, f: () => { fx.spray(centre.clone().add(new THREE.Vector3(rand(-0.6, 0.6), 0.3, rand(-1, 1))), 30, "shard", 6, 2); fx.spray(centre, 20, "neon", 8, 2); fx.spray(centre, 8, "fireball", 3, 2); fx.glitchAt(centre, 0.4); } });
+      o.burn.value = 1; o.heat.value = 1;
+    } else if (o.style === "vending") {
+      hit(eye, centre, 0.5, 0.09); void boom(eye.distanceTo(centre) + 25); fx.blast.position.copy(centre); fx.blast.intensity = 500;
+      fx.spray(centre, 60, "spark", 9, 3); fx.spray(centre, 50, "neon", 8, 2.5); fx.spray(centre, 60, "shard", 7, 2.5); fx.spray(centre, 40, "glass", 7, 2); fx.spray(centre, 8, "fireball", 3, 1.5); fx.glitchAt(centre, 0.5); fx.blastFrom(centre); fx.mark(centre.clone().setY(ground + 0.03), 0.9);
+      o.burn.value = 0.7; o.heat.value = 0.6;
+    } else {
+      hit(eye, centre, 0.22, 0.05); fx.spray(centre, 30, "spark", 6, 2); fx.spray(centre, 14, "shard", 5, 2); fx.dust(centre.clone().setY(ground), 6, 2.5); fx.glitchAt(centre, 0.25);
+      if (o.style === "hydrant") o.fountain = 18;
+    }
+    const g = o.mesh.geometry, pos = g.attributes.position as THREE.BufferAttribute, nor = g.attributes.normal as THREE.BufferAttribute, col = g.attributes.color as THREE.BufferAttribute, idx = g.index!, box = g.boundingBox!, size = box.getSize(new THREE.Vector3());
+    const long = size.x > size.z ? 0 : 2, cols = car ? 3 : 2, cell = (v: THREE.Vector3) => { const u = (v.getComponent(long) - box.min.getComponent(long)) / (size.getComponent(long) || 1), w = (v.getComponent(2 - long) - box.min.getComponent(2 - long)) / (size.getComponent(2 - long) || 1), h = (v.y - box.min.y) / (size.y || 1); return Math.min(cols - 1, Math.floor(u * cols)) * 4 + Math.min(1, Math.floor(w * 2)) * 2 + (h > 0.45 ? 1 : 0); };
+    const groups: number[][] = Array.from({ length: cols * 4 }, () => []), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (let i = 0; i < idx.count; i += 3) { a.fromBufferAttribute(pos, idx.getX(i)); b.fromBufferAttribute(pos, idx.getX(i + 1)); c.fromBufferAttribute(pos, idx.getX(i + 2)); groups[cell(a.add(b).add(c).divideScalar(3))].push(idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)); }
+    const M = o.mesh.matrix.clone(), normalM = new THREE.Matrix3().getNormalMatrix(M); scene.remove(o.mesh);
+    const kick = car ? 1 : o.style === "vending" ? 0.7 : 0.55;
+    groups.forEach((tris, k) => {
+      if (!tris.length) return; const n = tris.length, p = new Float32Array(n * 3), q = new Float32Array(n * 3), cc = new Float32Array(n * 3), mid = new THREE.Vector3(), v = new THREE.Vector3();
+      for (let i = 0; i < n; i++) { v.fromBufferAttribute(pos, tris[i]).applyMatrix4(M); p.set([v.x, v.y, v.z], i * 3); mid.add(v); v.fromBufferAttribute(nor, tris[i]).applyMatrix3(normalM).normalize(); q.set([v.x, v.y, v.z], i * 3); cc.set([col.getX(tris[i]), col.getY(tris[i]), col.getZ(tris[i])], i * 3); }
+      mid.divideScalar(n); let low = 0; for (let i = 0; i < n; i++) { p[i * 3] -= mid.x; p[i * 3 + 1] -= mid.y; p[i * 3 + 2] -= mid.z; low = Math.min(low, p[i * 3 + 1]); }
+      const piece = new THREE.BufferGeometry(); piece.setAttribute("position", new THREE.BufferAttribute(p, 3)); piece.setAttribute("normal", new THREE.BufferAttribute(q, 3)); piece.setAttribute("color", new THREE.BufferAttribute(cc, 3)); piece.computeBoundingSphere();
+      const mesh = new THREE.Mesh(piece, o.material); mesh.position.copy(mid); mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
+      const stays = car && (k === 4 || k === 6), out = mid.clone().sub(centre).setY(0).normalize(), hard = stays ? 0.5 : rand(2.5, 6) * kick, up = stays ? rand(1.8, 2.6) : rand(3, 6.5) * kick;
+      o.chunks.push({ mesh, v: out.multiplyScalar(hard).setY(up), spin: new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(stays ? 1.2 : rand(4, 10)), low: -low * 0.6, still: false, stays, age: 0 });
+    });
+    if (car) {
+      const left = o.chunks.filter(k => k.stays), along = new THREE.Vector3(long === 0 ? 1 : 0, 0, long === 2 ? 1 : 0).applyMatrix4(turnOf(o)), middle = new THREE.Vector3();
+      fx.fire(() => left.length ? middle.set(0, 0, 0).add(left.reduce((s, k) => s.add(k.mesh.position), new THREE.Vector3()).divideScalar(left.length)) : o.at, along, size.getComponent(long) * 0.85, size.getComponent(2 - long) * 0.8, 30);
+    } else if (o.style === "vending") fx.fire(() => o.at, new THREE.Vector3(1, 0, 0), 0.8, 0.5, 9);
+  }
+
+  // Warm up: the paint is drawn once at the start (a tiny triangle before the eye), and the breakable things near by are read ahead.
+  const speck = new THREE.BufferGeometry(); speck.setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, 0, -0.2, 0.0001, 0, -0.2, 0, 0.0001, -0.2]), 3)); speck.setAttribute("normal", new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]), 3)); speck.setAttribute("color", new THREE.BufferAttribute(new Float32Array(9), 3));
+  const warmer = new THREE.Mesh(speck, paint({ glow: uniform(0), burn: uniform(0), heat: uniform(0) })); warmer.frustumCulled = false; camera.add(warmer); if (!camera.parent) scene.add(camera); let warming = 2;
+  setTimeout(() => { const eye = camera.position; for (const c of city.find("", eye.x, eye.z, 70)) if (kindOf(c.piece)) void shape(c.piece, c.tint); }, 4000);
+
+  FX.casts.push(() => { warm(); soon.push({ at: clock + 0.07, f: () => {
+    const { thing, point } = aim(), eye = camera.position; zap(eye.distanceTo(point));
+    fx.bolt(FX.palm, point, { calm: 3 }); fx.flash.position.copy(point).y += 1.6; fx.flash.intensity = 420;
+    if (thing) strike(thing, point); else { hit(eye, point, 0.15, 0.03); fx.spray(point, 30, "spark", 6, 1); fx.spray(point, 1, "flash", 0); fx.glitchAt(point, 0.1); }
+  } }); });
+
+  /* For testing. */ (globalThis as any).NEON_BREAK = { things, aim, fx };
+  const e = new THREE.Euler(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4();
+  return {
+    update(dt: number, _g: Game) {
+      clock += dt;
+      if (warming > 0) { warming -= dt || 0.016; if (warming <= 0) camera.remove(warmer); }
+      for (let i = soon.length - 1; i >= 0; i--) if (clock >= soon[i].at) { const s = soon.splice(i, 1)[0]; s.f(); }
+      for (const o of things) {
+        if (!o.mesh) continue; o.glow.value = Math.max(0, (o.glow.value as number) - dt * 3.5);
+        if (!o.dead) {
+          // It jolts on its springs, and rocks.
+          o.bounceV += (-o.bounce * 160 - o.bounceV * 9) * dt; o.bounce += o.bounceV * dt * 0.06; o.rockV += (-o.rock * 120 - o.rockV * 7) * dt; o.rock += o.rockV * dt * 0.03;
+          o.mesh.matrix.copy(o.matrix).multiply(m4.makeRotationFromEuler(e.set(o.rock, 0, o.rock * 0.5)).setPosition(0, o.bounce, 0)); o.mesh.matrixWorldNeedsUpdate = true; continue;
+        }
+        for (const k of o.chunks) {
+          if (k.still) continue; k.age += dt; k.v.y -= 9.8 * dt; k.mesh.position.addScaledVector(k.v, dt); q.setFromEuler(e.set(k.spin.x * dt, k.spin.y * dt, k.spin.z * dt)); k.mesh.quaternion.premultiply(q);
+          // What flies off a car trails fire and smoke.
+          if (o.style === "car" && !k.stays && k.age < 1.4 && Math.random() < dt * 30) fx.spray(k.mesh.position, 1, "trail", 0.3, 0.2);
+          const floor = net.height(k.mesh.position.x, k.mesh.position.z) + k.low; if (k.mesh.position.y < floor) { k.mesh.position.y = floor; if (k.v.y < -1.2) { k.v.y *= -0.3; k.v.x *= 0.6; k.v.z *= 0.6; k.spin.multiplyScalar(0.5); if (o.style === "car") fx.spray(k.mesh.position, 6, "spark", 3, 1); } else { k.v.set(0, 0, 0); k.spin.set(0, 0, 0); k.still = true; } }
+        }
+        if ((o.heat.value as number) > 0) o.heat.value = Math.max(o.style === "car" ? 0.12 : 0, (o.heat.value as number) - dt * (o.style === "car" ? 0.025 : 0.1));
+        // A broken hydrant: a jet of water, falling as spray.
+        if (o.fountain > 0) { o.fountain -= dt; const f = Math.min(1, o.fountain / 4); if (Math.random() < dt * 90 * f) fx.spray(o.at.clone().setY(o.at.y + 0.6), 1, "water", 1.2 * f, 9 * f + 2); }
+      }
+      fx.update(dt);
+    },
+  };
+}

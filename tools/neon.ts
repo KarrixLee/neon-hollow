@@ -15,7 +15,7 @@ async function make() {
   const start = Object.entries(r.metafile.outputs).find(([, o]) => o.entryPoint?.endsWith("neon/start.ts"))![0].split("/").pop()!;
   writeFileSync(join(out, "index.html"), readFileSync(join(root, "web/neon/index.html"), "utf8").replace('src="start.js"', `src="assets/${start}"`));
   cpSync(join(root, "web/neon/neon.css"), join(out, "neon.css"));
-  /* The hands: the WebXR generic hand (MIT, © 2019 Amazon), with its licence. */ cpSync(join(root, "web/neon/hands"), join(out, "hands"), { recursive: true });
+  /* The hands: the WebXR generic hand (MIT, © 2019 Amazon), with its licence. */ cpSync(join(root, "web/neon/hands"), join(out, "hands"), { recursive: true }); /* Sounds: CC0, from Kenney by way of patch's library. */ cpSync(join(root, "web/neon/sound"), join(out, "sound"), { recursive: true });
   console.log(`out/neon: program ${(bytes(join(out, "assets")) / 1e6).toFixed(2)} MB`);
 }
 function pack() {

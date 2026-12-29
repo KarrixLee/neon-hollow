@@ -1,10 +1,10 @@
 // From the scene's light to the screen: the scene at the size that `hybrid.renderScale` says, put together over time to
 // that of the window; then a camera: its meter, the glare of its lens, its white, its film and the crispness it gives a picture.
 import * as THREE from "three/webgpu";
-import { float, log2, luminance, max, mix, mrt, output, pass, screenSize, smoothstep, uniform, uv, vec2, vec3, vec4, velocity, uvec2, screenCoordinate, hash } from "three/tsl";
+import { float, log2, luminance, max, mix, mrt, output, pass, screenSize, smoothstep, uniform, uv, vec2, vec3, vec4, velocity, uvec2, screenCoordinate, hash, sin, exp, time, floor, step } from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ssr } from "three/addons/tsl/display/SSRNode.js";
-import { dot, getNormalFromDepth, getViewPosition, normalize, pow } from "three/tsl";
+import { dot, getNormalFromDepth, getViewPosition, normalize, pow, sample } from "three/tsl";
 import { world } from "./material.ts";
 import { createExposureMeter, createMotionResolve, createWhiteBalance } from "@threert/three/hybrid";
 
@@ -25,11 +25,29 @@ export const GRADE = { amount: uniform(0), shadows: uniform(new THREE.Color(0.2,
 /** Reflections of the street in what is wet and faces up, traced in the picture (Neon Hollow): how strong, and how rough the water is. */
 /** Motion blur from the pass's motion vectors (Neon Hollow): 0 none, 1 as far as things moved in a frame. */
 export const BLUR = { amount: uniform(0.35), /** The longest streak, as a share of the picture's width: a flick of the mouse is not a smear. */ most: uniform(0.025) };
+/** The air bends round a hand that casts: haze while it gathers, a ring that runs out when it lets go, and the colours part at the edge.
+ *  `at` is where, in the picture (0 to 1, y up); `haze` and `ring` how much; `radius` how far the ring has run, as a share of the picture's height. */
+export const WARP = { at: uniform(new THREE.Vector2(0.7, 0.25)), haze: uniform(0), ring: uniform(0), radius: uniform(0), split: uniform(0),
+  /** A blast somewhere else: its own ring, and the glitch, which tears the picture in bands and blocks round it (0 to 1). */ blast: uniform(new THREE.Vector2(0.5, 0.5)), blastRing: uniform(0), blastRadius: uniform(0), glitch: uniform(0),
+  /** Air that shimmers over a fire: where (the middle of it), how much, how big as a share of the picture's height. */ heat: uniform(new THREE.Vector2(0.5, 0.5)), heatAmount: uniform(0), heatSize: uniform(0.2) };
+/** Where to read the picture from, bent by WARP. */
+function warped(): any {
+  const p: any = uv(), aspect: any = screenSize.x.div(screenSize.y), d: any = p.sub(WARP.at).mul(vec2(aspect, 1)), r: any = d.length().max(1e-4), dir: any = d.div(r), t: any = time;
+  const near: any = exp(r.mul(r).mul(-45)), wobble: any = vec2(sin(p.y.mul(90).add(t.mul(7)).add(sin(p.x.mul(40).sub(t.mul(3))).mul(2))), sin(p.x.mul(70).sub(t.mul(6)).add(sin(p.y.mul(55).add(t.mul(4))).mul(2)))).mul(0.006).mul(near).mul(WARP.haze);
+  const band: any = r.sub(WARP.radius).div(0.05), ring: any = dir.mul(exp(band.mul(band).negate())).mul(WARP.ring).mul(-0.012);
+  const e: any = p.sub(WARP.blast).mul(vec2(aspect, 1)), er: any = e.length().max(1e-4), eband: any = er.sub(WARP.blastRadius).div(0.07), shock: any = e.div(er).mul(exp(eband.mul(eband).negate())).mul(WARP.blastRing).mul(-0.025);
+  // The glitch: thin bands slide sideways, and blocks jump, more of them near the blast; a new pattern twenty times a second.
+  const tick: any = floor(t.mul(20)), near2: any = exp(er.mul(er).mul(-7)).mul(0.9).add(0.1), g: any = WARP.glitch.mul(near2), row: any = floor(p.y.mul(72)).add(tick.mul(13.7)), slide: any = step(float(1).sub(g.mul(0.45)), hash(row)).mul(hash(row.add(5.3)).sub(0.5)).mul(0.045).mul(g);
+  const cellId: any = dot(floor(p.mul(vec2(18, 11))) as any, vec2(1, 57)).add(tick.mul(3.1)), jump: any = step(float(1).sub(g.mul(0.25)), hash(cellId)).mul(vec2(hash(cellId.add(1.7)).sub(0.5), hash(cellId.add(2.9)).sub(0.5))).mul(0.025).mul(g);
+  const hh: any = p.sub(WARP.heat).mul(vec2(aspect, 1)).div(vec2(WARP.heatSize.mul(0.7), WARP.heatSize.mul(1.3))), over: any = exp(hh.dot(hh).negate()).mul(WARP.heatAmount);
+  const shimmer: any = vec2(sin(p.y.mul(160).sub(t.mul(12)).add(sin(p.x.mul(70).add(t.mul(2))).mul(2.5))), sin(p.x.mul(110).add(t.mul(6)).add(sin(p.y.mul(90).sub(t.mul(9)))))).mul(0.0028).mul(over);
+  return p.add(wobble.add(ring).add(shock).div(vec2(aspect, 1))).add(vec2(slide, 0)).add(jump).add(shimmer);
+}
 export const REFLECT = { strength: uniform(1), rough: uniform(0.12) };
 /** Motion blur: samples along the motion, shortened to BLUR.most, each pixel starting at another point between them so that what is left of the steps is grain, which the temporal filter takes away. */
 function blurred(light: any, velocity: any): any {
   const N = 10, v: any = velocity.xy.mul(BLUR.amount).toVar(), len: any = v.length(), short: any = v.mul((BLUR.most as any).div(len.max(1e-5)).min(1)), j: any = hash(uvec2(screenCoordinate.xy).x.add(uvec2(screenCoordinate.xy).y.mul(4099)));
-  let sum: any = vec3(0); for (let k = 0; k < N; k++) sum = sum.add(light.sample(uv().sub(short.mul(j.add(k).div(N).sub(0.5)))).rgb);
+  const from: any = warped(); let sum: any = vec3(0); for (let k = 0; k < N; k++) sum = sum.add(light.sample(from.sub(short.mul(j.add(k).div(N).sub(0.5)))).rgb);
   return sum.div(N);
 }
 export type PictureOptions = Partial<typeof CAMERA> & { /** Screen-space reflections on wet ground: for a browser, which traces no rays. */ reflections?: boolean; /** Blur what moves across the picture. */ motionBlur?: boolean; /** The light itself, for fitting the camera. */ raw?: boolean };
@@ -44,8 +62,8 @@ export class Picture {
     // What is wet and faces up mirrors what is on the screen: normals from the depth, rays marched through it at half size.
     let mirrored: any = vec3(0);
     if (options.reflections) {
-      const depth: any = view.getTextureNode("depth"), inverse: any = uniform(camera.projectionMatrixInverse), normal: any = getNormalFromDepth(uv(), depth.value, inverse), up: any = smoothstep(0.86, 0.97, dot(normal, this.up)), wet: any = (world.wet as any).mul(up);
-      const traced: any = ssr(view.getTextureNode(), depth, normal, { metalnessNode: wet, roughnessNode: REFLECT.rough, camera }); traced.resolutionScale = 0.5; traced.maxDistance.value = 90; traced.thickness.value = 0.8; traced.quality.value = 0.55;
+      const depth: any = view.getTextureNode("depth"), inverse: any = uniform(camera.projectionMatrixInverse), normal: any = getNormalFromDepth(uv(), depth.value, inverse), /* What SSR samples at the places it tries: a normal it can read anywhere. */ normals: any = (sample as any)((at: any) => getNormalFromDepth(at, depth.value, inverse)), up: any = smoothstep(0.86, 0.97, dot(normal, this.up)), wet: any = (world.wet as any).mul(up);
+      const traced: any = ssr(view.getTextureNode(), depth, normals, { metalnessNode: wet, roughnessNode: REFLECT.rough, camera }); traced.resolutionScale = 0.5; traced.maxDistance.value = 90; traced.thickness.value = 0.8; traced.quality.value = 0.55;
       const toEye: any = normalize(getViewPosition(uv(), depth.sample(uv()).r, inverse)).negate(), fresnel: any = pow(dot(normal, toEye).clamp(0, 1).oneMinus(), 3).mul(0.85).add(0.15);
       mirrored = traced.rgb.mul(wet).mul(fresnel).mul(REFLECT.strength);
     } this.meter = createExposureMeter(light, { middleGrey: 0.2, minimum: 0.12, maximum: 128, brighten: 0.5, dim: 0.22 }); this.balance = createWhiteBalance(light, { strength: balance, limit: 0.7, settle: 0.8, reference: this.white.z.div(this.white.x) as any });
@@ -53,7 +71,7 @@ export class Picture {
     if (options.raw) { this.pipeline = new THREE.RenderPipeline(renderer, vec4(log2(light.rgb.mul(this.level).div(this.white).max(1e-5)).add(10).div(16).clamp(0, 1), 1)); this.pipeline.outputColorTransform = false; return; }
     // `level` is the exposure of open ground at this hour. At night what is dark stays so.
     const by = (day: number, night: number) => mix(float(night), float(day), this.day), /* At night it does not go as far: what is dark stays so. */ whole: any = this.meter.gain.min(by(128, 24)), evened: any = this.meter.localGain({ strength: Math.max(local, 1e-3), shadows: 3, highlights: 1.4 }).div(this.meter.gain), parts = evened.mul((log2 as any)(evened).div(Math.max(local, 1e-3)).sub(from).clamp(0, 5).mul(this.day.mul(lift)).exp2());
-    const gain = whole.mul(parts).mul(this.level.div(whole).pow(by(1 - adapt, 0.62))).mul(this.bias).mul(key / 0.2), seen = (options.motionBlur ? blurred(light, view.getTextureNode("velocity")) : light.rgb).add(mirrored).mul(gain), shines = (glow ? seen.add(bloom(vec4(seen.min(24), 1), glow, 0.55, 1.1).rgb) : seen).div(this.white).mul(mix(vec3(1), this.balance.gain, this.day)).mul(this.own).mul(vec3(1 + warm, 1 - tint, 1 - warm));
+    const gain = whole.mul(parts).mul(this.level.div(whole).pow(by(1 - adapt, 0.62))).mul(this.bias).mul(key / 0.2), bent: any = options.motionBlur ? blurred(light, view.getTextureNode("velocity")) : light.sample(warped()).rgb, apart: any = uv().sub(WARP.at).mul(WARP.split.mul(0.006)).mul(exp(uv().sub(WARP.at).length().mul(uv().sub(WARP.at).length()).mul(-6))).add(vec2(WARP.glitch.mul(0.004), 0)), parted: any = vec3((light as any).sample(warped().add(apart)).r, bent.g, (light as any).sample(warped().sub(apart)).b), seen = mix(bent, parted, WARP.split.add(WARP.glitch).min(1)).add(mirrored).mul(gain), shines = (glow ? seen.add(bloom(vec4(seen.min(24), 1), glow, 0.55, 1.1).rgb) : seen).div(this.white).mul(mix(vec3(1), this.balance.gain, this.day)).mul(this.own).mul(vec3(1 + warm, 1 - tint, 1 - warm));
     // Through (black, 0), middle grey and (white, 1), with a toe and a shoulder: the curve of T. Lottes, "Advanced Techniques and Optimization of HDR Color Pipelines", GDC 2016.
     const mid = 0.18, A = hi ** (a * shoulder), M = mid ** (a * shoulder), b = (hi ** a * mid - mid ** a) / ((A - M) * mid), c = (A * mid ** a - hi ** a * M * mid) / ((A - M) * mid), stretch = mid / (mid - black);
     // No `Fn` round this: the renderer looks for the scene's pass in what the picture is made of, and does not look into functions.

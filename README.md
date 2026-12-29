@@ -59,4 +59,5 @@ The survey data and the baked city are made on your machine and are not in this 
 - City, engine and tools: [TokyoRT](https://github.com/threert/TokyoRT) and [ThreeRT](https://github.com/meshy-dev/ThreeRT), MIT.
 - Neon Hollow's game code is also MIT. See [LICENSE](LICENSE), which keeps TokyoRT's copyright notice.
 - The hands are the generic hand of [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), MIT © 2019 Amazon ([licence](web/neon/hands/LICENSE.md)). Neon Hollow rigs and shades them in code.
+- The explosion sounds are from [Kenney's Sci-fi Sounds](https://kenney.nl/assets/sci-fi-sounds), CC0, by way of patch's asset library ([credits](web/neon/sound/CREDITS.md)). The lightning's crack and thunder are made in the game with Web Audio.
 - Other third-party assets (models, sounds) will be listed here with their licenses as they are added.

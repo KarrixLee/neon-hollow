@@ -5,7 +5,9 @@ import { Pace } from "../pace.ts";
 import { Town } from "../town.ts";
 import { Walls } from "../walls.ts";
 import { ARENA } from "./arena.ts";
+import { FX } from "./fx.ts";
 import { hands } from "./hands.ts";
+import { lightning } from "./lightning.ts";
 import { tune } from "./tune.ts";
 
 /** Something of the game that runs every frame: spells, ghosts, effects. */
@@ -32,6 +34,7 @@ const note = $("#wait span");
 const town = await Town.load(options, what => { if (note) note.textContent = `Loading ${what}`; });
 const { camera, net, city } = town, canvas = town.renderer.domElement, looks = tune(town);
 /* The hands come a moment after the city; till then there are none. */ hands(town.scene).then(s => systems.push(s), e => console.warn("no hands:", e));
+/* Lightning Arc, the first spell. */ lightning(town).then(s => systems.push(s), e => console.warn("no lightning:", e));
 
 // The steps the frame rate may take, from sharpest to coarsest; a lower quality on patch begins further down.
 const steps = [[1, 1], [0.85, 1.1], [0.72, 1.2], [0.6, 1.3], [0.5, 1.5], [0.42, 1.8]].map(([share, p]) => ({ share, pixels: options.pixels * p }));
@@ -62,7 +65,10 @@ function move(dt: number) {
   const f = key("KeyW", "ArrowUp") - key("KeyS", "ArrowDown") - dead(pad?.axes[1]), s = key("KeyD", "ArrowRight") - key("KeyA", "ArrowLeft") + dead(pad?.axes[0]), n = Math.max(1, Math.hypot(f, s)), c = Math.cos(heading), d = Math.sin(heading);
   const bob = walk(dt, (c * f - d * s) / n, (d * f + c * s) / n, !!key("ShiftLeft", "ShiftRight") || !!pad?.buttons[10]?.pressed, !!key("Space") || !!pad?.buttons[0]?.pressed);
   camera.position.copy(at); camera.position.y += Math.sin(step * Math.PI) * bob; const e = Math.cos(tilt);
-  camera.lookAt(camera.position.x + Math.cos(heading) * e, camera.position.y + Math.sin(tilt), camera.position.z + Math.sin(heading) * e); camera.updateMatrixWorld();
+  camera.lookAt(camera.position.x + Math.cos(heading) * e, camera.position.y + Math.sin(tilt), camera.position.z + Math.sin(heading) * e);
+  // A hit shakes the eye: by the square of how hard, so that small ones stay small; it settles by itself.
+  if (FX.shake > 0.001) { const k = FX.shake * FX.shake, t = performance.now() / 1000, n = (a: number, b: number) => Math.sin(t * a) * Math.sin(t * b + 1.7); camera.position.addScaledVector(new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0), n(53, 17) * 0.05 * k).y += n(47, 23) * 0.04 * k; camera.rotateX(n(41, 13) * 0.025 * k); camera.rotateY(n(37, 19) * 0.025 * k); camera.rotateZ(n(29, 11) * 0.035 * k); FX.shake = Math.max(0, FX.shake - dt * 1.4); }
+  camera.updateMatrixWorld();
   game.heading = heading; game.tilt = tilt;
 }
 /** Walls of the cells within reach, one a frame. */
@@ -92,7 +98,8 @@ town.renderer.setAnimationLoop((time: number) => {
   const pad = navigator.getGamepads?.().find(p => p?.mapping === "standard"), start = !!pad?.buttons[9]?.pressed;
   if (start && !startPressed && ready) pause(!game.paused); startPressed = start; if (game.paused && ready && pad?.buttons[0]?.pressed) pause(false);
   const live = ready && !game.paused ? dt : 0;
-  move(live); around(); for (const s of systems) s.update(live, game); town.frame(dt, ready ? 2.5 : 30);
+  /* A hit stops the world (not the eye) for a moment. */ const world = FX.stop > 0 ? live * 0.07 : live; FX.stop = Math.max(0, FX.stop - live);
+  move(live); around(); for (const s of systems) s.update(world, game); town.frame(dt, ready ? 2.5 : 30);
   if (!ready && f > 8 && (town.there || now - opened > 90000)) {
     ready = true; town.complete(); $("#wait")?.setAttribute("hidden", ""); pause(true); console.log(`ready after ${((now - opened) / 1000).toFixed(1)} s`);
     void (town.renderer.backend as any).device?.queue?.onSubmittedWorkDone?.();
@@ -100,4 +107,4 @@ town.renderer.setAnimationLoop((time: number) => {
   if (ready) { pace.frame(took); sum += took; count++; }
   if (ready && now - since > 500 && stats && !stats.hasAttribute("hidden")) { const r = town.report; stats.textContent = `${(1000 * count / sum).toFixed(0)} fps · ${(sum / count).toFixed(1)} ms\n${(r.triangles / 1e6).toFixed(1)} M triangles · streaming ${r.waiting + r.missing + r.behind}`; since = now; sum = count = 0; }
 });
-(globalThis as any).NEON = game;
+(globalThis as any).NEON = Object.assign(game, { fx: FX, /** For testing: turn to face a place, and go to one. */ face: (x: number, y: number, z: number) => { heading = Math.atan2(z - at.z, x - at.x); tilt = Math.atan2(y - at.y, Math.hypot(x - at.x, z - at.z)); }, go: (x: number, z: number) => { at.set(x, floor(x, z) + 1.64, z); vel.set(0, 0, 0); } });

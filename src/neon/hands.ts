@@ -5,6 +5,8 @@ import * as THREE from "three/webgpu";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { abs, dot, float, floor, fract, hash as hash0, mix, normalView, normalize, positionLocal, positionView, positionWorld, pow, select, sin, smoothstep, step, time, uniform, vec3 } from "three/tsl";
 import type { Game, System } from "./game.ts";
+import { FX } from "./fx.ts";
+import { WARP } from "../picture.ts";
 
 type N = any;
 const hash = hash0 as (x: N) => N;
@@ -80,6 +82,7 @@ const REST_L = { at: v(-0.235, -0.21, -0.34), F: v(0.5, 0.55, -0.65), P: v(0.85,
 /** A knife hand: fingers straight and together, the last joints barely bent. */ const KNIFE = [-0.04, -0.04, -0.02, 0.02];
 /** The gait's numbers: steps a second walking and sprinting, how far a hand swings (m), how high a sprinting hand chops, how quickly a hand follows (1/s). */
 export const GAIT = { walkSteps: 2.2, runSteps: 3.1, walkSwing: 0.03, runSwing: 0.1, runRise: 0.13, follow: 22 };
+/** Which way the picture counts up: y from the bottom (true) or from the top. */ const WARP_UP = true;
 /** Anime timing: quick through the middle of a swing, a hold at either end. */ const snap = (x: number) => Math.sign(x) * Math.pow(Math.abs(x), 0.45);
 
 /** Loads the hands into `scene`; resolves to the system that moves them. */
@@ -99,7 +102,8 @@ export async function hands(scene: THREE.Scene): Promise<System> {
   // The look's name shows for a moment when it changes.
   const label = document.createElement("div"); label.id = "look"; label.hidden = true; document.body.append(label); let hide = 0;
   let game: Game | undefined, cast = -9, clock = 0;
-  const fire = () => { if (game && !game.paused && clock - cast > 0.45) cast = clock; };
+  const fire = () => { if (game && !game.paused && clock - cast > 0.45) { cast = clock; for (const f of FX.casts) f(); } };
+  /* For testing. */ (globalThis as any).NEON_CAST = fire; (globalThis as any).NEON_HANDS = { get clock() { return clock; }, get cast() { return cast; } };
   addEventListener("mousedown", e => { if (e.button === 0 && document.pointerLockElement) fire(); });
   addEventListener("keydown", e => {
     if (e.code !== "KeyV" || !game || game.paused) return;
@@ -161,6 +165,9 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       orb.position.copy(R.palmRest).applyMatrix4(R.group.matrix).add(v3.copy(R.p).applyQuaternion(R.group.quaternion).multiplyScalar((0.045 + push * 0.3) * (HANDS.size.value as number))); orb.scale.setScalar((1 + 0.15 * Math.sin(t * 9)) * (1 + push * 1.5) * (HANDS.size.value as number)); orb.updateMatrix();
       for (let i = 0; i < S; i++) { const [a0, bb, r0, sp] = seeds[i], u = a0 + t * sp, r = r0 * (HANDS.size.value as number); m4.makeTranslation(orb.position.x + Math.cos(u) * r * Math.sin(bb + t), orb.position.y + Math.sin(u * 1.3) * r, orb.position.z + Math.sin(u) * r * Math.cos(bb)); sparks.setMatrixAt(i, m4); }
       sparks.instanceMatrix.needsUpdate = true; view.updateMatrixWorld(true);
+      // The air round the hand bends while it casts, and a ring runs out from it as it lets go; the colours part.
+      orb.getWorldPosition(FX.palm); const seen = FX.palm.clone().project(g.camera), ring = cs >= 0 && cs < 0.55 ? (1 - cs / 0.55) ** 2 : 0;
+      (WARP.at.value as THREE.Vector2).set((seen.x + 1) / 2, WARP_UP ? (seen.y + 1) / 2 : (1 - seen.y) / 2); WARP.haze.value = push * 0.7 + ring * 0.35; WARP.ring.value = ring; WARP.radius.value = Math.max(0, cs) * 1.5; WARP.split.value = push * 0.6 + ring * 0.4;
     },
   };
 }

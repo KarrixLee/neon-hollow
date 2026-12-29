@@ -126,6 +126,8 @@ export class CityStream {
   private readonly crowns = new Map<number, THREE.BufferGeometry>();
   /** For each part: metres to the nearest one of all. */
   private nearest = new Float32Array(0);
+  /** The kit's file, for whole meshes of its parts. */ private pack?: { index: PackIndex; read: ReadRange };
+  /** Parts taken out of the picture (a game broke them), by kind and place. */ private readonly gone = new Set<string>();
   private readonly ahead = new THREE.Vector3(); private readonly last = new THREE.Vector3(NaN);
 
   private readonly store: VirtualStore; readonly world: World;
@@ -182,7 +184,31 @@ export class CityStream {
   shade() { const grow = this.unshaded.splice(0); if (this.shading) return; void Promise.all(grow.map(f => f().catch(e => console.warn(e)))).then(() => { this.stand_by(); this.shading = true; }); }
   private shading = false; private readonly unshaded: (() => Promise<void>)[] = [];
   /** The parts of one kind in the cells that are loaded: place, turn, width. */
-  each(piece: string, f: (x: number, y: number, z: number, turn: number, sx: number) => void) { const k = this.world.pieces.indexOf(piece); for (const c of this.around) if (c.side) { const v = c.side.placed; for (let o = 0; o < v.byteLength; o += PLACED) if (v.getUint16(o + 32, true) === k) f(v.getFloat32(o, true) + c.origin.x, v.getFloat32(o + 4, true), v.getFloat32(o + 8, true) + c.origin.z, v.getFloat32(o + 12, true), v.getFloat32(o + 16, true)); } }
+  each(piece: string, f: (x: number, y: number, z: number, turn: number, sx: number) => void) { const k = this.world.pieces.indexOf(piece); for (const c of this.around) if (c.side) { const v = c.side.placed; for (let o = 0; o < v.byteLength; o += PLACED) if (v.getUint16(o + 32, true) === k && !(this.gone.size && this.gone.has(goneKey(k, v.getFloat32(o, true) + c.origin.x, v.getFloat32(o + 8, true) + c.origin.z)))) f(v.getFloat32(o, true) + c.origin.x, v.getFloat32(o + 4, true), v.getFloat32(o + 8, true) + c.origin.z, v.getFloat32(o + 12, true), v.getFloat32(o + 16, true)); } }
+  /** The parts of the kit loaded near `x, z` whose names start with `prefix`: where they stand, as matrices, with their tint. */
+  find(prefix: string, x: number, z: number, reach: number): { piece: string; matrix: THREE.Matrix4; tint: THREE.Color }[] {
+    const out: { piece: string; matrix: THREE.Matrix4; tint: THREE.Color }[] = [], { pieces } = this.world;
+    for (const c of this.around) if (c.side) {
+      const { count, piece, matrix } = c.side.laid, v = c.side.placed;
+      for (let i = 0; i < count; i++) {
+        if (!pieces[piece[i]].startsWith(prefix)) continue; const px = matrix[i * 16 + 12], pz = matrix[i * 16 + 14];
+        if (Math.hypot(px - x, pz - z) > reach || this.gone.has(goneKey(piece[i], px, pz))) continue;
+        const t = v.getUint32(i * PLACED + 28, true); out.push({ piece: pieces[piece[i]], matrix: new THREE.Matrix4().fromArray(matrix, i * 16), tint: new THREE.Color(LINEAR[t >> 16 & 255], LINEAR[t >> 8 & 255], LINEAR[t & 255]) });
+      }
+    }
+    return out;
+  }
+  /** Takes a part out of the picture for good: a game has put something of its own in its place. */
+  remove(name: string, x: number, z: number) {
+    const k = this.world.pieces.indexOf(name); if (k < 0) return; const key = goneKey(k, x, z); this.gone.add(key); this.loaded++;
+    for (const c of this.around) if (c.side && c.slots) { const { count, piece, matrix } = c.side.laid; for (let i = 0; i < count; i++) if (piece[i] === k && c.slots[i] >= 0 && goneKey(k, matrix[i * 16 + 12], matrix[i * 16 + 14]) === key) { this.kinds[k].withdraw(c.slots[i]); c.slots[i] = -1; } }
+  }
+  /** A part's mesh at full detail, for drawing apart from the city. */
+  async mesh(name: string) {
+    const r = this.pack!.index.meshes.find(m => m.name === name)!, n = r.steps.length, last = r.steps[n - 1], bytes = await this.pack!.read(r.offset, last.offset + last.bytes), d = createDecoded(r, n);
+    for (let k = 0; k < n; k++) decodeStep(r, k, bytes.subarray(r.steps[k].offset, r.steps[k].offset + r.steps[k].bytes), d);
+    return cutMesh(d, last.error);
+  }
   /** Shells of the cells within `reach` metres, as rays meet them. */
   *shells(eye: THREE.Vector3, reach: number) { for (const c of this.around) if (c.side && !c.side.left && c.box.distanceToPoint(eye) < reach) yield { key: c.key, rays: c.side.rays, x: c.origin.x, z: c.origin.z }; }
   /** Is there nothing at all at some place? What stands for it from afar will do. */
@@ -199,7 +225,7 @@ export class CityStream {
 
   /** The meshes of the kit. Undefined for the panes, which have none. */
   private stock(kit: { index: PackIndex; read: ReadRange }): Promise<(VirtualGeometry | undefined)[]> {
-    this.nearest = new Float32Array(this.world.pieces.length).fill(Infinity);
+    this.pack = kit; this.nearest = new Float32Array(this.world.pieces.length).fill(Infinity);
     return Promise.all(this.world.pieces.map(async (name, i) => {
       if (name === "glass.pane") return undefined;
       const r = kit.index.meshes.find(m => m.name === name)!, d = createDecoded(r, 1);
@@ -443,7 +469,7 @@ export class CityStream {
     if (c.shown === "near" && c.slots) { const { piece } = c.side!.laid; c.slots.forEach((at, i) => { if (at >= 0) this.kinds[piece[i]].withdraw(at); }); c.slots = c.nearest = undefined; }
     if (what === "near") {
       const { count, piece, matrix, tint } = c.side!.laid, slots = c.slots = new Int32Array(count);
-      for (let i = 0; i < count; i++) { const kind = this.kinds[piece[i]], at = slots[i] = kind.place(matrix, i * 16); if (at >= 0) kind.value(at, "piece", tint, i * 4); }
+      for (let i = 0; i < count; i++) { if (this.gone.size && this.gone.has(goneKey(piece[i], matrix[i * 16 + 12], matrix[i * 16 + 14]))) { slots[i] = -1; continue; } const kind = this.kinds[piece[i]], at = slots[i] = kind.place(matrix, i * 16); if (at >= 0) kind.value(at, "piece", tint, i * 4); }
     }
     c.shown = what; c.tries = 0; this.stats.changes++;
   }
@@ -471,6 +497,7 @@ async function crown(kit: { read: ReadRange }, r: MeshRecord, most: number): Pro
 }
 const STOOD = new THREE.Matrix4();
 const MIDDLE = new THREE.Vector3(), NEARER = new Float32Array(16), SHARE = [0];
+/** A part, by kind and place, to the decimetre. */ const goneKey = (k: number, x: number, z: number) => `${k}@${Math.round(x * 10)},${Math.round(z * 10)}`;
 const LINEAR = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
 /** The light of a shell's lamps. The last one is a window with somebody at home, see `tracedMaterial`. */
 const GLOW = Float32Array.from({ length: 256 }, (_, k) => k === 255 ? -0.6 : (k / 127) ** 2);
