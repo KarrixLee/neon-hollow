@@ -21,8 +21,8 @@ export const FX = {
   busy: 0,
 };
 
-/** A hit at `from`, `strength` 0 to 1 as felt from right beside it: farther away it is felt less. */
-export function hit(eye: THREE.Vector3, from: THREE.Vector3, strength: number, stop = 0) {
-  const near = 1 / (1 + Math.max(0, eye.distanceTo(from) - 4) / 10);
+/** A hit at `from`, `strength` 0 to 1 as felt from right beside it: farther away it is felt less (half as much `far` metres on). */
+export function hit(eye: THREE.Vector3, from: THREE.Vector3, strength: number, stop = 0, far = 10) {
+  const near = 1 / (1 + Math.max(0, eye.distanceTo(from) - 4) / far);
   FX.shake = Math.min(1, FX.shake + strength * near); FX.busy = Math.max(FX.busy, 2 + strength * 4); FX.stop = Math.max(FX.stop, stop * near);
 }
