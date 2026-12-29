@@ -95,7 +95,8 @@ export const TINT = { a: new THREE.Color(), b: new THREE.Color(), amount: 0 };
 /** Its release: the arm whips forward and down, the hand open, and holds there a moment (fields as PUSH's). */
 export const SPEAR_THROW = { at: v(0.12, -0.14, -0.48), F: v(-0.22, 0.25, -0.95), P: v(-0.35, -0.93, -0.12), curl: [0.12, 0.18, 0.26, 0.34], spread: 0.1, thumb: 0.2, across: 0.2, rot: v(0, 0, 0), hold: 0.4 };
 /** Sakura Cards (the grip between two fingers is CARD_GRAB, in cards.ts): the hand while a fan is gathered, the follow-through of the throw, and the flourish's four keys. */
-export const CARD_FANNED = { at: v(0.12, -0.13, -0.39), F: v(-0.25, 0.93, -0.27), P: v(-0.4, 0.1, -0.9), curl: [0.14, 0.1, 0.95, 1.08], spread: 0.04, thumb: 0.72, across: 0.45, rot: v(0, 0, 0) };
+/** The fan, held close: pinched between the thumb and a bent index, the other fingers tucked. */
+export const CARD_FANNED = { at: v(0.15, -0.12, -0.3), F: v(-0.25, 0.93, -0.27), P: v(-0.4, 0.1, -0.9), curl: [0.75, 1.15, 1.25, 1.3], spread: 0.02, thumb: 1.3, across: 1, rot: v(0, 0, 0) };
 export const CARD_THROW = { at: v(0.07, -0.1, -0.5), F: v(-0.15, 0.3, -0.95), P: v(-0.35, -0.92, -0.15), curl: [-0.06, -0.04, 1.1, 1.2], spread: 0.08, thumb: 0.4, across: 0.3, rot: v(0, 0, 0), hold: 0.3 };
 /** The right hand winding up to pass the card (wrist cocked in), and open to take it back. */
 export const CARD_TOSS = { at: v(0.17, -0.14, -0.36), F: v(-0.8, 0.55, -0.22), P: v(-0.4, -0.4, -0.82), curl: [0.12, 0.1, 1.1, 1.2], spread: -0.02, thumb: 0.55, across: 0.3, rot: v(0, 0, 0) };
