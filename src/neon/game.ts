@@ -37,9 +37,10 @@ const { camera, net, city } = town, canvas = town.renderer.domElement, looks = t
 /* Lightning Arc, the first spell. */ lightning(town).then(s => systems.push(s), e => console.warn("no lightning:", e));
 
 // The steps the frame rate may take, from sharpest to coarsest; a lower quality on patch begins further down.
-const steps = [[1, 1], [0.85, 1.1], [0.72, 1.2], [0.6, 1.3], [0.5, 1.5], [0.42, 1.8]].map(([share, p]) => ({ share, pixels: options.pixels * p }));
+// Less detail first, which costs nothing to change; fewer pixels only after that, as a change of size stops the picture for most of a second.
+const steps = [[1, 1], [1, 1.3], [1, 1.7], [0.85, 1.7], [0.72, 1.8], [0.6, 2], [0.5, 2.2]].map(([share, p]) => ({ share, pixels: options.pixels * p }));
 // On high it begins at full resolution: thin window frames twinkle when drawn smaller than a pixel. The pace still steps down if the frame rate needs it.
-const pace = new Pace(steps, quality === "low" ? 4 : quality === "medium" ? 2 : 0, s => { town.quality = s; });
+const pace = new Pace(steps, quality === "low" ? 5 : quality === "medium" ? 3 : 0, s => { town.quality = s; });
 
 const at = new THREE.Vector3(ARENA.eye.x, 0, ARENA.eye.z), vel = new THREE.Vector3(), down = new Set<string>();
 const walls = new Walls((x, z) => net.height(x, z));
@@ -104,7 +105,8 @@ town.renderer.setAnimationLoop((time: number) => {
     ready = true; town.complete(); $("#wait")?.setAttribute("hidden", ""); pause(true); console.log(`ready after ${((now - opened) / 1000).toFixed(1)} s`);
     void (town.renderer.backend as any).device?.queue?.onSubmittedWorkDone?.();
   }
-  if (ready) { pace.frame(took); sum += took; count++; }
+  // A burst of effects is not the scene: the detail is not changed for it (a change of detail costs the city a stall the first time).
+  FX.busy = Math.max(0, FX.busy - dt); if (ready) { if (FX.busy <= 0) pace.frame(took); sum += took; count++; }
   if (ready && now - since > 500 && stats && !stats.hasAttribute("hidden")) { const r = town.report; stats.textContent = `${(1000 * count / sum).toFixed(0)} fps · ${(sum / count).toFixed(1)} ms\n${(r.triangles / 1e6).toFixed(1)} M triangles · streaming ${r.waiting + r.missing + r.behind}`; since = now; sum = count = 0; }
 });
 (globalThis as any).NEON = Object.assign(game, { fx: FX, /** For testing: turn to face a place, and go to one. */ face: (x: number, y: number, z: number) => { heading = Math.atan2(z - at.z, x - at.x); tilt = Math.atan2(y - at.y, Math.hypot(x - at.x, z - at.z)); }, go: (x: number, z: number) => { at.set(x, floor(x, z) + 1.64, z); vel.set(0, 0, 0); } });

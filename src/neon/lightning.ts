@@ -8,7 +8,7 @@ import type { Town } from "../town.ts";
 import { Effects, rand } from "./effects.ts";
 import { FX, hit } from "./fx.ts";
 import type { Game, System } from "./game.ts";
-import { boom, crackle, warm, zap } from "./sound.ts";
+import { boom, crackle, hum, warm, zap } from "./sound.ts";
 
 type N = any;
 const hash = hash0 as (x: N) => N;
@@ -25,7 +25,7 @@ const BREAKABLE: { match: RegExp; hp: number; style: Style; middle: number; reac
 const kindOf = (piece: string) => BREAKABLE.find(b => b.match.test(piece));
 
 type Chunk = { mesh: THREE.Mesh; v: THREE.Vector3; spin: THREE.Vector3; low: number; still: boolean; /** What is left of a car, which burns. */ stays: boolean; age: number };
-type Thing = { name: string; style: Style; middle: number; reach: number; at: THREE.Vector3; matrix: THREE.Matrix4; tint: THREE.Color; mesh?: THREE.Mesh; material?: THREE.MeshStandardNodeMaterial; glow: N; burn: N; heat: N; hp: number; bounce: number; bounceV: number; rock: number; rockV: number; dead: boolean; chunks: Chunk[]; fountain: number };
+type Thing = { name: string; style: Style; middle: number; reach: number; at: THREE.Vector3; matrix: THREE.Matrix4; tint: THREE.Color; mesh?: THREE.Mesh; material?: THREE.MeshStandardNodeMaterial; glow: N; burn: N; heat: N; hp: number; bounce: number; bounceV: number; rock: number; rockV: number; /** Where it has been shoved to, and how fast it is going; which way it tips; how long it still shakes. */ shove: THREE.Vector3; shoveV: THREE.Vector3; tip: THREE.Vector3; shake: number; dead: boolean; chunks: Chunk[]; fountain: number };
 
 export async function lightning(town: Town): Promise<System> {
   const { scene, city, net, camera } = town, fx = new Effects(scene, camera, (x, z) => net.height(x, z));
@@ -35,7 +35,7 @@ export async function lightning(town: Town): Promise<System> {
   /** A part's own mesh, coloured as the city colours it: its tint where the mesh says so. */
   const shape = (name: string, tint: THREE.Color) => {
     const key = `${name}#${tint.getHexString()}`;
-    if (!shapes.has(key)) shapes.set(key, city.mesh(name).then(m => {
+    if (!shapes.has(key)) shapes.set(key, city.mesh(name, name.startsWith("car.") ? 40000 : 15000).then(m => {
       const n = m.position.length / 3, color = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) { const painted = m.surf[i * 4 + 3] >= 128; color[i * 3] = LINEAR(m.surf[i * 4]) * (painted ? tint.r : 1); color[i * 3 + 1] = LINEAR(m.surf[i * 4 + 1]) * (painted ? tint.g : 1); color[i * 3 + 2] = LINEAR(m.surf[i * 4 + 2]) * (painted ? tint.b : 1); }
       const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(m.position, 3)); g.setAttribute("normal", new THREE.BufferAttribute(m.normal, 3)); g.setAttribute("color", new THREE.BufferAttribute(color, 3)); g.setIndex(new THREE.BufferAttribute(m.index, 1)); g.computeBoundingBox(); g.computeBoundingSphere(); return g;
@@ -43,16 +43,21 @@ export async function lightning(town: Town): Promise<System> {
     return shapes.get(key)!;
   };
   /** Paint that lightning crawls over, then that burns black and glows in its cracks. */
+  const own_ = (k: "glow" | "burn" | "heat") => uniform(0).onObjectUpdate(({ object }: any) => (object?.userData?.thing as Thing | undefined)?.[k].value ?? 0);
+  const shared = { glow: own_("glow"), burn: own_("burn"), heat: own_("heat") };
   const paint = (o: { glow: N; burn: N; heat: N }) => {
     const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.38, metalness: 0.25 }), base: N = attribute("color", "vec3"), t: N = time, p: N = positionLocal;
     const crawl: N = fract(sin(p.x.mul(13).add(p.y.mul(29)).add(p.z.mul(17)).add(floor(t.mul(24)))).mul(43758.5)).pow(18), ember: N = hash(floor(p.mul(9))).mul(sin(t.mul(3).add(p.x.mul(7))).mul(0.3).add(0.7));
     m.colorNode = mix(base, vec3(0.012, 0.011, 0.01), o.burn); m.roughnessNode = mix(float(0.38), float(0.95), o.burn);
     m.emissiveNode = vec3(0.35, 0.85, 1).mul(crawl.mul(6).add(0.25)).mul(o.glow).add(vec3(1, 0.32, 0.06).mul(ember.pow(3).mul(3)).mul(o.heat)); return m;
   };
+  const PAINT = paint(shared);
+  /** Drawn as a plain mesh: three's meshlet pipeline would cut each new one into clusters on the spot, a tenth of a second or more. */
+  const plain = (m: THREE.Mesh) => { m.onBeforeRender = () => {}; return m; };
   /** Puts our own copy where the city's part was, and takes the city's away. */
   async function own(o: Thing) {
     const g = await shape(o.name, o.tint); if (o.mesh) return;
-    o.material = paint(o); o.mesh = new THREE.Mesh(g, o.material); o.mesh.matrixAutoUpdate = false; o.mesh.matrix.copy(o.matrix); o.mesh.castShadow = o.mesh.receiveShadow = true; scene.add(o.mesh);
+    o.material = PAINT; o.mesh = plain(new THREE.Mesh(g, o.material)); o.mesh.userData.thing = o; o.mesh.matrixAutoUpdate = false; o.mesh.matrix.copy(o.matrix); o.mesh.castShadow = o.mesh.receiveShadow = true; scene.add(o.mesh);
     city.remove(o.name, o.at.x, o.at.z);
   }
   const turnOf = (o: Thing) => new THREE.Matrix4().extractRotation(o.matrix);
@@ -62,7 +67,7 @@ export async function lightning(town: Town): Promise<System> {
     const eye = camera.position, dir = camera.getWorldDirection(new THREE.Vector3()); let best: Thing | undefined, score = Infinity;
     for (const c of city.find("", eye.x, eye.z, 48)) {
       const k = kindOf(c.piece); if (!k) continue; const at = new THREE.Vector3().setFromMatrixPosition(c.matrix); if (things.some(t => t.at.distanceToSquared(at) < 0.04 && t.name === c.piece)) continue;
-      things.push({ name: c.piece, style: k.style, middle: k.middle, reach: k.reach, at, matrix: c.matrix, tint: c.tint, glow: uniform(0), burn: uniform(0), heat: uniform(0), hp: k.hp, bounce: 0, bounceV: 0, rock: 0, rockV: 0, dead: false, chunks: [], fountain: 0 });
+      things.push({ name: c.piece, style: k.style, middle: k.middle, reach: k.reach, at, matrix: c.matrix, tint: c.tint, glow: { value: 0 }, burn: { value: 0 }, heat: { value: 0 }, hp: k.hp, bounce: 0, bounceV: 0, rock: 0, rockV: 0, shove: new THREE.Vector3(), shoveV: new THREE.Vector3(), tip: new THREE.Vector3(1, 0, 0), shake: 0, dead: false, chunks: [], fountain: 0 });
     }
     for (const o of things) {
       if (o.dead) continue; const centre = o.at.clone().setY(o.at.y + o.middle), to = centre.clone().sub(eye), d = to.length(); if (d > 48 || to.dot(dir) < 0) continue;
@@ -74,11 +79,13 @@ export async function lightning(town: Town): Promise<System> {
     return { point: eye.clone().addScaledVector(dir, 40) };
   }
 
-  function strike(o: Thing, point: THREE.Vector3) {
-    const eye = camera.position; hit(eye, point, o.style === "car" ? 0.28 : 0.2, 0.06); fx.spray(point, 40, "spark", 7, 1.5); fx.spray(point, 1, "flash", 0); crackle(eye.distanceTo(point));
+  function strike(o: Thing, point: THREE.Vector3, damage = 1, power = 0) {
+    const eye = camera.position; hit(eye, point, (o.style === "car" ? 0.28 : 0.2) + power * 0.3, 0.06 + power * 0.05); fx.spray(point, 40, "spark", 7, 1.5); fx.spray(point, 1, "flash", 0); crackle(eye.distanceTo(point));
     if (o.dead) return;
-    fx.spray(point, 8, "shard", 4, 1); fx.glitchAt(point, 0.18);
-    o.hp--; o.glow.value = 1.4; o.bounceV += o.style === "car" ? 1.6 : 3; o.rockV += rand(-2.5, 2.5);
+    fx.spray(point, 8 + power * 12, "shard", 4, 1); fx.glitchAt(point, 0.18 + power * 0.2);
+    const car = o.style === "car", away = point.clone().sub(eye).setY(0).normalize(), kick = 1 + power;
+    o.hp -= damage; o.glow.value = 1.4; o.bounceV += (car ? 3.2 : 4) * kick; o.shoveV.addScaledVector(away, (car ? 1.1 : 1.6) * kick); o.shake = 0.35 + 0.2 * power;
+    o.tip.set(away.z, 0, -away.x); o.rockV += (car ? 3.5 : 5) * kick;
     void own(o).then(() => { if (o.hp <= 0 && !o.dead) soon.push({ at: clock + (o.style === "car" ? 0.18 : 0.05), f: () => breakUp(o) }); });
     // Arcs run over it for a moment.
     const r = o.style === "car" ? [0.8, 2] : [0.3, 0.3];
@@ -106,16 +113,22 @@ export async function lightning(town: Town): Promise<System> {
     }
     const g = o.mesh.geometry, pos = g.attributes.position as THREE.BufferAttribute, nor = g.attributes.normal as THREE.BufferAttribute, col = g.attributes.color as THREE.BufferAttribute, idx = g.index!, box = g.boundingBox!, size = box.getSize(new THREE.Vector3());
     const long = size.x > size.z ? 0 : 2, cols = car ? 3 : 2, cell = (v: THREE.Vector3) => { const u = (v.getComponent(long) - box.min.getComponent(long)) / (size.getComponent(long) || 1), w = (v.getComponent(2 - long) - box.min.getComponent(2 - long)) / (size.getComponent(2 - long) || 1), h = (v.y - box.min.y) / (size.y || 1); return Math.min(cols - 1, Math.floor(u * cols)) * 4 + Math.min(1, Math.floor(w * 2)) * 2 + (h > 0.45 ? 1 : 0); };
-    const groups: number[][] = Array.from({ length: cols * 4 }, () => []), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-    for (let i = 0; i < idx.count; i += 3) { a.fromBufferAttribute(pos, idx.getX(i)); b.fromBufferAttribute(pos, idx.getX(i + 1)); c.fromBufferAttribute(pos, idx.getX(i + 2)); groups[cell(a.add(b).add(c).divideScalar(3))].push(idx.getX(i), idx.getX(i + 1), idx.getX(i + 2)); }
-    const M = o.mesh.matrix.clone(), normalM = new THREE.Matrix3().getNormalMatrix(M); scene.remove(o.mesh);
+    const P = pos.array as Float32Array, Q = nor.array as Float32Array, C = col.array as Float32Array, I = idx.array as Uint32Array, tris = idx.count / 3, where = new Uint8Array(tris), counts = new Uint32Array(cols * 4), a = new THREE.Vector3();
+    for (let t = 0; t < tris; t++) { const i0 = I[t * 3] * 3, i1 = I[t * 3 + 1] * 3, i2 = I[t * 3 + 2] * 3; a.set((P[i0] + P[i1] + P[i2]) / 3, (P[i0 + 1] + P[i1 + 1] + P[i2 + 1]) / 3, (P[i0 + 2] + P[i1 + 2] + P[i2 + 2]) / 3); const k = cell(a); where[t] = k; counts[k]++; }
+    o.at.add(o.shove); const M = o.mesh.matrix.clone(), normalM = new THREE.Matrix3().getNormalMatrix(M); scene.remove(o.mesh);
     const kick = car ? 1 : o.style === "vending" ? 0.7 : 0.55;
-    groups.forEach((tris, k) => {
-      if (!tris.length) return; const n = tris.length, p = new Float32Array(n * 3), q = new Float32Array(n * 3), cc = new Float32Array(n * 3), mid = new THREE.Vector3(), v = new THREE.Vector3();
-      for (let i = 0; i < n; i++) { v.fromBufferAttribute(pos, tris[i]).applyMatrix4(M); p.set([v.x, v.y, v.z], i * 3); mid.add(v); v.fromBufferAttribute(nor, tris[i]).applyMatrix3(normalM).normalize(); q.set([v.x, v.y, v.z], i * 3); cc.set([col.getX(tris[i]), col.getY(tris[i]), col.getZ(tris[i])], i * 3); }
+    const me = M.elements, ne = normalM.elements;
+    counts.forEach((count, k) => {
+      if (!count) return; const n = count * 3, p = new Float32Array(n * 3), q = new Float32Array(n * 3), cc = new Float32Array(n * 3), mid = new THREE.Vector3(); let at = 0;
+      for (let t = 0; t < tris; t++) if (where[t] === k) for (let j = 0; j < 3; j++, at += 3) {
+        const s = I[t * 3 + j] * 3, x = P[s], y = P[s + 1], z = P[s + 2], nx = Q[s], ny = Q[s + 1], nz = Q[s + 2];
+        const wx = me[0] * x + me[4] * y + me[8] * z + me[12], wy = me[1] * x + me[5] * y + me[9] * z + me[13], wz = me[2] * x + me[6] * y + me[10] * z + me[14]; p[at] = wx; p[at + 1] = wy; p[at + 2] = wz; mid.x += wx; mid.y += wy; mid.z += wz;
+        const ax = ne[0] * nx + ne[3] * ny + ne[6] * nz, ay = ne[1] * nx + ne[4] * ny + ne[7] * nz, az = ne[2] * nx + ne[5] * ny + ne[8] * nz, len = Math.hypot(ax, ay, az) || 1; q[at] = ax / len; q[at + 1] = ay / len; q[at + 2] = az / len;
+        cc[at] = C[s]; cc[at + 1] = C[s + 1]; cc[at + 2] = C[s + 2];
+      }
       mid.divideScalar(n); let low = 0; for (let i = 0; i < n; i++) { p[i * 3] -= mid.x; p[i * 3 + 1] -= mid.y; p[i * 3 + 2] -= mid.z; low = Math.min(low, p[i * 3 + 1]); }
-      const piece = new THREE.BufferGeometry(); piece.setAttribute("position", new THREE.BufferAttribute(p, 3)); piece.setAttribute("normal", new THREE.BufferAttribute(q, 3)); piece.setAttribute("color", new THREE.BufferAttribute(cc, 3)); piece.computeBoundingSphere();
-      const mesh = new THREE.Mesh(piece, o.material); mesh.position.copy(mid); mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
+      const piece = new THREE.BufferGeometry(); piece.setAttribute("position", new THREE.BufferAttribute(p, 3)); piece.setAttribute("normal", new THREE.BufferAttribute(q, 3)); piece.setAttribute("color", new THREE.BufferAttribute(cc, 3)); /* Indexed, as the paint was warmed up with. */ const seq = new Uint32Array(n); for (let i = 0; i < n; i++) seq[i] = i; piece.setIndex(new THREE.BufferAttribute(seq, 1)); piece.computeBoundingSphere();
+      const mesh = plain(new THREE.Mesh(piece, o.material)); mesh.userData.thing = o; mesh.position.copy(mid); mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh);
       const stays = car && (k === 4 || k === 6), out = mid.clone().sub(centre).setY(0).normalize(), hard = stays ? 0.5 : rand(2.5, 6) * kick, up = stays ? rand(1.8, 2.6) : rand(3, 6.5) * kick;
       o.chunks.push({ mesh, v: out.multiplyScalar(hard).setY(up), spin: new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(stays ? 1.2 : rand(4, 10)), low: -low * 0.6, still: false, stays, age: 0 });
     });
@@ -127,28 +140,42 @@ export async function lightning(town: Town): Promise<System> {
 
   // Warm up: the paint is drawn once at the start (a tiny triangle before the eye), and the breakable things near by are read ahead.
   const speck = new THREE.BufferGeometry(); speck.setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, 0, -0.2, 0.0001, 0, -0.2, 0, 0.0001, -0.2]), 3)); speck.setAttribute("normal", new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]), 3)); speck.setAttribute("color", new THREE.BufferAttribute(new Float32Array(9), 3));
-  const warmer = new THREE.Mesh(speck, paint({ glow: uniform(0), burn: uniform(0), heat: uniform(0) })); warmer.frustumCulled = false; camera.add(warmer); if (!camera.parent) scene.add(camera); let warming = 2;
-  setTimeout(() => { const eye = camera.position; for (const c of city.find("", eye.x, eye.z, 70)) if (kindOf(c.piece)) void shape(c.piece, c.tint); }, 4000);
+  speck.setIndex([0, 1, 2]); const warmer = plain(new THREE.Mesh(speck, PAINT)); warmer.castShadow = warmer.receiveShadow = true; warmer.frustumCulled = false; camera.add(warmer); if (!camera.parent) scene.add(camera); let warming = 2;
+  // One at a time, nearest first, with a pause between: reading a mesh takes a frame's worth of time or more.
+  let reading = false; setInterval(() => { if (reading) return; const eye = camera.position; let best: { piece: string; tint: THREE.Color } | undefined, d = Infinity;
+    for (const c of city.find("", eye.x, eye.z, 50)) if (kindOf(c.piece) && !shapes.has(`${c.piece}#${c.tint.getHexString()}`)) { const e = Math.hypot(c.matrix.elements[12] - eye.x, c.matrix.elements[14] - eye.z); if (e < d) d = e, best = c; }
+    if (best) { reading = true; void shape(best.piece, best.tint).finally(() => { reading = false; }); } }, 250);
 
-  FX.casts.push(() => { warm(); soon.push({ at: clock + 0.07, f: () => {
-    const { thing, point } = aim(), eye = camera.position; zap(eye.distanceTo(point));
-    fx.bolt(FX.palm, point, { calm: 3 }); fx.flash.position.copy(point).y += 1.6; fx.flash.intensity = 420;
-    if (thing) strike(thing, point); else { hit(eye, point, 0.15, 0.03); fx.spray(point, 30, "spark", 6, 1); fx.spray(point, 1, "flash", 0); fx.glitchAt(point, 0.1); }
+  // A cast: a tap is one hit's worth; a full charge is three, thicker, with more branches, a brighter flash and a harder kick.
+  FX.casts.push(power => { warm(); soon.push({ at: clock + 0.07, f: () => {
+    const { thing, point } = aim(), eye = camera.position; zap(eye.distanceTo(point), power);
+    fx.bolt(FX.palm, point, { calm: 3, width: 0.06 * (1 + power * 1.2), branches: 4 + Math.round(power * 5), life: 0.24 + power * 0.14 }); fx.flash.position.copy(point).y += 1.6; fx.flash.intensity = 420 * (1 + power * 0.7);
+    if (power > 0.6) fx.bolt(FX.palm, point, { calm: 3, width: 0.03, branches: 2, life: 0.3, delay: 0.04 });
+    if (thing) strike(thing, point, 1 + Math.round(power * 2), power); else { hit(eye, point, 0.15 + power * 0.25, 0.03 + power * 0.05); fx.spray(point, 30 + power * 50, "spark", 6 + power * 4, 1); fx.spray(point, 1, "flash", 0); fx.glitchAt(point, 0.1 + power * 0.25); if (power > 0.6) fx.ring(point.clone().setY(net.height(point.x, point.z) + 0.06), 3, 0.35); }
   } }); });
+  // While a spell gathers, small arcs crackle round the palm.
+  let crackleAt = 0;
 
-  /* For testing. */ (globalThis as any).NEON_BREAK = { things, aim, fx };
-  const e = new THREE.Euler(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4();
+  /* For testing. */ (globalThis as any).NEON_BREAK = { things, aim, fx, breakUp, own, strike };
+  const e = new THREE.Euler(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), m3 = new THREE.Matrix4();
   return {
     update(dt: number, _g: Game) {
       clock += dt;
       if (warming > 0) { warming -= dt || 0.016; if (warming <= 0) camera.remove(warmer); }
       for (let i = soon.length - 1; i >= 0; i--) if (clock >= soon[i].at) { const s = soon.splice(i, 1)[0]; s.f(); }
+      if (FX.charge > 0.25 && clock > crackleAt) { crackleAt = clock + 0.12 - FX.charge * 0.07; const p = FX.palm, d = new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(0.03 + FX.charge * 0.04); fx.bolt(p.clone().add(d.clone().multiplyScalar(0.3)), p.clone().add(d), { width: 0.4, branches: 0, life: 0.06, calm: 0.01 }); }
+      hum(FX.charge);
       for (const o of things) {
         if (!o.mesh) continue; o.glow.value = Math.max(0, (o.glow.value as number) - dt * 3.5);
         if (!o.dead) {
           // It jolts on its springs, and rocks.
           o.bounceV += (-o.bounce * 160 - o.bounceV * 9) * dt; o.bounce += o.bounceV * dt * 0.06; o.rockV += (-o.rock * 120 - o.rockV * 7) * dt; o.rock += o.rockV * dt * 0.03;
-          o.mesh.matrix.copy(o.matrix).multiply(m4.makeRotationFromEuler(e.set(o.rock, 0, o.rock * 0.5)).setPosition(0, o.bounce, 0)); o.mesh.matrixWorldNeedsUpdate = true; continue;
+          // The shove slides on its tyres and stops: it does not come back.
+          o.shove.addScaledVector(o.shoveV, dt); o.shoveV.multiplyScalar(Math.exp(-dt * 7)); o.shake = Math.max(0, o.shake - dt);
+          const s = o.shake * o.shake * 0.12, jx = Math.sin(clock * 83) * s, jz = Math.sin(clock * 71 + 2) * s;
+          // Tipped about the line on the ground under it, across the way it was hit; the shake on top.
+          m4.makeTranslation(o.at.x + o.shove.x + jx, o.bounce, o.at.z + o.shove.z + jz).multiply(m2.makeRotationAxis(o.tip, o.rock)).multiply(m3.makeTranslation(-o.at.x, 0, -o.at.z));
+          o.mesh.matrix.multiplyMatrices(m4, o.matrix); o.mesh.matrixWorldNeedsUpdate = true; continue;
         }
         for (const k of o.chunks) {
           if (k.still) continue; k.age += dt; k.v.y -= 9.8 * dt; k.mesh.position.addScaledVector(k.v, dt); q.setFromEuler(e.set(k.spin.x * dt, k.spin.y * dt, k.spin.z * dt)); k.mesh.quaternion.premultiply(q);

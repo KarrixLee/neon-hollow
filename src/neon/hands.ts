@@ -83,6 +83,7 @@ const REST_L = { at: v(-0.235, -0.21, -0.34), F: v(0.5, 0.55, -0.65), P: v(0.85,
 /** The gait's numbers: steps a second walking and sprinting, how far a hand swings (m), how high a sprinting hand chops, how quickly a hand follows (1/s). */
 export const GAIT = { walkSteps: 2.2, runSteps: 3.1, walkSwing: 0.03, runSwing: 0.1, runRise: 0.13, follow: 22 };
 /** Which way the picture counts up: y from the bottom (true) or from the top. */ const WARP_UP = true;
+/** Seconds to gather a spell fully. */ const CHARGE = 0.9;
 /** Anime timing: quick through the middle of a swing, a hold at either end. */ const snap = (x: number) => Math.sign(x) * Math.pow(Math.abs(x), 0.45);
 
 /** Loads the hands into `scene`; resolves to the system that moves them. */
@@ -101,10 +102,14 @@ export async function hands(scene: THREE.Scene): Promise<System> {
   apply();
   // The look's name shows for a moment when it changes.
   const label = document.createElement("div"); label.id = "look"; label.hidden = true; document.body.append(label); let hide = 0;
-  let game: Game | undefined, cast = -9, clock = 0;
-  const fire = () => { if (game && !game.paused && clock - cast > 0.45) { cast = clock; for (const f of FX.casts) f(); } };
-  /* For testing. */ (globalThis as any).NEON_CAST = fire; (globalThis as any).NEON_HANDS = { get clock() { return clock; }, get cast() { return cast; } };
-  addEventListener("mousedown", e => { if (e.button === 0 && document.pointerLockElement) fire(); });
+  let game: Game | undefined, cast = -9, clock = 0, holding = false, charge = 0;
+  // Casting time: holding gathers the spell (full in CHARGE seconds); letting go casts it, as strong as it was gathered.
+  const press = () => { if (game && !game.paused && clock - cast > 0.3) holding = true; };
+  const release = () => { if (!holding) return; holding = false; const power = charge; charge = 0; FX.charge = 0; cast = clock; for (const f of FX.casts) f(power); };
+  const fire = (power = 0) => { press(); if (holding) { charge = power; release(); } };
+  /* For testing. */ (globalThis as any).NEON_CAST = fire; (globalThis as any).NEON_HOLD = (on: boolean) => on ? press() : release(); (globalThis as any).NEON_HANDS = { get clock() { return clock; }, get cast() { return cast; }, warp: WARP };
+  addEventListener("mousedown", e => { if (e.button === 0 && document.pointerLockElement) press(); });
+  addEventListener("mouseup", e => { if (e.button === 0) release(); });
   addEventListener("keydown", e => {
     if (e.code !== "KeyV" || !game || game.paused) return;
     HANDS.look = (HANDS.look + 1) % LOOKS.length; localStorage.setItem("neon.hands", String(HANDS.look)); apply();
@@ -117,7 +122,8 @@ export async function hands(scene: THREE.Scene): Promise<System> {
   return {
     update(dt: number, g: Game) {
       game = g; clock += dt; const t = clock;
-      const pad = navigator.getGamepads?.().find(p => p?.mapping === "standard"), rt = (pad?.buttons[7]?.value ?? 0) > 0.5; if (rt && !trigger) fire(); trigger = rt;
+      const pad = navigator.getGamepads?.().find(p => p?.mapping === "standard"), rt = (pad?.buttons[7]?.value ?? 0) > 0.5; if (rt && !trigger) press(); if (!rt && trigger) release(); trigger = rt; if (g.paused && holding) { holding = false; charge = 0; FX.charge = 0; }
+      if (holding) { charge = Math.min(1, charge + dt / CHARGE); FX.charge = charge; }
       // Sway: the hands lag behind a turn of the head, and settle.
       if (Number.isNaN(heading)) { heading = g.heading; tilt = g.tilt; last.copy(g.at); }
       // A spring (about 1.3 turns a second, half damped, as Overwatch's hands are) pulled by how fast the head turns: the hands lag, overshoot a little, settle.
@@ -134,7 +140,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       if (was < 0.1 && up === 1 && vy > 0) dipV += 0.35 * (1 - running); if (was > 0.5 && up === 0) { dipV -= Math.min(0.7, 0.18 - rise * 0.06); rise = 0; } dipV += (-dip * 170 - dipV * 17) * dt; dip += dipV * dt;
       // Stopping from a sprint: the hands swing on forward a moment, and come back.
       if (wasRunning - running > dt * 1.5) kickV -= 0.9 * (wasRunning - running) / Math.max(dt, 1e-3) * dt; wasRunning = running; kickV += (-kick * 120 - kickV * 13) * dt; kick += kickV * dt;
-      const cs = t - cast, push = cs < 0 ? 0 : cs < 0.09 ? smooth(cs / 0.09) : cs < 0.6 ? 1 - smooth((cs - 0.09) / 0.51) : 0; shared.flash.value = push * 0.35;
+      const cs = t - cast, push = cs < 0 ? 0 : cs < 0.09 ? smooth(cs / 0.09) : cs < 0.6 ? 1 - smooth((cs - 0.09) / 0.51) : 0; const ch = smooth(charge), tremble = ch * ch; shared.flash.value = Math.max(push * 0.35, ch * (0.2 + 0.1 * Math.sin(t * 31)));
       const still = 1 - moving, breathe = Math.sin(t * 1.4) * 0.004 * still, idle = Math.sin(t * 2.1) * 0.05 * still;
       for (const side of [1, -1]) {
         const h = side > 0 ? R : L, rest = side > 0 ? REST_R : REST_L, at = rest.at.clone(), F = rest.F.clone(), P = rest.P.clone();
@@ -152,6 +158,9 @@ export async function hands(scene: THREE.Scene): Promise<System> {
         }
         // Jumping: see above; landing dips them.
         /* In the air the hands go down and loosen, the more so from a sprint. */ at.add(v(side * 0.015 * air, -(0.03 + 0.11 * running) * air + dip, 0.02 * air * running)); curl = curl.map(c => c * (1 - 0.3 * air)); spread += 0.08 * air;
+        // Gathering (right hand): drawn back, palm turned forward, fingers bent into a claw that trembles more as the charge grows. The left comes up a little.
+        if (side > 0 && ch > 0) { at.lerp(v(0.16, -0.2, -0.3), ch).add(v(Math.sin(t * 47), Math.sin(t * 53 + 1), 0).multiplyScalar(0.0025 * tremble)); F.lerp(v(-0.15, 0.95, -0.2), ch); P.lerp(v(-0.25, 0.15, -1), ch); curl = curl.map((c, i) => c + (0.62 + i * 0.05 - c) * ch + Math.sin(t * 40 + i) * 0.04 * tremble); spread += 0.25 * ch; thumb += (0.5 - thumb) * ch; }
+        if (side < 0 && ch > 0) { at.lerp(v(-0.19, -0.19, -0.36), ch * 0.6); curl = curl.map(c => c + 0.15 * ch); }
         // The cast (right hand): a palm strike that the gait gives way to.
         if (side > 0 && push > 0) { at.lerp(v(0.13, -0.15, -0.43), push); F.lerp(v(-0.08, 0.95, -0.25), push); P.lerp(v(-0.15, 0, -1), push); curl = curl.map(c => c * (1 - push) - 0.08 * push); spread += push * 0.12; thumb -= push * 0.2; across -= push * 0.3; }
         if (side < 0 && push > 0) at.add(v(-0.02, -0.035, 0.03).multiplyScalar(push)), curl = curl.map(c => c + push * 0.2);
@@ -162,12 +171,12 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       }
       view.matrix.copy(g.camera.matrixWorld); view.updateMatrixWorld(true);
       for (const h of [L, R]) { h.own.wrist.value.copy(h.wristRest).applyMatrix4(h.group.matrixWorld); h.own.along.value.copy(h.f).transformDirection(h.group.matrixWorld); h.own.side.value.copy(h.across).transformDirection(h.group.matrixWorld); }
-      orb.position.copy(R.palmRest).applyMatrix4(R.group.matrix).add(v3.copy(R.p).applyQuaternion(R.group.quaternion).multiplyScalar((0.045 + push * 0.3) * (HANDS.size.value as number))); orb.scale.setScalar((1 + 0.15 * Math.sin(t * 9)) * (1 + push * 1.5) * (HANDS.size.value as number)); orb.updateMatrix();
-      for (let i = 0; i < S; i++) { const [a0, bb, r0, sp] = seeds[i], u = a0 + t * sp, r = r0 * (HANDS.size.value as number); m4.makeTranslation(orb.position.x + Math.cos(u) * r * Math.sin(bb + t), orb.position.y + Math.sin(u * 1.3) * r, orb.position.z + Math.sin(u) * r * Math.cos(bb)); sparks.setMatrixAt(i, m4); }
+      orb.position.copy(R.palmRest).applyMatrix4(R.group.matrix).add(v3.copy(R.p).applyQuaternion(R.group.quaternion).multiplyScalar((0.045 + push * 0.3) * (HANDS.size.value as number))); orb.scale.setScalar((1 + 0.15 * Math.sin(t * (9 + 20 * ch))) * (1 + ch * 2.2) * (1 + push * 1.5) * (HANDS.size.value as number)); orb.updateMatrix();
+      for (let i = 0; i < S; i++) { const [a0, bb, r0, sp] = seeds[i], u = a0 + t * sp * (1 + 3 * ch), r = r0 * (1 - 0.45 * ch) * (HANDS.size.value as number); m4.makeTranslation(orb.position.x + Math.cos(u) * r * Math.sin(bb + t), orb.position.y + Math.sin(u * 1.3) * r, orb.position.z + Math.sin(u) * r * Math.cos(bb)); sparks.setMatrixAt(i, m4); }
       sparks.instanceMatrix.needsUpdate = true; view.updateMatrixWorld(true);
       // The air round the hand bends while it casts, and a ring runs out from it as it lets go; the colours part.
       orb.getWorldPosition(FX.palm); const seen = FX.palm.clone().project(g.camera), ring = cs >= 0 && cs < 0.55 ? (1 - cs / 0.55) ** 2 : 0;
-      (WARP.at.value as THREE.Vector2).set((seen.x + 1) / 2, WARP_UP ? (seen.y + 1) / 2 : (1 - seen.y) / 2); WARP.haze.value = push * 0.7 + ring * 0.35; WARP.ring.value = ring; WARP.radius.value = Math.max(0, cs) * 1.5; WARP.split.value = push * 0.6 + ring * 0.4;
+      (WARP.at.value as THREE.Vector2).set((seen.x + 1) / 2, WARP_UP ? (seen.y + 1) / 2 : (1 - seen.y) / 2); WARP.haze.value = ch * 1.1 + push * 0.7 + ring * 0.35; WARP.ring.value = ring; WARP.radius.value = Math.max(0, cs) * 1.5; WARP.split.value = ch * 0.55 + push * 0.6 + ring * 0.4;
     },
   };
 }

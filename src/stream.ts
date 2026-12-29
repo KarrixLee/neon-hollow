@@ -203,9 +203,9 @@ export class CityStream {
     const k = this.world.pieces.indexOf(name); if (k < 0) return; const key = goneKey(k, x, z); this.gone.add(key); this.loaded++;
     for (const c of this.around) if (c.side && c.slots) { const { count, piece, matrix } = c.side.laid; for (let i = 0; i < count; i++) if (piece[i] === k && c.slots[i] >= 0 && goneKey(k, matrix[i * 16 + 12], matrix[i * 16 + 14]) === key) { this.kinds[k].withdraw(c.slots[i]); c.slots[i] = -1; } }
   }
-  /** A part's mesh at full detail, for drawing apart from the city. */
-  async mesh(name: string) {
-    const r = this.pack!.index.meshes.find(m => m.name === name)!, n = r.steps.length, last = r.steps[n - 1], bytes = await this.pack!.read(r.offset, last.offset + last.bytes), d = createDecoded(r, n);
+  /** A part's mesh, for drawing apart from the city: as fine as it comes in at most `most` triangles. */
+  async mesh(name: string, most = Infinity) {
+    const r = this.pack!.index.meshes.find(m => m.name === name)!, n = Math.max(1, r.steps.filter(s => s.triangles <= most).length), last = r.steps[n - 1], bytes = await this.pack!.read(r.offset, last.offset + last.bytes), d = createDecoded(r, n);
     for (let k = 0; k < n; k++) decodeStep(r, k, bytes.subarray(r.steps[k].offset, r.steps[k].offset + r.steps[k].bytes), d);
     return cutMesh(d, last.error);
   }

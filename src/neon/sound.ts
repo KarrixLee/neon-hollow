@@ -21,11 +21,11 @@ function sample(name: string) {
 /** Quieter the farther it is, in metres. */ const far = (d: number) => 1 / (1 + d / 12);
 
 /** The crack of the bolt, and the roll of thunder a moment after: louder and sooner the nearer it struck. */
-export function zap(distance: number) {
+export function zap(distance: number, power = 0) {
   const c = audio(); if (!c || !out || !noise) return; const t = c.currentTime;
   // The crack: noise through a band that falls, sharp at the start.
   const crack = c.createBufferSource(); crack.buffer = noise; const band = c.createBiquadFilter(); band.type = "bandpass"; band.Q.value = 0.8; band.frequency.setValueAtTime(5200, t); band.frequency.exponentialRampToValueAtTime(900, t + 0.25);
-  const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(1.2, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+  const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(1.2 + power * 0.8, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
   crack.connect(band).connect(g).connect(out); crack.start(t, Math.random()); crack.stop(t + 0.35);
   // The buzz of the arc: a saw that falls, through a clipper.
   const buzz = c.createOscillator(); buzz.type = "sawtooth"; buzz.frequency.setValueAtTime(140, t); buzz.frequency.exponentialRampToValueAtTime(45, t + 0.22);
@@ -33,7 +33,7 @@ export function zap(distance: number) {
   buzz.connect(clip).connect(bg).connect(out); buzz.start(t); buzz.stop(t + 0.25);
   // Thunder: low noise that rolls, as far behind as the strike was far.
   const roll = c.createBufferSource(); roll.buffer = noise; const low = c.createBiquadFilter(); low.type = "lowpass"; low.frequency.value = 260; const rg = c.createGain(), at = t + 0.05 + distance / 340;
-  rg.gain.setValueAtTime(0.0001, at); rg.gain.exponentialRampToValueAtTime(0.9 * far(distance) + 0.2, at + 0.06); rg.gain.exponentialRampToValueAtTime(0.0001, at + 1.8);
+  rg.gain.setValueAtTime(0.0001, at); rg.gain.exponentialRampToValueAtTime((0.9 * far(distance) + 0.2) * (1 + power), at + 0.06); rg.gain.exponentialRampToValueAtTime(0.0001, at + 1.8 + power * 1.2);
   roll.connect(low).connect(rg).connect(out); roll.start(at, Math.random()); roll.stop(at + 1.9);
 }
 /** A short crackle: what hums in metal that lightning went through. */
@@ -44,6 +44,14 @@ export function crackle(distance: number) {
     g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.4 * far(distance), at + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.04);
     s.connect(hp).connect(g).connect(out); s.start(at, Math.random()); s.stop(at + 0.05);
   }
+}
+/** The hum of a spell that gathers: it rises in pitch and grows as the charge does, and stops when it is let go. */
+let humming: { osc: OscillatorNode; buzz: OscillatorNode; gain: GainNode } | undefined;
+export function hum(level: number) {
+  if (level <= 0) { if (humming && ctx) { humming.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.02); const h = humming; setTimeout(() => { h.osc.stop(); h.buzz.stop(); }, 200); humming = undefined; } return; }
+  const c = audio(); if (!c || !out) return;
+  if (!humming) { const osc = c.createOscillator(), buzz = c.createOscillator(), gain = c.createGain(), band = c.createBiquadFilter(); osc.type = "sawtooth"; buzz.type = "square"; band.type = "bandpass"; band.Q.value = 2; band.frequency.value = 900; gain.gain.value = 0; osc.connect(band); buzz.connect(band); band.connect(gain).connect(out); osc.start(); buzz.start(); humming = { osc, buzz, gain }; }
+  const t = c.currentTime; humming.osc.frequency.setTargetAtTime(110 + level * 260, t, 0.03); humming.buzz.frequency.setTargetAtTime(55 + level * 130 + Math.random() * 8, t, 0.02); humming.gain.gain.setTargetAtTime(0.05 + level * 0.18, t, 0.03);
 }
 /** A car goes up. */
 export async function boom(distance: number) {
