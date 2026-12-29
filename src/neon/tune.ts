@@ -151,7 +151,8 @@ export function tune(town: Town) {
     POSES.forEach(([, , pose], i) => write(pose, poseDefaults[i])); localStorage.removeItem(POSE_STORE);
     for (const put of refresh) put();
   });
-  const foot = document.createElement("div"); foot.className = "foot"; foot.append(copy, reset);
+  /* For tuning in peace: no ghost or brute comes, and those there go. */ let calm = false; const enemies = button("Enemies: on", b => { calm = !calm; b.textContent = calm ? "Enemies: off" : "Enemies: on"; b.classList.toggle("on", calm); const G = (globalThis as any).NEON_GHOSTS, B = (globalThis as any).NEON_BRUTES; if (calm) { G?.clear?.(); B?.clear?.(); } else { G?.resume?.(); B?.resume?.(); } });
+  const foot = document.createElement("div"); foot.className = "foot"; foot.append(enemies, copy, reset);
   panel.append(foot, out); show(); document.body.append(panel);
   return { toggle: () => { panel.hidden = !panel.hidden; if (panel.hidden) hold(""); } };
 }
