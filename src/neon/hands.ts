@@ -79,7 +79,7 @@ const REST_R = { at: v(0.205, -0.2, -0.32), F: v(-0.2, 0.85, -0.5), P: v(-0.45, 
 const REST_L = { at: v(-0.235, -0.21, -0.34), F: v(0.5, 0.55, -0.65), P: v(0.85, 0.15, -0.15), curl: [0.7, 0.85, 0.95, 1.05], spread: 0.04, thumb: 0.5, across: 0.4 };
 /** A knife hand: fingers straight and together, the last joints barely bent. */ const KNIFE = [-0.04, -0.04, -0.02, 0.02];
 /** The gait's numbers: steps a second walking and sprinting, how far a hand swings (m), how high a sprinting hand chops, how quickly a hand follows (1/s). */
-export const GAIT = { walkSteps: 1.85, runSteps: 2.9, walkSwing: 0.03, runSwing: 0.1, runRise: 0.13, follow: 22 };
+export const GAIT = { walkSteps: 2.2, runSteps: 3.1, walkSwing: 0.03, runSwing: 0.1, runRise: 0.13, follow: 22 };
 /** Anime timing: quick through the middle of a swing, a hold at either end. */ const snap = (x: number) => Math.sign(x) * Math.pow(Math.abs(x), 0.45);
 
 /** Loads the hands into `scene`; resolves to the system that moves them. */
@@ -108,7 +108,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
   });
   let trigger = false, heading = NaN, tilt = 0; const sway = new THREE.Vector2(), last = new THREE.Vector3();
   // The gait: smoothed speed, the phase of the stride, how much in the air, and the dip of a landing (a spring).
-  let speed = 0, phase = 0, air = 0, rise = 0, dip = 0, dipV = 0; const lagR = { at: new THREE.Vector3(), curl: [] as number[], ready: false }, lagL = { at: new THREE.Vector3(), curl: [] as number[], ready: false };
+  let speed = 0, phase = 0, air = 0, rise = 0, dip = 0, dipV = 0, swayV = new THREE.Vector2(), kick = 0, kickV = 0, wasRunning = 0; const lagR = { at: new THREE.Vector3(), curl: [] as number[], ready: false }, lagL = { at: new THREE.Vector3(), curl: [] as number[], ready: false };
 
   return {
     update(dt: number, g: Game) {
@@ -116,21 +116,26 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       const pad = navigator.getGamepads?.().find(p => p?.mapping === "standard"), rt = (pad?.buttons[7]?.value ?? 0) > 0.5; if (rt && !trigger) fire(); trigger = rt;
       // Sway: the hands lag behind a turn of the head, and settle.
       if (Number.isNaN(heading)) { heading = g.heading; tilt = g.tilt; last.copy(g.at); }
-      const turn = g.heading - heading, nod = g.tilt - tilt; heading = g.heading; tilt = g.tilt; const k = 1 - Math.exp(-dt * 9);
-      sway.x += (Math.max(-0.035, Math.min(0.035, -turn * 0.5)) - sway.x) * k; sway.y += (Math.max(-0.03, Math.min(0.03, -nod * 0.4)) - sway.y) * k;
+      // A spring (about 1.3 turns a second, half damped, as Overwatch's hands are) pulled by how fast the head turns: the hands lag, overshoot a little, settle.
+      const turn = g.heading - heading, nod = g.tilt - tilt; heading = g.heading; tilt = g.tilt; const spin = dt > 0 ? turn / dt : 0, pitch = dt > 0 ? nod / dt : 0, w0 = 8.5, z0 = 0.5;
+      const pullX = Math.max(-0.035, Math.min(0.035, -spin * 0.012)), pullY = Math.max(-0.03, Math.min(0.03, -pitch * 0.009));
+      swayV.x += ((pullX - sway.x) * w0 * w0 - 2 * z0 * w0 * swayV.x) * dt; swayV.y += ((pullY - sway.y) * w0 * w0 - 2 * z0 * w0 * swayV.y) * dt; sway.x += swayV.x * dt; sway.y += swayV.y * dt;
       // The gait. Speed from how far the eye went; the stride's phase runs with the feet.
-      const flat = dt > 0 ? Math.hypot(g.at.x - last.x, g.at.z - last.z) / dt : 0, vy = dt > 0 ? (g.at.y - last.y) / dt : 0; last.copy(g.at); speed += (Math.min(flat, 8) - speed) * (1 - Math.exp(-dt * 8));
+      const flat = dt > 0 ? Math.hypot(g.at.x - last.x, g.at.z - last.z) / dt : 0, vy = dt > 0 ? (g.at.y - last.y) / dt : 0; last.copy(g.at); speed += (Math.min(flat, 8) - speed) * (1 - Math.exp(-dt * 4)); /* the arms swing of themselves, and catch up with a change of pace in about a step */
       const moving = smooth(clamp01((speed - 0.3) / 2.2)), running = smooth(clamp01((speed - 3.8) / 2)), walking = moving * (1 - running);
-      phase += dt * Math.PI * (GAIT.walkSteps + (GAIT.runSteps - GAIT.walkSteps) * running); const swing = Math.sin(phase), bounce = Math.abs(Math.cos(phase));
+      phase += dt * Math.PI * (GAIT.walkSteps + (GAIT.runSteps - GAIT.walkSteps) * running); const swing = Math.sin(phase), bounce = Math.abs(Math.cos(phase)), across8 = Math.cos(phase) * 0.004 * moving; /* a figure 8: side to side once a stride, up and down once a step */
       // In the air, and the landing: a spring that dips the hands and lets them come back.
       const up = Math.abs(vy) > 0.9 ? 1 : 0, was = air; air += (up - air) * (1 - Math.exp(-dt * (up ? 10 : 6))); rise = Math.min(rise, vy);
-      if (was > 0.5 && up === 0) { dipV -= Math.min(0.7, 0.18 - rise * 0.06); rise = 0; } dipV += (-dip * 170 - dipV * 17) * dt; dip += dipV * dt;
+      // Takeoff surges the hands up; a landing dips them as deep as it was hard, deepest after about a fifth of a second.
+      if (was < 0.1 && up === 1 && vy > 0) dipV += 0.35; if (was > 0.5 && up === 0) { dipV -= Math.min(0.7, 0.18 - rise * 0.06); rise = 0; } dipV += (-dip * 170 - dipV * 17) * dt; dip += dipV * dt;
+      // Stopping from a sprint: the hands swing on forward a moment, and come back.
+      if (wasRunning - running > dt * 1.5) kickV -= 0.9 * (wasRunning - running) / Math.max(dt, 1e-3) * dt; wasRunning = running; kickV += (-kick * 120 - kickV * 13) * dt; kick += kickV * dt;
       const cs = t - cast, push = cs < 0 ? 0 : cs < 0.09 ? smooth(cs / 0.09) : cs < 0.6 ? 1 - smooth((cs - 0.09) / 0.51) : 0; shared.flash.value = push * 0.35;
       const still = 1 - moving, breathe = Math.sin(t * 1.4) * 0.004 * still, idle = Math.sin(t * 2.1) * 0.05 * still;
       for (const side of [1, -1]) {
         const h = side > 0 ? R : L, rest = side > 0 ? REST_R : REST_L, at = rest.at.clone(), F = rest.F.clone(), P = rest.P.clone();
         let curl = rest.curl.map(c => c + idle * (side > 0 ? 1 : 0.5)), spread = rest.spread, thumb = rest.thumb, across = rest.across;
-        at.y += side > 0 ? breathe : -breathe;
+        at.y += side > 0 ? breathe : -breathe; at.x += across8; at.z += kick;
         // Walking: a small swing against the other hand, forward and a little up, and the bob of each step.
         const w = side * swing; at.add(v(0, w * 0.008 - bounce * 0.007, -w * GAIT.walkSwing).multiplyScalar(walking)); curl = curl.map(c => c - walking * 0.06);
         // Sprinting like an anime hero: flat knife hands, fingers together, thumb along the index, palms in; each chops up into view, holds, and snaps back.
