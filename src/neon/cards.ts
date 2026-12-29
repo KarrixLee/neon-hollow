@@ -31,14 +31,18 @@ export const CARD_GRAB = { ball: v3(0.72, 0.6, 0.02), at: v3(0.15, -0.13, -0.38)
 export const CARD_FAN = { angle: 13, card: place() };
 export const CARD_KEYS = { toss: place(), catch: place(), twirl: place(), back: place(), throw: place() };
 /** The flourish: how long each part lasts (seconds: the right hand winds up, the card flies over, settles in the left, is twirled
- *  and spun, flies back), how high the tosses arc (m), how many turns the thumb twirl makes and how many turns a second the
- *  fingertip spin, and the least and most seconds between two. */
-export const FLOURISH = { windup: 0.22, toss: 0.32, catch: 0.16, twirl: 1.35, back: 0.34, arc: 0.075, turns: 1, spin: 6, min: 5, max: 10 };
-const PARTS = ["windup", "toss", "catch", "twirl", "back"] as const;
+ *  and spun, flies back, the hands settle), how high the tosses arc (m), how many turns the thumb twirl makes and how many turns a
+ *  second the fingertip spin, and the least and most seconds between two. The rest is how the hands move (hands.ts's flourishMotion):
+ *  `energy` all of it; `dip` how far a hand sinks before it throws, `reach` how far it flicks or reaches across, `lift` how high the
+ *  left rises to meet the card, `give` how far a catch yields, `drift` how far the right comes to the middle to wait (all metres);
+ *  `snap` the wrist's flick and `roll` its turning under the twirl (degrees); `walk` the fingers' walking (radians); `lag` seconds
+ *  each finger trails the one before; `overshoot` how much a hand runs past and settles; `arcHand` the bow of its path (m). */
+export const FLOURISH = { windup: 0.26, toss: 0.34, catch: 0.2, twirl: 1.45, back: 0.36, settle: 0.34, arc: 0.075, turns: 1, spin: 6, min: 5, max: 10, energy: 1, dip: 0.032, reach: 0.055, lift: 0.04, give: 0.028, drift: 0.032, snap: 30, roll: 32, walk: 0.3, lag: 0.028, overshoot: 1, arcHand: 0.018 };
+const PARTS = ["windup", "toss", "catch", "twirl", "back", "settle"] as const;
 export const flourishSeconds = () => PARTS.reduce((s, k) => s + FLOURISH[k], 0);
 /** Where each part of the flourish begins, as a share of the whole. */
 export function flourishMarks() {
-  const all = flourishSeconds() || 1; let at = 0; const marks = { windup: 0, toss: 0, catch: 0, twirl: 0, back: 0, end: 1 };
+  const all = flourishSeconds() || 1; let at = 0; const marks = { windup: 0, toss: 0, catch: 0, twirl: 0, back: 0, settle: 0, end: 1 };
   for (const k of PARTS) { marks[k] = at / all; at += FLOURISH[k]; }
   return marks;
 }
@@ -476,14 +480,15 @@ export async function sakuraCards(town: Town): Promise<System> {
       const into = smooth01(x / 0.12);
       adjust(card.position, card.quaternion, CARD_KEYS.catch, 1 - into); adjust(card.position, card.quaternion, CARD_KEYS.twirl, into);
       size = CARD_KEYS.catch.size + (CARD_KEYS.twirl.size - CARD_KEYS.catch.size) * into;
-    } else {
-      const x = (k - m.back) / (1 - m.back || 1);
+    } else if (k < m.settle) {
+      const x = (k - m.back) / (m.settle - m.back || 1);
       adjust(leftAt, leftQ, CARD_KEYS.twirl, 1); adjust(homeP, homeQ, CARD_KEYS.back, 1);
       // It flies to the back pose, and eases from it into the hold as it settles.
       toss(card, leftAt, leftQ, homeP, homeQ, Math.min(1, x / 0.85));
       if (x > 0.85) { const e = smooth01((x - 0.85) / 0.15); card.position.lerp(holdP, e); card.quaternion.slerp(holdQ, e); }
       size = CARD_KEYS.twirl.size + (CARD_GRAB.card.size - CARD_KEYS.twirl.size) * x;
     }
+    // Else it is back between the right fingers, and goes where they go.
     card.scale.setScalar(size);
   }
 
@@ -499,10 +504,14 @@ export async function sakuraCards(town: Town): Promise<System> {
       if (flourishing >= 0) { flourishing = -1; CARD.snap = 1; snapP.copy(lastP); snapQ.copy(lastQ); }
       nextFlourish = Math.max(nextFlourish, rand(4, 8));
     } else if (flourishing < 0) { nextFlourish -= dt; if (nextFlourish <= 0 && CARD_LEFT.seen) { flourishing = 0; caught = false; nextFlourish = rand(FLOURISH.min, Math.max(FLOURISH.min, FLOURISH.max)); } }
-    else { flourishing += dt / flourishSeconds(); if (flourishing >= 1) { flourishing = -1; tick(0.4); } }
+    else {
+      // The card clicks into the right hand as it is caught; the hands settle after it.
+      const m = flourishMarks(), caughtBack = m.back + (m.settle - m.back) * 0.85, was = flourishing; flourishing += dt / flourishSeconds();
+      if (was < caughtBack && flourishing >= caughtBack) tick(0.4); if (flourishing >= 1) flourishing = -1;
+    }
     const k = flourishing, m = flourishMarks();
-    CARD.flourish = Math.max(0, k); CARD.part = k < 0 ? "" : k < m.toss ? "windup" : k < m.catch ? "toss" : k < m.twirl ? "catch" : k < m.back ? "twirl" : "back";
-    CARD.inLeft = k >= m.toss + (m.catch - m.toss) * 0.7 && k < m.back + (1 - m.back) * 0.3;
+    CARD.flourish = Math.max(0, k); CARD.part = k < 0 ? "" : k < m.toss ? "windup" : k < m.catch ? "toss" : k < m.twirl ? "catch" : k < m.back ? "twirl" : k < m.settle ? "back" : "settle";
+    CARD.inLeft = k >= m.toss + (m.catch - m.toss) * 0.7 && k < m.back + (m.settle - m.back) * 0.3;
     CARD.snap = Math.max(0, CARD.snap - dt / 0.12);
 
     // Just thrown: the hand is empty, then a new card is drawn out of petals.
