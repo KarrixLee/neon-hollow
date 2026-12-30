@@ -31,7 +31,7 @@ const key = (at: [number, number, number], rot: [number, number, number]): Blade
 /** How the hands hold it: `angle` turns the blade in the fist (degrees), `palm` where in the hand the handle lies (x from
  *  the wrist to the palm, y off the palm in m), `hold` from the right fist up to the guard, `gap` from the right fist down
  *  to the left (m), the blade's length and width, its colour, then the fingers: little and ring tight, index and thumb loose. */
-export const SWORD_GRIP = { reverse: 1, angle: v3(14, 0, 0), palm: v3(0.85, 0.03, 0), gap: 0.145, hold: 0.052, length: 0.66, width: 1, hue: 28, curl: [0.95, 1.2, 1.45, 1.55], thumb: 0.7, across: 0.65, spread: -0.04 };
+export const SWORD_GRIP = { reverse: 1, angle: v3(-10, -3, 0), palm: v3(0.52, -0.02, 0), gap: 0.145, hold: 0.052, length: 0.66, width: 1, hue: 28, curl: [0.95, 1.2, 1.45, 1.55], thumb: 0.7, across: 0.65, spread: -0.04 };
 /** Standing: the blade held across the view, and the left hand's way along it (shares of the blade's length; `off` how far
  *  off its flat, m; seconds out, back and at rest; `turn` degrees the wrist turns now and then). The loop ends with a
  *  chiburi: `flick` where the blade is snapped to, and how long the flick and the way back take. */

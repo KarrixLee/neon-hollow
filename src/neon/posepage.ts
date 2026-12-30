@@ -164,7 +164,7 @@ const resetFinger = press(resets, "Reset finger", () => edit(() => {
   if (d) q.curl[d - 1] = base.curl[d - 1]; else { q.swing = base.swing; q.thumb = base.thumb; q.across = base.across; }
 }));
 press(resets, "Reset pose to default", () => edit(() => write(current.pose, defaults[current.i])));
-press(bar(), "Copy pose", b => { const text = poseJSON(); void navigator.clipboard?.writeText(text).then(() => { b.textContent = "Copied"; }, () => { b.textContent = "Copy failed: see the console"; console.log(text); }); setTimeout(() => { b.textContent = "Copy pose"; }, 1500); });
+press(bar(), "Copy pose", b => { const text = JSON.stringify({ [current.name]: plain(current.pose as Pose) }); void navigator.clipboard?.writeText(text).then(() => { b.textContent = "Copied"; }, () => { b.textContent = "Copy failed: see the console"; console.log(text); }); setTimeout(() => { b.textContent = "Copy pose"; }, 1500); });
 $("h2", side, "Controls");
 for (const line of ["Drag a dot: down bends, up straightens.", "Any dot, sideways: spread that finger (thumb: swing to palm; with Ctrl: thumb sideways).", "Shift: fine.", "Yellow square or Alt-drag: move the hand. Ctrl-drag the square: turn it.", "Arrows: move; PageUp / PageDown: nearer, farther.", "Drag empty space: orbit. Wheel: zoom. Double-click: reset view.", "Ctrl+Z / Ctrl+Y: undo, redo."]) $("p", side, line);
 

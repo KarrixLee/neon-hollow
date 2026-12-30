@@ -28,7 +28,7 @@ const deviceMemory = (navigator as any).deviceMemory ?? 4;
 /** The city's own settings for a browser (src/main.ts), with the arena's night and rain and no traffic. */
 const options = {
   base: new URL("city", location.href).href,
-  memoryMiB: deviceMemory >= 8 ? 1216 : 704, sharp: true, exposure: 0.78, flightMiB: 14, pixels: 2.5, dots: 2.6e6, near: 50, open: [180, 480, 1800] as [number, number, number], coarse: 0.5,
+  memoryMiB: deviceMemory >= 8 ? 1216 : 704, sharp: true, exposure: 0.78, flightMiB: 14, pixels: 2.5, /* The canvas at the screen's own size, so that the browser never stretches it (that looks soft). */ dots: Infinity, near: 50, open: [180, 480, 1800] as [number, number, number], coarse: 0.5,
   /* No `move`: no cars and nobody on foot, and none of their files in the release. */ fov: 72,
   /* A cinematic night, not a phone's night mode: shadows are not evened out, blacks are deeper, colours stronger. */
   picture: { local: 0.24, contrast: 1.95, black: 0.03, saturation: 1.28, faint: 1.7, warm: -0.13, tint: 0.05, glow: 0.07,
@@ -53,7 +53,10 @@ const { camera, net, city } = town, canvas = town.renderer.domElement, looks = t
 // Less detail first, which costs nothing to change; fewer pixels only after that, as a change of size stops the picture for most of a second.
 const steps = [[1, 1], [1, 1.3], [1, 1.7], [0.85, 1.7], [0.72, 1.8], [0.6, 2], [0.5, 2.2]].map(([share, p]) => ({ share, pixels: options.pixels * p }));
 // On high it begins at full resolution: thin window frames twinkle when drawn smaller than a pixel. The pace still steps down if the frame rate needs it.
-const pace = new Pace(steps, quality === "low" ? 5 : quality === "medium" ? 3 : 0, s => { town.quality = s; });
+/* For recording: high holds the finest step and never changes it (a change of size stops the picture, which a recording shows); ?pace=auto lets it step down. */
+const auto = quality !== "high" || new URLSearchParams(location.search).get("pace") === "auto";
+/* ?res=0.85 holds that share of the screen's pixels along each edge instead (0.5 to 1). */ const res = Number(new URLSearchParams(location.search).get("res")), held = res >= 0.5 && res <= 1 ? [{ share: res, pixels: options.pixels }] : steps.slice(0, 1);
+const pace = new Pace(auto ? steps : held, quality === "low" ? 5 : quality === "medium" ? 3 : 0, s => { town.quality = s; });
 
 const at = new THREE.Vector3(ARENA.eye.x, 0, ARENA.eye.z), vel = new THREE.Vector3(), down = new Set<string>();
 const walls = new Walls((x, z) => net.height(x, z));

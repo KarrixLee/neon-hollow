@@ -91,7 +91,7 @@ const DIGITS = ["Thumb", "Index", "Middle", "Ring", "Pinky"], JOINTS = ["base", 
 const BLADE = (key: string, what: string): Field[] => [[`${key}.at`, `${what}: grip (camera space, m)`, [[-0.5, 0.5, 0.005], [-0.45, 0.25, 0.005], [-0.7, -0.04, 0.005]], XYZ], [`${key}.rot`, `${what}: blade (degrees)`, [-180, 180, 1], ["Lean forward", "Lean right", "Turn (edge)"]]];
 const sword = (name: string, title: string, pose: object, fields: Field[]): [string, string, Pose, Field[]] => [name, title, pose as Pose, fields];
 POSES.push(
-  sword("swordGrip", "Spirit Blade: grip and blade", SWORD_GRIP, [["reverse", "Reverse grip (1 yes, 0 no)", [0, 1, 1]], ["angle", "Blade's angle in the fist (degrees)", [-180, 180, 1], ["Tilt", "Turn", "Roll"]], ["palm", "Handle in the hand", [[0, 1.3, 0.01], [-0.02, 0.08, 0.002], [0, 1, 0.01]], ["Wrist→palm", "Off palm", "(unused)"]], ["hold", "Right fist below the guard (m)", [0.03, 0.2, 0.002]], ["gap", "Left fist below the right (m)", [0.06, 0.2, 0.005]], ["length", "Blade length (m)", [0.4, 1, 0.01]], ["width", "Blade width", [0.5, 2, 0.05]], ["hue", "Colour (hue)", [0, 60, 1]], ...FINGERS]),
+  sword("swordGrip", "Spirit Blade: grip and blade", SWORD_GRIP, [["reverse", "Reverse grip (1 yes, 0 no)", [0, 1, 1]], ["angle", "Blade's angle in the fist (degrees)", [-180, 180, 1], ["Tilt", "Turn", "Roll"]], ["palm", "Handle in the hand", [[0, 1.3, 0.01], [-0.1, 0.1, 0.002], [0, 1, 0.01]], ["Wrist→palm", "Off palm", "(unused)"]], ["hold", "Right fist below the guard (m)", [0.03, 0.2, 0.002]], ["gap", "Left fist below the right (m)", [0.06, 0.2, 0.005]], ["length", "Blade length (m)", [0.4, 1, 0.01]], ["width", "Blade width", [0.5, 2, 0.05]], ["hue", "Colour (hue)", [0, 60, 1]], ...FINGERS]),
   sword("swordIdle", "Spirit Blade: idle and the left hand", SWORD_IDLE, [...BLADE("pose", "Standing"), ["from", "Glide from (share of blade)", [0, 1, 0.01]], ["to", "Glide to", [0, 1, 0.01]], ["off", "Fingers off the flat (m)", [0, 0.08, 0.002]], ["out", "Glide out (s)", [0.5, 8, 0.1]], ["back", "Way back (s)", [0.3, 5, 0.1]], ["rest", "On the grip (s)", [0, 5, 0.1]], ["turn", "Wrist turn (degrees)", [-180, 180, 1]], ...BLADE("flick", "Chiburi flick to"), ["flickFor", "Chiburi (s)", [0.4, 3, 0.05]], ["curl", "Gliding hand: fingers", CURL, ["Index", "Middle", "Ring", "Pinky"]], ["thumb", "Gliding hand: thumb", [0, 1.4, 0.01]]]),
   sword("swordReady", "Spirit Blade: ready (walking, running)", SWORD_READY, [...BLADE("walk", "Walking"), ...BLADE("run", "Running")]),
   ...SWORD_CUTS.map((c, i) => sword(`swordCut${i + 1}`, `Spirit Blade: cut ${i + 1} (${["kesa-giri", "kiri-age", "yoko-giri"][i]})`, c, [...BLADE("from", "Start"), ...BLADE("to", "End"), ["bow", "Leans forward halfway (degrees)", [-90, 120, 1]]])),
@@ -255,7 +255,7 @@ export function tune(town: Town) {
       else (x as number[]).forEach((_, i) => slider(group, names?.[i] ?? String(i), range(i), () => (x as number[])[i], v => { (x as number[])[i] = v; savePose(); }, true));
     }
     if (isHand(fields)) fingerSliders(box, pose as unknown as Required<Fingers>);
-    box.append(button("Copy pose", b => copied(b, poseJSON())));
+    /* Only this section, so that what is pasted back is short. */ box.append(button("Copy pose", b => copied(b, JSON.stringify({ [pname]: plain(pose) }))));
   }
 
   const copy = button("Copy values", b => copied(b, JSON.stringify(look)));
