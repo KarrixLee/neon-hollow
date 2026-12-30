@@ -15,8 +15,13 @@ export const BOW = {
   form: 0.2, quick: 0.22, tapDraw: 0.38, stay: 0.28, dissolve: 0.42,
   length: 0.45, thickness: 1, brace: 0.12, bend: 0.8, turn: 28, lean: 0, rest: 0.048,
   arrow: 0.44, arrowThick: 0.55, tremble: 1,
-  twang: 1, twangTime: 0.15, snap: 0.05, kick: 0.035, recoil: 1.1, shake: 0.16, drips: 1,
+  twang: 1, twangTime: 0.15, snap: 0.05, kick: 0.035, /** The jolt of a quick shot (degrees, shake), just a little; and of a fully charged release. */ recoil: 0.45, shake: 0.05, recoilFull: 2.6, shakeFull: 0.32, drips: 1,
+  /** Carried while the spell is in hand: the bow's lean (degrees, top to the right) and how fast it comes up to aim and goes down again (s). */ carryCant: 34, raise: 0.12, lower: 0.35,
+  /** Every third shot is loosed with the bow laid flat: how far it turns (degrees, top to the left), how much closer the hands come (share of their distance), and how fast it turns (s). */ flatRoll: 80, flatNear: 0.8, flatTurn: 0.1,
+  /** Seconds after a shot before the next may be drawn or loosed. */ gap: 0.32, /** And after the flat quick shot, a longer one. */ flatGap: 0.9, /** A press shorter than this (s) is a quick shot: those go upright, upright, flat; a charged shot is always upright. */ tap: 0.3,
 };
+/** Where the left fist carries the bow when not drawing (camera space, m). */
+export const BOW_CARRY = { at: v(-0.17, -0.2, -0.34) };
 
 /** The bow in the left fist: moved (m: right, up, toward the eye) and turned (degrees) from where the fist puts it; `cant`: its top to the right (degrees). */
 export const BOW_GRIP = { pos: v(0, 0, 0), rot: v(0, 0, 0), cant: 11 };
@@ -24,17 +29,17 @@ export const BOW_GRIP = { pos: v(0, 0, 0), rot: v(0, 0, 0), cant: 11 };
 export const ARROW_FIT = { nock: { pos: v(0, 0, 0), rot: v(0, 0, 0) }, full: { pos: v(0, 0, 0), rot: v(0, 0, 0) } };
 
 /** The left hand round the bow's middle. `ball`: where the grip lies, from the wrist to the palm (x), on toward the fingertips (y), off the palm (z, m). */
-export const BOW_HOLD = { ball: v(0.72, 0.2, 0.026), at: v(-0.115, -0.008, -0.62), F: v(0.42, 0.08, -0.9), P: v(0.9, 0.02, 0.43), curl: [1.05, 1.15, 1.22, 1.3], spread: -0.02, thumb: 0.6, across: 0.6, rot: v(0, 0, -15) };
+export const BOW_HOLD = { ball: v(0.72, 0.2, 0.026), at: v(-0.085, -0.035, -0.4), F: v(0.42, 0.08, -0.9), P: v(0.9, 0.02, 0.43), curl: [1.05, 1.15, 1.22, 1.3], spread: -0.02, thumb: 0.6, across: 0.6, rot: v(0, 0, -15) };
 /** The right hand pinching the arrow at the string before the draw. */
-export const ARROW_NOCK = { at: v(0.087, 0.002, -0.53), F: v(-0.72, 0.3, -0.62), P: v(-0.5, -0.55, 0.67), curl: [0.55, 1.15, 1.3, 1.4], spread: 0.02, thumb: 0.35, across: 0.5, rot: v(0, 0, 0) };
+export const ARROW_NOCK = { at: v(0.05, -0.04, -0.32), F: v(-0.72, 0.3, -0.62), P: v(-0.5, -0.55, 0.67), curl: [0.55, 1.15, 1.3, 1.4], spread: 0.02, thumb: 0.35, across: 0.5, rot: v(0, 0, 0) };
 /** At full draw, back by the jaw: the pinch is where this hand's fingertips come. */
-export const ARROW_DRAW = { at: v(0.17, -0.11, -0.31), F: v(-0.82, 0.25, -0.5), P: v(-0.4, -0.5, 0.77), curl: [0.6, 1.3, 1.45, 1.55], spread: -0.03, thumb: 0.4, across: 0.55, rot: v(0, 0, 0) };
+export const ARROW_DRAW = { at: v(0.25, -0.21, -0.15), F: v(-0.82, 0.25, -0.5), P: v(-0.4, -0.5, 0.77), curl: [0.6, 1.3, 1.45, 1.55], spread: -0.03, thumb: 0.4, across: 0.55, rot: v(0, 0, 0) };
 /** The string let go: snapped back and open. */
-export const BOW_RELEASE = { at: v(0.2, -0.1, -0.39), F: v(-0.62, 0.55, -0.56), P: v(-0.6, -0.55, 0.58), curl: [0.05, 0.12, 0.22, 0.3], spread: 0.18, thumb: 0.1, across: 0.1, rot: v(0, 0, 0) };
+export const BOW_RELEASE = { at: v(0.3, -0.2, -0.2), F: v(-0.62, 0.55, -0.56), P: v(-0.6, -0.55, 0.58), curl: [0.05, 0.12, 0.22, 0.3], spread: 0.18, thumb: 0.1, across: 0.1, rot: v(0, 0, 0) };
 
 export const BOW_STATE = {
   /** How far the bow and the hands are up, 0 to 1, and how far it is drawn. */
-  up: 0, draw: 0,
+  up: 0, draw: 0, /** How far it is raised to aim (0 carried), how flat it is laid (0 upright, 1 flat), and the shots loosed so far. */ aim: 0, flat: 0, shots: 0, flatWant: 0, /** Quick shots so far (the flat one is every third). */ taps: 0, /** Whether the last shot was the flat one (its gap is the longer). */ lastFlat: false, /** Seconds since the last shot left. */ since: 9,
   /** Seconds since the string was let go (9: not). */
   loose: 9,
   /** Whether the bow is going back into rain. */
@@ -52,29 +57,41 @@ export const BOW_STATE = {
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x)), smooth = (x: number) => x * x * (3 - 2 * x);
 
 /** The button let go at `power`: it is loosed once it has been drawn long enough to be seen. */
-export function bowCast(power: number) { const S = BOW_STATE; S.pending = { wait: Math.max(0, BOW.quick - S.held), power }; S.power = power; }
+const gapNow = () => (BOW_STATE.lastFlat ? Math.max(BOW.gap, BOW.flatGap) : BOW.gap);
+export function bowCast(power: number) {
+  const S = BOW_STATE, quick = S.held < BOW.tap;
+  /* A burst of quick shots counts from its start: after a pause it begins upright again. */ if (S.since > 1.4 && !S.pending) S.taps = 0;
+  /* Quick shots: upright, upright, flat. A charged one is upright. */ if (quick) { S.flatWant = S.taps % 3 === 2 ? 1 : 0; S.taps++; } else S.flatWant = 0;
+  S.pending = { wait: Math.max(0, BOW.quick - S.held, S.loose < 9 ? gapNow() - S.loose : 0), power }; S.power = power;
+}
 
 /** A frame on. `charge`: how far the spell is gathered; `mine`: it is in hand; `preview`: the panel's hold. True when the arrow is to leave. */
 export function stepBow(dt: number, charge: number, mine: boolean, preview: string) {
-  const S = BOW_STATE;
-  if (mine && (S.freeze >= 0 || preview === "charge")) { S.up = 1; S.draw = S.freeze >= 0 ? clamp01(S.freeze) : 1; S.loose = 9; S.going = false; return false; }
-  if (mine && (S.freezeLoose >= 0 || preview === "push")) { S.up = 1; S.draw = 0; S.power = 1; S.loose = S.freezeLoose >= 0 ? S.freezeLoose : 0.06; S.going = false; return false; }
+  const S = BOW_STATE; S.since += dt;
+  if (mine && (S.freeze >= 0 || preview === "charge")) { S.up = 1; S.aim = 1; S.draw = S.freeze >= 0 ? clamp01(S.freeze) : 1; S.loose = 9; S.going = false; return false; }
+  if (mine && (S.freezeLoose >= 0 || preview === "push")) { S.up = 1; S.aim = 1; S.draw = 0; S.power = 1; S.loose = S.freezeLoose >= 0 ? S.freezeLoose : 0.06; S.going = false; return false; }
+  if (mine) S.up = Math.min(1, S.up + dt / Math.max(0.02, BOW.form));
+  S.flat += (S.flatWant - S.flat) * (1 - Math.exp(-dt * 3 / Math.max(0.02, BOW.flatTurn)));
   if (mine && charge > 0) {
+    /* Each shot has its gap: the next draw waits for it. */ if (S.loose < 9 && S.loose < gapNow()) { S.loose += dt; return false; }
+    /* A new draw starts upright: it is laid flat only if it is let go as a quick shot (bowCast). */ if (S.held === 0) S.flatWant = 0;
+    S.aim = Math.min(1, S.aim + dt / Math.max(0.02, BOW.raise));
     S.held += dt; S.loose = 9; S.going = false; S.up = Math.min(1, S.up + dt / Math.max(0.02, BOW.form));
     // Drawn as the charge grows; at least a short draw, so that a tap still bends it.
     S.draw = Math.max(Math.pow(charge, 0.85), BOW.tapDraw * Math.min(1, S.held / Math.max(0.02, BOW.quick)));
     return false;
   }
   if (S.pending) {
-    S.held += dt; S.up = Math.min(1, S.up + dt / Math.max(0.02, Math.min(BOW.form, BOW.quick))); S.going = false;
+    S.held += dt; S.up = Math.min(1, S.up + dt / Math.max(0.02, Math.min(BOW.form, BOW.quick))); S.aim = Math.min(1, S.aim + dt / Math.max(0.02, BOW.raise)); S.going = false;
     S.draw += (Math.max(BOW.tapDraw, Math.pow(S.pending.power, 0.85)) - S.draw) * (1 - Math.exp(-dt * 25));
     S.pending.wait -= dt; if (S.pending.wait > 0) return false;
-    S.pending = undefined; S.loose = 0; S.held = 0; return true;
+    S.pending = undefined; S.loose = 0; S.held = 0; S.shots++; S.lastFlat = S.flatWant > 0.5; S.since = 0; return true;
   }
   S.held = 0; S.draw = 0;
   if (S.loose < 9) { S.loose += dt; if (S.loose > 2) S.loose = 9; }
-  S.going = !mine || S.loose >= 9 || S.loose > BOW.stay;
-  if (S.going) S.up = Math.max(0, S.up - dt / Math.max(0.05, mine ? BOW.dissolve : 0.18));
+  /* Carried, not dissolved, while the spell is in hand: after a shot it is lowered again. */ S.going = !mine;
+  if (S.loose >= 9 || S.loose > BOW.stay) S.aim = Math.max(0, S.aim - dt / Math.max(0.02, BOW.lower));
+  if (S.going) { S.up = Math.max(0, S.up - dt / 0.18); S.aim = 0; }
   return false;
 }
 
@@ -98,7 +115,7 @@ export function fistAt(L: Hand, size: number, out: THREE.Vector3) {
 export function pinchAt(R: Hand, out: THREE.Vector3) { R.tips[0].getWorldPosition(out); return out.add(R.tips[1].getWorldPosition(t1)).multiplyScalar(0.5); }
 /** Stands the bow in the fist: canted, turned so that its curve is seen, and thrown forward a moment by the release. */
 export function bowAxes() {
-  const A = BOW_AXES, S = BOW_STATE, DEG = Math.PI / 180, c = BOW_GRIP.cant * DEG, t = BOW.turn * DEG;
+  const A = BOW_AXES, S = BOW_STATE, DEG = Math.PI / 180, aim = smooth(S.aim), c = (BOW.carryCant + (BOW_GRIP.cant - BOW.carryCant) * aim - BOW.flatRoll * smooth(S.flat) * aim) * DEG, t = BOW.turn * DEG;
   const u = S.loose < 9 ? S.loose / 0.045 : 0, jolt = u > 0 ? u * Math.exp(1 - u) * (0.5 + 0.5 * S.power) : 0;
   A.y.set(Math.sin(c), Math.cos(c), 0);
   A.z.set(Math.sin(t), -0.06, Math.cos(t)).addScaledVector(A.y, -A.z.dot(A.y)).normalize();

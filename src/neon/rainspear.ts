@@ -500,7 +500,7 @@ export async function rainSpear(town: Town): Promise<System> {
     for (let i = 0; i < 6; i++) puff(a, 0.07, 0.8, 0.35, 0.14, 1.2);
     if (power > 0.6) glint(a, 0.2 * power, 0.16);
     // The recoil, as it leaves (the aim is already taken): a small jerk of the eye and a short shake, the world held for a few frames.
-    FX.kick.pitch = BOW.recoil * Math.PI / 180 * (0.4 + 0.6 * power); FX.kick.yaw = 0; FX.kick.age = 0; FX.shake = Math.max(FX.shake, BOW.shake * (0.6 + power)); FX.stop = Math.max(FX.stop, 0.035 + 0.045 * power); FX.busy = Math.max(FX.busy, 2);
+    /* A quick shot jolts just a little; a charged release far more. */ const full = BOW_STATE.lastFlat || power < 0.45 ? 0 : (power - 0.45) / 0.55; FX.kick.pitch = (BOW.recoil + (BOW.recoilFull - BOW.recoil) * full) * Math.PI / 180; FX.kick.yaw = 0; FX.kick.age = 0; FX.shake = Math.max(FX.shake, BOW.shake + (BOW.shakeFull - BOW.shake) * full); FX.stop = Math.max(FX.stop, 0.035 + 0.045 * power); FX.busy = Math.max(FX.busy, 2);
   }
 
   /** The end of a flight, at `at`: a column of water, spikes out of the ground, a crown, rings and spray; in the air, only a burst. */
@@ -666,7 +666,9 @@ export async function rainSpear(town: Town): Promise<System> {
       // In the twirl the limbs sweep round in the wheel's plane, so that the bow's curve is seen as it goes.
       camInv.copy(camQ).invert();
       stand.y.copy(twirl.axis).applyQuaternion(camInv); normal.crossVectors(twirl.ahead, twirl.rise).applyQuaternion(camInv);
-      stand.z.crossVectors(normal, stand.y).normalize(); stand.x.crossVectors(stand.y, stand.z).normalize();
+      /* The string on the side toward the eye all the way round, turned three quarters to it so the curve still shows. */
+      stand.z.crossVectors(normal, stand.y).normalize(); local.copy(twirl.grip).applyMatrix4(camera.matrixWorldInverse).negate().normalize();
+      if (stand.z.dot(local) < 0) stand.z.negate(); stand.z.addScaledVector(local, 1.2); stand.z.addScaledVector(stand.y, -stand.z.dot(stand.y)).normalize(); stand.x.crossVectors(stand.y, stand.z).normalize();
       inTwirl.setFromRotationMatrix(basis.makeBasis(stand.x, stand.y, stand.z));
       stand.origin.lerp(local.copy(twirl.grip).applyMatrix4(camera.matrixWorldInverse), w); inFist.slerp(inTwirl, w); size += (twirl.length / BOW.length - 1) * w;
     }
@@ -756,7 +758,7 @@ export async function rainSpear(town: Town): Promise<System> {
         }
       }
       // The arrow on the string: it forms from the nock as the bow comes up, and goes with the hands.
-      const B = BOW_STATE, showing = B.up > 0.25 && B.loose >= 9 && mine, formed = Math.min(1, Math.max(0, (B.up - 0.25) / 0.6));
+      /* Only when the bow is raised to aim: carried, it has no arrow. */ const B = BOW_STATE, showing = B.up > 0.25 && B.aim > 0.3 && B.loose >= 9 && mine, formed = Math.min(1, Math.max(0, (Math.min(B.up, B.aim) - 0.3) / 0.55));
       const shown = level, length = BOW.arrow, r = radiusNow() * BOW.arrowThick * (0.7 + 0.3 * Math.min(1, shown * 1.6));
       if (showing) {
         aimArrow(); tail.copy(arrow.tail); axis.copy(arrow.axis); grip.copy(tail).addScaledVector(axis, length * 0.45);
