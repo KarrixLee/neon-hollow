@@ -17,7 +17,7 @@ import type { Town } from "../town.ts";
 /** Our own night: darker than TokyoRT's photographic one, with rain that shows mostly where light catches it. */
 export const LOOK = { exposure: 0.73, neon: 2.2, boards: 0.35, cityGlow: 0.2, rainOpacity: 0.09, rainBright: 0.28, cyber: 0.45, blur: 0.35, hands: 3, handsApart: 1.17, handsReach: 0.81, handsSize: 0.87, reflect: 0.08, reflectBlur: 0.26 };
 type Key = keyof typeof LOOK;
-const RANGES: Record<Key, [label: string, min: number, max: number, step: number]> = {
+export const RANGES: Record<Key, [label: string, min: number, max: number, step: number]> = {
   reflect: ["Reflection", 0, 1.5, 0.01], reflectBlur: ["Reflection blur", 0.02, 0.6, 0.01],
   exposure: ["Night exposure", 0.1, 1.2, 0.01], neon: ["Neon brightness (signs, screens, lamps)", 0.5, 5, 0.05], boards: ["Ad boards and sign faces", 0, 2, 0.01], cityGlow: ["Glow of the clouds", 0, 1.5, 0.01],
   rainOpacity: ["Rain: how much it shows", 0, 0.9, 0.01], rainBright: ["Rain: brightness", 0, 1.5, 0.01], cyber: ["Cyberpunk grade (teal shadows, magenta lights)", 0, 1, 0.01], blur: ["Motion blur", 0, 1, 0.01], hands: ["Brightness", 0, 10, 0.05], handsApart: ["Apart", 0.5, 1.6, 0.01], handsReach: ["How far forward", 0.6, 1.8, 0.01], handsSize: ["Size", 0.6, 1.6, 0.01],
@@ -271,5 +271,5 @@ export function tune(town: Town) {
   addEventListener("storage", e => { if (e.key !== POSE_STORE) return; followSaved(e.newValue); for (const put of refresh) put(); });
   const foot = document.createElement("div"); foot.className = "foot"; foot.append(enemies, scenery, swap, copy, reset);
   panel.append(posing, foot, out); show(); document.body.append(panel);
-  return { toggle: () => { panel.hidden = !panel.hidden; if (panel.hidden) hold(""); } };
+  return { look, apply, toggle: () => { panel.hidden = !panel.hidden; if (panel.hidden) hold(""); } };
 }
