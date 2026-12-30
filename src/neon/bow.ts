@@ -16,7 +16,7 @@ export const BOW = {
   length: 0.45, thickness: 1, brace: 0.12, bend: 0.8, turn: 28, lean: 0, rest: 0.048,
   arrow: 0.44, arrowThick: 0.55, tremble: 1,
   twang: 1, twangTime: 0.15, snap: 0.05, kick: 0.035, /** The jolt of a quick shot (degrees, shake), just a little; and of a fully charged release. */ recoil: 1.2, shake: 0.12, recoilFull: 4, shakeFull: 0.45, /** The flat quick shot kicks this much harder than the others. */ flatKick: 1.6, drips: 1,
-  /** Carried while the spell is in hand: the bow's lean (degrees, top to the right) and how fast it comes up to aim and goes down again (s). */ /** The left hand pushes the bow out, away from the eye, as the string is drawn (m at the full): just a little. */ push: 0.025, carryCant: 34, /** Running, it is carried flat across (degrees, top to the left). */ runCant: 90, raise: 0.12, lower: 0.35,
+  /** Carried while the spell is in hand: the bow's lean (degrees, top to the right) and how fast it comes up to aim and goes down again (s). */ /** The left hand pushes the bow out, away from the eye, as the string is drawn (m at the full): just a little. */ push: 0.025, /** Upright shots: both hands moved right and up (m), for a quick shot and for a charged one (the flat shot has its own poses). */ quickShift: 0.06, quickLift: 0, chargeShift: 0.06, chargeLift: 0, carryCant: 34, /** Running, it is carried flat across (degrees, top to the left). */ runCant: 90, raise: 0.12, lower: 0.35,
   /** Every third shot is loosed with the bow laid flat: how far it turns (degrees; minus is clockwise, top to the right), how much closer the hands come (share of their distance), and how fast it turns (s). */ flatRoll: -80, flatNear: 0.8, flatTurn: 0.1,
   /** Seconds after a shot before the next may be drawn or loosed. */ gap: 0.5, /** And after the flat quick shot, a longer one. */ flatGap: 1.6, /** A press shorter than this (s) is a quick shot: those go upright, upright, flat; a charged shot is always upright. */ tap: 0.3,
 };
@@ -59,7 +59,7 @@ export const BOW_RELEASE = { at: v(0.35, -0.2, -0.2), F: v(-0.62, 0.55, -0.56), 
 
 export const BOW_STATE = {
   /** How far the bow and the hands are up, 0 to 1, and how far it is drawn. */
-  up: 0, draw: 0, /** How far it is raised to aim (0 carried), how flat it is laid (0 upright, 1 flat), and the shots loosed so far. */ aim: 0, flat: 0, shots: 0, flatWant: 0, /** Filled by hands.ts: how fast the archer runs, 0 to 1. */ running: 0, /** The panel's preview of the carry: -1 off, 0 walking, 1 running. */ show: -1, /** Quick shots so far (the flat one is every third). */ taps: 0, /** Whether the last shot was the flat one (its gap is the longer). */ lastFlat: false, /** A shot let go while another waited, kept to follow it (-1: none). */ queued: -1, /** Seconds since the last shot left. */ since: 9,
+  up: 0, draw: 0, /** How far it is raised to aim (0 carried), how flat it is laid (0 upright, 1 flat), and the shots loosed so far. */ aim: 0, flat: 0, shots: 0, flatWant: 0, /** Filled by hands.ts: how fast the archer runs, 0 to 1. */ running: 0, /** How far this is a charged shot (held past a tap), 0 to 1: both hands sit further right. */ charged: 0, /** The panel's preview of the carry: -1 off, 0 walking, 1 running. */ show: -1, /** Quick shots so far (the flat one is every third). */ taps: 0, /** Whether the last shot was the flat one (its gap is the longer). */ lastFlat: false, /** A shot let go while another waited, kept to follow it (-1: none). */ queued: -1, /** Seconds since the last shot left. */ since: 9,
   /** Seconds since the string was let go (9: not). */
   loose: 9,
   /** Whether the bow is going back into rain. */
@@ -102,6 +102,7 @@ export function stepBow(dt: number, charge: number, mine: boolean, preview: stri
   if (!mine) { S.pending = undefined; S.queued = -1; S.held = 0; S.draw = 0; S.going = true; S.up = Math.max(0, S.up - dt / 0.18); S.aim = 0; if (S.loose < 9) S.loose = 9; return false; }
   S.going = false; S.up = Math.min(1, S.up + dt / Math.max(0.02, BOW.form));
   S.flat += (S.flatWant - S.flat) * (1 - Math.exp(-dt * 3 / Math.max(0.02, BOW.flatTurn)));
+  { const want = charge > 0 ? (S.held > BOW.tap ? 1 : 0) : S.power > 0.3 && S.flatWant < 0.5 ? 1 : 0; S.charged += (want - S.charged) * (1 - Math.exp(-dt * 8)); }
   if (S.loose < 9) { S.loose += dt; if (S.loose > 2) S.loose = 9; }
   // 1. A shot let go: drawn to its strength (seen), held for its gap, then loosed.
   if (S.pending) {
