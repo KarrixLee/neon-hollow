@@ -1,6 +1,6 @@
-// Rain Spear, the second spell: a javelin made of the rain itself, deep-sea water at night (ultramarine, violet, a white-hot
-// line in it). While it is held, the world slows, water winds into the raised right hand in ribbons, and a spear forms out
-// from the grip; let go, it flies straight along the view, through whatever it can, and stands a column of water where it lands.
+// Rain Spear, the second spell: a spear made of the rain itself, deep-sea water at night (ultramarine, violet, a white-hot
+// line in it), loosed from a bow of the same water (bow.ts). While it is drawn, the world slows, water winds into the arrow in
+// ribbons as the right hand draws it back; let go, it flies straight along the view, through whatever it can, and stands a column of water where it lands.
 // It draws with its own few meshes (spear, ribbons, hoops, spikes, columns, glints, drops, mist, ripples) and one light. It does
 // not make a second `Effects`: that writes the picture's blast, glitch and heat every frame, and two would overwrite each other.
 // Everything is made at the start and kept in the scene, so that nothing is compiled when the spell is first cast.
@@ -12,19 +12,20 @@ import { noise, rand } from "./effects.ts";
 import { FX, SPELL, TARGETS, hit, impact, quake, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, RIGHT, SPEAR_GRAB, TINT } from "./hands.ts";
+import { ARROW_DRAW, ARROW_FIT, ARROW_NOCK, BOW, BOW_GRIP, BOW_HOLD, BOW_RELEASE, BOW_STATE, arrowPlace, bowAxes, bowCast, bowMeshes, limb, stepBow, type Axes } from "./bow.ts";
 import { IDLE_AT, SPEAR_IDLE, TWIRL, spearAt, twirlAngle, twirlSeconds } from "./idle.ts";
-import { chains, chainsBreak, spearHiss, spearReady, spearStop, spearThrow, splash, whoosh } from "./sound.ts";
+import { bowTwang, chains, chainsBreak, spearHiss, spearReady, spearStop, spearThrow, splash, whoosh } from "./sound.ts";
 
 type N = any;
 const hash = hash0 as (x: N) => N;
 const ME = 1; SPELL.count = Math.max(SPELL.count, 2);
 const TAU = Math.PI * 2;
 
-/** Flight: metres a second, how far at most, and how long the arm whips before the spear leaves it. */
-const SPEED = 60, RANGE = 45, WHIP = 0.07;
+/** Flight: metres a second, and how far at most. */
+const SPEED = 60, RANGE = 45;
 /** How slow the world goes at a full gathering (FX.slow). */
 const SLOW = 0.55;
-/** How long the spear is in the hand, m, at a charge of 0 to 1. */
+/** How long the spear grows in flight, m, at a charge of 0 to 1. */
 const lengthAt = (charge: number) => (0.45 + 1.05 * charge) * SPEAR_GRAB.length;
 /** Its thickest radius (the blade's), m. */
 const radiusNow = () => 0.025 * SPEAR_GRAB.thickness;
@@ -92,14 +93,14 @@ function pool(geometry: THREE.BufferGeometry, most: number, color: N, soft: N, o
 }
 
 /** Ribbons of light that face the eye, filled anew every frame into one mesh (in the world, so the motion blur reads them right). */
-function ribbons(most: number) {
+function ribbons(most: number, pulse = 0.3) {
   const g = new THREE.BufferGeometry(), pos = new Float32Array(most * 6), tint = new Float32Array(most * 8), uvs = new Float32Array(most * 4), index = new Uint32Array(most * 6);
   const attr = [new THREE.BufferAttribute(pos, 3), new THREE.BufferAttribute(tint, 4), new THREE.BufferAttribute(uvs, 2)];
   attr.forEach((a, i) => g.setAttribute(["position", "tint", "uv"][i], a.setUsage(THREE.DynamicDrawUsage)));
   const idx = new THREE.BufferAttribute(index, 1).setUsage(THREE.DynamicDrawUsage); g.setIndex(idx); g.setDrawRange(0, 6);
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide, forceSinglePass: true });
   const u: N = uv(), across: N = float(1).sub(abs(u.y.mul(2).sub(1))), t: N = attribute("tint", "vec4");
-  const dash: N = sin(u.x.mul(17).sub((time as N).mul(23))).mul(0.3).add(0.8);
+  const dash: N = sin(u.x.mul(17).sub((time as N).mul(23))).mul(pulse).add(0.8);
   m.colorNode = t.rgb.mul(dash).add(high.mul(pow(across, 8).mul(0.35)));
   m.opacityNode = pow(across, 1.4).mul(t.a).mul(dash);
   const mesh = ready_(new THREE.Mesh(g, m), 1001);
@@ -346,8 +347,8 @@ function chainLocks(scene: THREE.Scene, eye: THREE.Vector3, floor: (x: number, z
   };
 }
 
-/** A drop is falling (or thrown), braking to hang in the air, or on its way into the hand. */
-const FREE = 0, HANG = 1, IN = 2;
+/** A drop is falling (or thrown), braking to hang in the air, on its way into the arrow, or into the forming bow (its `v` then says where). */
+const FREE = 0, HANG = 1, IN = 2, BOUND = 3;
 type Drop = { on: boolean; mode: number; p: THREE.Vector3; v: THREE.Vector3; from: THREE.Vector3; age: number; life: number; size: number; fall: number; drag: number; swirl: number; /** The ground under it, looked up once, as it first comes down. */ ground: number };
 type Puff = { on: boolean; p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; size: number; grow: number; most: number };
 type Ripple = { on: boolean; p: THREE.Vector3; age: number; life: number; size: number; most: number };
@@ -396,7 +397,8 @@ export async function rainSpear(town: Town): Promise<System> {
   const ray = (a: N, b: N): N => exp(abs(a).mul(-34)).mul(float(1).sub(abs(b)).clamp(0, 1).pow(2));
   const halo: N = exp(q.length().mul(-7));
   const glints = pool(new THREE.PlaneGeometry(2, 2), GLINTS, high.mul(1.5).mul(halo.add(ray(q.x, q.y)).add(ray(q.y, q.x))).add(glow.mul(1.2)), ray(q.x, q.y).add(ray(q.y, q.x)).add(halo.mul(1.3)).clamp(0, 1), 1004);
-  const trails = ribbons(900);
+  const trails = ribbons(900), strung = ribbons(160, 0.04), bow = bowMeshes(deep, glow, high);
+  scene.add(bow.mesh, strung.mesh); strung.mesh.renderOrder = 998;
   scene.add(drops.mesh, mist.mesh, ripples.mesh, hoops.mesh, spikes.mesh, columns.mesh, glints.mesh, trails.mesh);
   // There from the start, dark: a light that comes and goes would make every material of the city again.
   const light = new THREE.PointLight(GLOW, 0, 24, 2); light.castShadow = false; scene.add(light); let flash = 0;
@@ -452,11 +454,10 @@ export async function rainSpear(town: Town): Promise<System> {
   const eye = camera.position, grip = new THREE.Vector3(), axis = new THREE.Vector3(), tail = new THREE.Vector3(), tip = new THREE.Vector3(), kept = READY.clone(), shaft = new THREE.Vector3(), turn = new THREE.Euler(0, 0, 0, "ZYX");
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), dir = new THREE.Vector3(), scale = new THREE.Vector3(), quat = new THREE.Quaternion(), spin = new THREE.Quaternion(), matrix = new THREE.Matrix4(), camQ = new THREE.Quaternion(), camInv = new THREE.Quaternion();
   const camX = new THREE.Vector3(), camY = new THREE.Vector3(), camZ = new THREE.Vector3(), from = new THREE.Vector3(), color = new THREE.Color();
-  let pending: { wait: number; power: number } | undefined;
-  /** Where the held spear is: its tail, the way it points. It goes with the hand; while the arm whips, it keeps the way it pointed. */
+  /** Where the twirled spear is in the right hand: its tail, the way it points. */
   function hold(length: number, charge: number) {
     grip.copy(FX.palm);
-    if (pending || RIGHT.side.lengthSq() < 0.5) axis.copy(kept).applyQuaternion(camQ);
+    if (RIGHT.side.lengthSq() < 0.5) axis.copy(kept).applyQuaternion(camQ);
     else {
       const DEG = Math.PI / 180, r = SPEAR_GRAB.shaft; turn.set(r.x * DEG, r.y * DEG, r.z * DEG); shaft.set(0, 0, 1).applyEuler(turn);
       axis.set(0, 0, 0).addScaledVector(RIGHT.palm, shaft.x).addScaledVector(RIGHT.along, shaft.y).addScaledVector(RIGHT.side, shaft.z);
@@ -477,21 +478,29 @@ export async function rainSpear(town: Town): Promise<System> {
   }
 
   /* For testing. */ (globalThis as any).NEON_SPEAR = shots;
-  FX.casts.push(power => { if (SPELL.current !== ME) return; if (pending) launch(pending.power); pending = { wait: WHIP, power }; spearThrow(power); FX.shake = Math.min(1, FX.shake + 0.08 + 0.2 * power); FX.busy = Math.max(FX.busy, 2); });
+  FX.casts.push(power => { if (SPELL.current !== ME) return; if (BOW_STATE.pending) { launch(BOW_STATE.pending.power); BOW_STATE.pending = undefined; } bowCast(power); FX.busy = Math.max(FX.busy, 2); });
+  /** The arrow on the string: its nock and the way it points (world), from where the hands are. */
+  const arrow = { tail: new THREE.Vector3(), axis: new THREE.Vector3(0, 0, -1) };
+  function aimArrow() {
+    bowAxes(); arrowPlace(BOW_STATE.draw, arrow.tail, arrow.axis);
+    arrow.tail.applyMatrix4(camera.matrixWorld); arrow.axis.transformDirection(camera.matrixWorld);
+  }
 
   function launch(power: number) {
-    const s = shots.find(x => !x.on && x.trail <= 0) ?? shots.find(x => !x.on) ?? shots[0]; const length = lengthAt(power), was = pending; pending = { wait: 0, power }; hold(length, power); pending = was;
+    const s = shots.find(x => !x.on && x.trail <= 0) ?? shots.find(x => !x.on) ?? shots[0]; const length = BOW.arrow; aimArrow(); tail.copy(arrow.tail); axis.copy(arrow.axis);
+    spearThrow(power); bowTwang(power);
     aim(c); s.on = true; s.power = power; s.gone = 0; s.broke = 1.5; s.ringAt = 3.5; s.trail = 1; s.left = 1 + Math.floor(3 * power + 1e-6); s.struck.clear();
     s.head.copy(tail).addScaledVector(axis, length); s.dir.subVectors(c, s.head); if (s.dir.lengthSq() < 0.25) camera.getWorldDirection(s.dir); s.dir.normalize(); s.from.copy(s.head);
     // The air breaks where it leaves: rings square to the throw, spray and mist flung out sideways.
-    a.copy(s.head).addScaledVector(s.dir, 0.5);
-    hoop(a, s.dir, 0.06, 0.4 + 0.5 * power, 0.3, 0.6); hoop(a, s.dir, 0.04, 0.2 + 0.3 * power, 0.24, 0.5, 0.05);
-    b.copy(a).addScaledVector(s.dir, 1.1); hoop(b, s.dir, 0.1, 0.5 + 0.7 * power, 0.35, 0.45, 0.03);
+    // (Well out from the bow, which is just before the eye, so that neither the rings nor the flash fill the picture.)
+    a.copy(s.head).addScaledVector(s.dir, 1.6);
+    hoop(a, s.dir, 0.05, 0.25 + 0.3 * power, 0.3, 0.55); hoop(a, s.dir, 0.03, 0.12 + 0.18 * power, 0.24, 0.45, 0.05);
+    b.copy(a).addScaledVector(s.dir, 1.4); hoop(b, s.dir, 0.1, 0.4 + 0.55 * power, 0.35, 0.4, 0.03);
     ringDrops(a, s.dir, 40 + Math.round(60 * power), 3 + 3 * power, 0.006, 0.45, 0.15);
     for (let i = 0; i < 6; i++) puff(a, 0.07, 0.8, 0.35, 0.14, 1.2);
-    if (power > 0.6) glint(a, 0.3 * power, 0.18);
-    // The recoil, as it leaves (the aim is already taken): the eye kicked up and back, a hard short shake, the world held for a few frames.
-    FX.recoil.power = power; FX.recoil.age = 0; FX.shake = Math.max(FX.shake, 0.45 + 0.35 * power); FX.quake = Math.max(FX.quake, 0.2 + 0.35 * power); FX.stop = Math.max(FX.stop, 0.035 + 0.045 * power); FX.busy = Math.max(FX.busy, 2);
+    if (power > 0.6) glint(a, 0.2 * power, 0.16);
+    // The recoil, as it leaves (the aim is already taken): a small jerk of the eye and a short shake, the world held for a few frames.
+    FX.kick.pitch = BOW.recoil * Math.PI / 180 * (0.4 + 0.6 * power); FX.kick.yaw = 0; FX.kick.age = 0; FX.shake = Math.max(FX.shake, BOW.shake * (0.6 + power)); FX.stop = Math.max(FX.stop, 0.035 + 0.045 * power); FX.busy = Math.max(FX.busy, 2);
   }
 
   /** The end of a flight, at `at`: a column of water, spikes out of the ground, a crown, rings and spray; in the air, only a burst. */
@@ -550,7 +559,7 @@ export async function rainSpear(town: Town): Promise<System> {
     if (!s.on) return;
     if (s.gone >= RANGE - 1e-3) { land(s, s.head, false, false); return; }
     // The spear itself: longer and thicker than in the hand, drawn out as it leaves it.
-    const length = lengthAt(s.power) * Math.min(2.2, 1 + s.gone / 6), r = radiusNow() * (1.8 + 1.8 * s.power) * Math.min(1.5, 0.7 + s.gone / 8);
+    const length = BOW.arrow + (lengthAt(s.power) * Math.min(2.2, 1 + s.gone / 6) - BOW.arrow) * Math.min(1, s.gone / 5), r = radiusNow() * (1.8 + 1.8 * s.power) * Math.min(1.5, BOW.arrowThick * 0.6 + s.gone / 8);
     s.mesh.position.copy(s.head).addScaledVector(s.dir, -length); s.mesh.quaternion.setFromUnitVectors(Y, s.dir); s.mesh.scale.set(r, length, r);
     light.position.copy(s.head); flash = Math.max(flash, 40 + 70 * s.power);
   }
@@ -560,14 +569,15 @@ export async function rainSpear(town: Town): Promise<System> {
   function streams(level: number, length: number) {
     camX.setFromMatrixColumn(camera.matrixWorld, 0); camY.setFromMatrixColumn(camera.matrixWorld, 1); camZ.setFromMatrixColumn(camera.matrixWorld, 2);
     SOURCES.forEach((o, k) => {
-      from.copy(grip).addScaledVector(camX, o.x).addScaledVector(camY, o.y).addScaledVector(camZ, o.z);
+      // Close in: the arrow is just before the eye, and long ribbons would hide the bow.
+      from.copy(grip).addScaledVector(camX, o.x * 0.38).addScaledVector(camY, o.y * 0.38).addScaledVector(camZ, o.z * 0.38);
       // Each ends a little along the shaft from the grip.
       c.copy(grip).addScaledVector(axis, (k - 1.2) * 0.09 * length); b.subVectors(c, from).normalize(); square(b);
-      const reach = 0.55 + 0.45 * level;
+      const reach = 0.55 + 0.45 * level, thin = 0.34 * (1 - 0.4 * Math.max(0, level - 0.85) / 0.15);
       trails.strip(30, eye, (s, out) => {
-        const q = 1 - reach * (1 - s), u = s * 9 + k * 1.7 + clock * 8, r = (1 - q) * 0.17 + 0.014;
+        const q = 1 - reach * (1 - s), u = s * 9 + k * 1.7 + clock * 8, r = (1 - q) * 0.06 + 0.007;
         out.lerpVectors(from, c, q).addScaledVector(e1, Math.cos(u) * r).addScaledVector(e2, Math.sin(u) * r);
-      }, s => (0.002 + 0.012 * Math.sin(Math.PI * Math.pow(s, 0.75))) * (0.4 + 0.6 * level), s => Math.min(1, level * 1.6) * Math.min(1, s * 2.5) * (1 - 0.35 * s), k % 2 ? GLOW : DEEP, 1.5, 1.4);
+      }, s => (0.002 + 0.012 * Math.sin(Math.PI * Math.pow(s, 0.75))) * (0.4 + 0.6 * level) * thin, s => 0.8 * Math.min(1, level * 1.6) * Math.min(1, s * 2.5) * (1 - 0.35 * s), k % 2 ? GLOW : DEEP, 1.5, 1.4);
     });
   }
   /** Behind a spear in flight: a long ribbon along its way, and two that wind round it. */
@@ -582,11 +592,11 @@ export async function rainSpear(town: Town): Promise<System> {
   }
 
   /* The idle twirl (idle.ts). The wheel stands in a plane fixed to the eye: ahead runs in it and level, rise in it and up. */
-  const twirl = { grip: new THREE.Vector3(), tail: new THREE.Vector3(), tip: new THREE.Vector3(), axis: new THREE.Vector3(), ahead: new THREE.Vector3(), rise: new THREE.Vector3(), way: new THREE.Vector3(), flick: new THREE.Vector3(), turnQ: new THREE.Quaternion(), length: 0, r: 0, at: 0.5, start: 0, angle: 0, form: 0, wheel: 0, speed: 0, t: -1, clock: 0, turns: 0, stopped: false };
+  const twirl = { grip: new THREE.Vector3(), tail: new THREE.Vector3(), tip: new THREE.Vector3(), axis: new THREE.Vector3(), ahead: new THREE.Vector3(), rise: new THREE.Vector3(), way: new THREE.Vector3(), flick: new THREE.Vector3(), length: 0, at: 0.5, start: 0, angle: 0, form: 0, wheel: 0, speed: 0, t: -1, clock: 0, turns: 0, stopped: false };
   /** Works out where the twirled spear is, into the twirl record. */
   function twirlHold() {
     const t = SPEAR_IDLE.t, m = spearAt(t), T = TWIRL, DEG = Math.PI / 180;
-    twirl.length = T.length * SPEAR_GRAB.length; twirl.r = radiusNow() * 0.9; twirl.form = m.form; twirl.wheel = m.wheel; twirl.angle = m.angle;
+    twirl.length = T.bow; twirl.form = m.form; twirl.wheel = m.wheel; twirl.angle = m.angle;
     // As the grip has it.
     hold(twirl.length, 1);
     twirl.ahead.set(-Math.sin(T.plane * DEG), 0, -Math.cos(T.plane * DEG)); twirl.rise.set(0, 1, 0).applyAxisAngle(twirl.ahead, T.lean * DEG);
@@ -598,10 +608,10 @@ export async function rainSpear(town: Town): Promise<System> {
     // The flick of the tip after the stop.
     if (m.flick) twirl.axis.applyAxisAngle(twirl.flick.set(1, 0, 0).applyQuaternion(camQ), -m.flick * DEG);
     twirl.grip.copy(grip).lerp(IDLE_AT.left, m.left);
-    twirl.at = SPEAR_GRAB.grip + (0.5 - SPEAR_GRAB.grip) * m.wheel;
+    // A bow is held at its middle.
+    twirl.at = 0.5;
     twirl.tail.copy(twirl.grip).addScaledVector(twirl.axis, -twirl.at * twirl.length);
     twirl.tip.copy(twirl.tail).addScaledVector(twirl.axis, twirl.length);
-    twirl.turnQ.setFromUnitVectors(Y, twirl.axis);
   }
   /** What the twirl flings and sounds: drops off both ends along the way they go, a whoosh a turn, a sharp stop. */
   function twirlWater(dt: number) {
@@ -636,14 +646,93 @@ export async function rainSpear(town: Town): Promise<System> {
     smear = -twirl.at * twirl.length * 0.97; trails.strip(34, eye, smearAt, smearWide, s => smearBright(s) * 0.6, DEEP, 2.6);
   }
 
+  /* The bow in the left fist, its string and the lines of light in its limbs; drips off its tips, drops into it as it forms and off it as it goes. */
+  const local = new THREE.Vector3(), mid = new THREE.Vector3(), endA = new THREE.Vector3(), endB = new THREE.Vector3();
+  let dripBow = 0, gatherBow = 0, upWas = 0, twangFrom = 0, size = 1;
+  /** Where the bow stands just now (camera's space): in the left fist, or going round in the twirl, or on its way between. */
+  const stand: Axes = { origin: new THREE.Vector3(), x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
+  const inFist = new THREE.Quaternion(), inTwirl = new THREE.Quaternion(), normal = new THREE.Vector3(), basis = new THREE.Matrix4();
+  /** A point of a limb in the world. */
+  function onBow(side: number, s: number, d: number, out: THREE.Vector3) {
+    limb(side, s, d, clock, local).multiplyScalar(size);
+    return out.copy(stand.origin).addScaledVector(stand.x, local.x).addScaledVector(stand.y, local.y).addScaledVector(stand.z, local.z).applyMatrix4(camera.matrixWorld);
+  }
+  /** `spun`: how far the bow is the twirl's (0: the fist's; 1: the twirl's). */
+  function drawBow(dt: number, real: number, spun: number) {
+    const B = BOW_STATE, A = bowAxes(), fisted = Math.min(1, B.up), w = spun > 0 && fisted > 0 ? spun * spun * (3 - 2 * spun) : spun > 0 ? 1 : 0;
+    const up = Math.max(B.up, spun > 0 ? twirl.form * spun : 0), rising = up >= upWas && !B.going;
+    stand.origin.copy(A.origin); inFist.setFromRotationMatrix(basis.makeBasis(A.x, A.y, A.z)); size = 1;
+    if (w > 0) {
+      // In the twirl the limbs sweep round in the wheel's plane, so that the bow's curve is seen as it goes.
+      camInv.copy(camQ).invert();
+      stand.y.copy(twirl.axis).applyQuaternion(camInv); normal.crossVectors(twirl.ahead, twirl.rise).applyQuaternion(camInv);
+      stand.z.crossVectors(normal, stand.y).normalize(); stand.x.crossVectors(stand.y, stand.z).normalize();
+      inTwirl.setFromRotationMatrix(basis.makeBasis(stand.x, stand.y, stand.z));
+      stand.origin.lerp(local.copy(twirl.grip).applyMatrix4(camera.matrixWorldInverse), w); inFist.slerp(inTwirl, w); size += (twirl.length / BOW.length - 1) * w;
+    }
+    stand.x.set(1, 0, 0).applyQuaternion(inFist); stand.y.set(0, 1, 0).applyQuaternion(inFist); stand.z.set(0, 0, 1).applyQuaternion(inFist);
+    // The limbs spring back after the release, and shiver.
+    let d = B.draw;
+    if (w > 0.5) d = 0;
+    else if (B.loose < 9) d = twangFrom * Math.exp(-B.loose / 0.03) * Math.cos(B.loose * 150);
+    else twangFrom = B.draw;
+    const dissolving = B.going && w <= 0, formed = dissolving ? 1 : Math.min(1, up * 1.05), going = dissolving ? 1 - up : 0;
+    bow.update(camera, up > 0.01 ? formed : 0, going, d, clock, stand, size);
+    strung.begin();
+    if (up > 0.3 && going < 0.75) {
+      const seen = Math.min(1, (up - 0.3) / 0.4) * (1 - going / 0.75);
+      onBow(1, 1, d, endA); onBow(-1, 1, d, endB);
+      // The string: a V to the pinch while it is drawn; let go, it flies past straight and rings down.
+      // At rest (and in the twirl) it runs straight from tip to tip.
+      if (w > 0.5) mid.lerpVectors(endA, endB, 0.5);
+      else if (B.loose >= 9) { arrowPlace(B.draw, mid, local); mid.applyMatrix4(camera.matrixWorld); }
+      else {
+        const k = Math.exp(-B.loose * 4 / Math.max(0.03, BOW.twangTime)) * Math.cos(B.loose * Math.PI * 2 * 26) * BOW.twang;
+        mid.copy(A.braced).addScaledVector(A.z, -0.07 * k).addScaledVector(A.x, 0.008 * k * Math.sin(B.loose * 90)).applyMatrix4(camera.matrixWorld);
+      }
+      const glowing = 1 + 0.8 * B.draw + (B.loose < 0.2 ? 2 * (1 - B.loose / 0.2) : 0);
+      for (const end of [endA, endB]) {
+        strung.strip(14, eye, (s, out) => { out.lerpVectors(end, mid, s); }, () => 0.0011, () => 0.95 * seen, HIGH, 2.4 * glowing);
+        strung.strip(14, eye, (s, out) => { out.lerpVectors(end, mid, s); }, () => 0.0042, () => 0.3 * seen, GLOW, 1.2 * glowing);
+      }
+      // The white-hot line in each limb.
+      for (const side of [1, -1]) strung.strip(24, eye, (s, out) => { onBow(side, s * Math.min(1, formed), d, out); }, s => 0.0021 * BOW.thickness * (1 - 0.7 * s), s => seen * (1 - 0.6 * s), HIGH, 1.1 * glowing);
+    }
+    strung.end();
+    if (up > 0.15 && dt > 0) {
+      // Drips that fall from the tips.
+      dripBow += dt * 16 * BOW.drips * up;
+      for (; dripBow >= 1; dripBow--) { onBow(Math.random() < 0.65 ? -1 : 1, rand(0.85, 1), d, a); const p = drop(FREE, a.x, a.y, a.z, rand(0.0013, 0.0028), rand(0.25, 0.55), 4, 0.5); p.v.set(rand(-0.05, 0.05), rand(-0.2, 0), rand(-0.05, 0.05)); }
+    }
+    // Water drawn into it out of the air as it forms.
+    if (up > 0 && rising && up < 1) {
+      gatherBow += real * 420;
+      for (; gatherBow >= 1; gatherBow--) {
+        onBow(Math.random() < 0.5 ? 1 : -1, rand(0, Math.min(1, up * 1.2)), d, a);
+        const p = drop(BOUND, a.x + rand(-0.25, 0.25), a.y + rand(-0.05, 0.4), a.z + rand(-0.25, 0.25), rand(0.0016, 0.0036), rand(0.08, 0.18)); p.v.copy(a);
+      }
+    }
+    // And falling off it as it goes back into rain.
+    if (dissolving && up > 0.05 && up < upWas) {
+      for (let i = Math.ceil((upWas - up) * 160); i > 0; i--) { onBow(Math.random() < 0.5 ? 1 : -1, rand(0, 1), 0, a); const p = drop(FREE, a.x, a.y, a.z, rand(0.0018, 0.0042), rand(0.3, 0.7), 6, 0.6); p.v.set(rand(-0.35, 0.35), rand(-0.3, 0.35), rand(-0.35, 0.35)); }
+    }
+    upWas = up;
+  }
+
+  /* For testing: the bow's numbers and state, and the draw held still at `draw` (0 to 1), or the moment `after` seconds from the release; freeze() lets go. */
+  (globalThis as any).NEON_BOW = { BOW, BOW_GRIP, ARROW_FIT, BOW_HOLD, ARROW_NOCK, ARROW_DRAW, BOW_RELEASE, state: BOW_STATE,
+    freeze(draw = -1, after = -1) { if (draw >= 0 || after >= 0) SPELL.current = ME; BOW_STATE.freeze = draw; BOW_STATE.freezeLoose = after; PREVIEW.state = draw >= 0 || after >= 0 ? "hold" : ""; if (draw < 0 && after < 0) { BOW_STATE.loose = 9; BOW_STATE.up = 0; } } };
+
   let level = 0, rainClock = 0, dripClock = 0, full = false, clock = 0, wet = 0, tint = 0, slowing = false, before = performance.now();
   return {
     update(dt: number, _g: Game) {
       // Real time, for what is on the screen; `dt` is the world's, which the spell itself slows.
       const now = performance.now(), real = Math.min(0.1, (now - before) / 1000); before = now;
       clock += dt; camera.getWorldQuaternion(camQ); palette(SPEAR_GRAB.hue); light.color.copy(GLOW);
-      const preview = PREVIEW.state === "charge" && SPELL.current === ME;
-      const charge = SPELL.current !== ME ? 0 : preview ? 1 : FX.charge;
+      const mine = SPELL.current === ME, frozen = mine && (BOW_STATE.freeze >= 0 || BOW_STATE.freezeLoose >= 0), preview = frozen || (PREVIEW.state === "charge" && mine);
+      // The bow runs on real time (the spell slows the world, not the archer); it holds still while the game is paused.
+      const loosed = stepBow(dt > 0 || PREVIEW.state || frozen ? real : 0, mine ? FX.charge : 0, mine, PREVIEW.state);
+      const charge = !mine ? 0 : BOW_STATE.freeze >= 0 ? BOW_STATE.freeze : PREVIEW.state === "charge" ? 1 : FX.charge;
       level = charge > 0 ? charge : 0;
       // Previewed from the tuning panel while paused, the twirl's water runs on real time.
       if (dt <= 0 && PREVIEW.state === "hold" && SPEAR_IDLE.t >= 0 && SPEAR_IDLE.scrub < 0) dt = real;
@@ -656,7 +745,7 @@ export async function rainSpear(town: Town): Promise<System> {
       tint = level > 0 ? level * level * (3 - 2 * level) : Math.max(0, tint - real / 0.5);
       TINT.amount = tint; TINT.a.copy(DEEP).multiplyScalar(0.75); TINT.b.copy(GLOW).lerp(HIGH, 0.2);
 
-      if (pending) { pending.wait -= dt; if (pending.wait <= 0) { const p = pending.power; pending = undefined; launch(p); } }
+      if (loosed) launch(BOW_STATE.power);
 
       // The rain near the hand: it falls, brakes, hangs, and streams in.
       if (level > 0 && dt > 0) {
@@ -666,37 +755,35 @@ export async function rainSpear(town: Town): Promise<System> {
           const d = drop(HANG, a.x, a.y, a.z, rand(0.0035, 0.008), rand(0.3, 0.75) - 0.2 * level); d.v.set(0.1, -rand(5, 8), 0);
         }
       }
-      // The spear in the hand.
-      const shown = pending ? pending.power : level, showing = level > 0 || pending !== undefined, length = lengthAt(shown), r = radiusNow() * (0.55 + 0.45 * Math.min(1, shown * 1.6));
+      // The arrow on the string: it forms from the nock as the bow comes up, and goes with the hands.
+      const B = BOW_STATE, showing = B.up > 0.25 && B.loose >= 9 && mine, formed = Math.min(1, Math.max(0, (B.up - 0.25) / 0.6));
+      const shown = level, length = BOW.arrow, r = radiusNow() * BOW.arrowThick * (0.7 + 0.3 * Math.min(1, shown * 1.6));
       if (showing) {
-        hold(length, shown); const beat = 1 + 0.05 * Math.sin(clock * 23);
+        aimArrow(); tail.copy(arrow.tail); axis.copy(arrow.axis); grip.copy(tail).addScaledVector(axis, length * 0.45);
+        const beat = 1 + 0.05 * Math.sin(clock * 23);
         held.position.copy(tail); held.quaternion.setFromUnitVectors(Y, axis); held.scale.set(r * beat, length, r * beat);
-        uForm.value = Math.min(1, shown * 1.18); uGrip.value = SPEAR_GRAB.grip;
+        uForm.value = formed; uGrip.value = 0.05;
         tip.copy(tail).addScaledVector(axis, length);
-        light.position.copy(grip).addScaledVector(axis, 0.3);
+        light.position.copy(tip);
       } else held.scale.setScalar(1e-4);
       // The idle twirl: the spear forms in the hand, spins and is let go; a charge takes it over in a moment.
-      const twirling = SPEAR_IDLE.t >= 0 && SPELL.current === ME;
+      const twirling = SPEAR_IDLE.t >= 0 && mine;
       if (twirling) {
         const w = SPEAR_IDLE.w;
-        twirlHold();
-        if (showing) {
-          held.position.lerp(twirl.tail, w); held.quaternion.slerp(twirl.turnQ, w); held.scale.lerp(scale.set(twirl.r, twirl.length, twirl.r), w); uForm.value += (twirl.form - uForm.value) * w; uGrip.value += (twirl.at - uGrip.value) * w;
-        } else {
-          held.position.copy(twirl.tail); held.quaternion.copy(twirl.turnQ); if (twirl.form > 0.005) held.scale.set(twirl.r, twirl.length, twirl.r); else held.scale.setScalar(1e-4);
-          uForm.value = twirl.form; uGrip.value = twirl.at; light.position.copy(twirl.grip);
-          twirlWater(dt);
-        }
+        // (This works out the twirl in the same vectors as the arrow's, which are put back after.)
+        twirlHold(); if (showing) { tail.copy(arrow.tail); axis.copy(arrow.axis); grip.copy(tail).addScaledVector(axis, length * 0.45); }
+        else { light.position.copy(twirl.grip); if (w > 0.5) twirlWater(dt); }
       } else twirl.t = -1;
+      drawBow(dt, real, twirling ? SPEAR_IDLE.w : 0);
       if (level > 0 && dt > 0) {
         dripClock += dt * (24 + 45 * level);
         for (; dripClock >= 1; dripClock--) { const k = rand(0.15, 0.95) * length; a.copy(tail).addScaledVector(axis, k); const d = drop(FREE, a.x, a.y, a.z, rand(0.0018, 0.0036), rand(0.25, 0.5), 5, 1); d.v.set(rand(-0.15, 0.15), rand(-0.3, 0.05), rand(-0.15, 0.15)); }
       }
       // Full: a ring of drops bursts off it, a hoop runs out, and the tip flashes.
       if (level >= 1 && !full && !preview) {
-        full = true; spearReady(); FX.shake = Math.min(1, FX.shake + 0.1);
-        a.copy(tail).addScaledVector(axis, length * 0.62); ringDrops(a, axis, 90, 1.7, 0.0032, 0.4, 0.03); hoop(a, axis, 0.03, 0.42, 0.34, 1); hoop(grip, axis, 0.03, 0.24, 0.28, 0.8, 0.04);
-        glint(tip, 0.24, 0.3); flash = Math.max(flash, 18);
+        full = true; spearReady();
+        a.copy(tail).addScaledVector(axis, length * 0.9); ringDrops(a, axis, 50, 0.7, 0.0022, 0.35, 0.02); hoop(a, axis, 0.015, 0.13, 0.3, 0.8);
+        glint(tip, 0.1, 0.3); flash = Math.max(flash, 18);
       }
       if (level <= 0) full = false;
 
@@ -715,11 +802,11 @@ export async function rainSpear(town: Town): Promise<System> {
       for (let i = 0; i < HELD_HOOPS; i++) {
         const k = (clock * 0.75 + i / HELD_HOOPS) % 1;
         // From the ends in toward the blade and past: each tipped a little, and turning.
-        const along = SPEAR_GRAB.grip + (0.96 - SPEAR_GRAB.grip) * k, formed = Math.abs(along - SPEAR_GRAB.grip) < shown * 1.18 * (along > SPEAR_GRAB.grip ? 1 - SPEAR_GRAB.grip : SPEAR_GRAB.grip);
-        if (level <= 0.15 || !formed) { hoops.mesh.setMatrixAt(i, matrix.makeScale(0, 0, 0)); hoops.fade.array[i] = 0; continue; }
+        const along = 0.25 + 0.71 * k;
+        if (level <= 0.15 || !showing) { hoops.mesh.setMatrixAt(i, matrix.makeScale(0, 0, 0)); hoops.fade.array[i] = 0; continue; }
         a.copy(tail).addScaledVector(axis, along * length); quat.setFromUnitVectors(Z, axis);
         spin.setFromAxisAngle(b.set(Math.cos(clock * 7 + i * 1.9), Math.sin(clock * 7 + i * 1.9), 0), 0.38); quat.multiply(spin);
-        const R = radiusNow() * (2.1 + 1.1 * Math.sin(Math.PI * k));
+        const R = radiusNow() * BOW.arrowThick * (1.7 + 0.9 * Math.sin(Math.PI * k));
         hoops.mesh.setMatrixAt(i, matrix.compose(a, quat, scale.set(R, R, R))); hoops.fade.array[i] = 0.55 * Math.min(1, level * 1.5) * Math.sin(Math.PI * k);
       }
       for (let i = 0; i < hoopList.length; i++) {
@@ -753,7 +840,8 @@ export async function rainSpear(town: Town): Promise<System> {
         if (strength <= 0 || size <= 0) { glints.mesh.setMatrixAt(j, matrix.makeScale(0, 0, 0)); glints.fade.array[j] = 0; return; }
         quat.copy(camQ).multiply(spin.setFromAxisAngle(Z, roll)); glints.mesh.setMatrixAt(j, matrix.compose(at, quat, scale.setScalar(size))); glints.fade.array[j] = strength;
       };
-      star(0, tip, 0.06 + 0.008 * Math.sin(clock * 17), level > 0.8 ? (level - 0.8) * 5 : 0, clock * 0.7);
+      // The arrowhead glows as the draw grows, and burns at the full.
+      star(0, tip, (0.018 + 0.02 * level * level) * (1 + 0.14 * Math.sin(clock * 17)), showing ? level * level : 0, clock * 0.7);
       shots.forEach((s, i) => star(1 + i, s.head, (0.24 + 0.3 * s.power) * (1 + eye.distanceTo(s.head) / 16), s.on ? 1 : 0, 0.4 + s.gone * 0.3));
       flashes.forEach((f, i) => { if (f.age < f.life) f.age += dt; const k = Math.min(1, f.age / f.life); star(5 + i, f.p, f.size * (0.4 + 0.6 * Math.sqrt(k)), k >= 1 ? 0 : (1 - k) ** 1.5, 0.3 + k * 0.6); });
 
@@ -762,7 +850,8 @@ export async function rainSpear(town: Town): Promise<System> {
         const d = dropList[i];
         if (d.on) {
           d.age += dt; a.copy(d.p);
-          if (d.mode === FREE) { d.v.multiplyScalar(Math.exp(-d.drag * dt)); d.v.y -= d.fall * dt; d.p.addScaledVector(d.v, dt); if (d.v.y < 0 && Number.isNaN(d.ground)) d.ground = floor(d.p.x, d.p.z); const y = d.ground; if (d.p.y < y) { d.p.y = y; d.v.y *= -0.2; d.v.x *= 0.4; d.v.z *= 0.4; d.age += dt * 3; } if (d.age >= d.life) d.on = false; }
+          if (d.mode === BOUND) { const k = d.age / d.life; if (k >= 1) d.on = false; else d.p.copy(d.from).lerp(d.v, k * k); }
+          else if (d.mode === FREE) { d.v.multiplyScalar(Math.exp(-d.drag * dt)); d.v.y -= d.fall * dt; d.p.addScaledVector(d.v, dt); if (d.v.y < 0 && Number.isNaN(d.ground)) d.ground = floor(d.p.x, d.p.z); const y = d.ground; if (d.p.y < y) { d.p.y = y; d.v.y *= -0.2; d.v.x *= 0.4; d.v.z *= 0.4; d.age += dt * 3; } if (d.age >= d.life) d.on = false; }
           else if (d.mode === HANG) {
             d.v.multiplyScalar(Math.exp(-dt * 13)); d.p.addScaledVector(d.v, dt);
             if (level <= 0) { d.mode = FREE; d.age = 0; d.life = 0.7; } // let go of: it falls again
@@ -777,7 +866,7 @@ export async function rainSpear(town: Town): Promise<System> {
         b.subVectors(d.p, a); const moved = b.length(), speed = dt > 0 ? moved / dt : 0, stretch = 1 + Math.min(9, speed * 0.7);
         if (moved > 1e-5) quat.setFromUnitVectors(Y, b.divideScalar(moved)); else quat.identity();
         /* Smaller right before the eye, so that none covers the picture. */ const near = Math.min(1, d.p.distanceTo(eye) / 0.9);
-        const w = d.size * (0.35 + 0.65 * near) * (d.mode === IN ? 1 - 0.5 * d.age / d.life : 1);
+        const w = d.size * (0.35 + 0.65 * near) * (d.mode === IN || d.mode === BOUND ? 1 - 0.5 * d.age / d.life : 1);
         drops.mesh.setMatrixAt(i, matrix.compose(d.p, quat, scale.set(w * 0.75, w * stretch, w * 0.75)));
         drops.fade.array[i] = d.mode === FREE ? Math.min(1, (1 - d.age / d.life) * 1.6) * 0.75 : d.mode === HANG ? Math.min(1, d.age * 6) * 0.8 : 0.9;
       }
@@ -785,7 +874,7 @@ export async function rainSpear(town: Town): Promise<System> {
       for (let i = 0; i < ORBIT; i++) {
         const o = orbits[i], j = DROPS + i;
         if (level <= 0.08) { drops.mesh.setMatrixAt(j, matrix.makeScale(0, 0, 0)); drops.fade.array[j] = 0; continue; }
-        const u = o.turn + clock * o.speed, k = (o.at + clock * 0.12) % 1, R = radiusNow() * o.far * (1 + 0.3 * Math.sin(u * 0.7));
+        const u = o.turn + clock * o.speed, k = (o.at + clock * 0.12) % 1, R = radiusNow() * BOW.arrowThick * o.far * (1 + 0.3 * Math.sin(u * 0.7));
         square(axis); a.copy(tail).addScaledVector(axis, k * length).addScaledVector(e1, Math.cos(u) * R).addScaledVector(e2, Math.sin(u) * R);
         drops.mesh.setMatrixAt(j, matrix.compose(a, camQ, scale.setScalar(o.size * Math.min(1, level * 2)))); drops.fade.array[j] = 0.9;
       }
