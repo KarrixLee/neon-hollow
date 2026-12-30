@@ -42,11 +42,14 @@ export const BOW_HOLD = { ball: v(0.72, 0.2, 0.026), at: v(-0.015, -0.035, -0.4)
 /** The right hand pinching the arrow at the string before the draw. */
 export const ARROW_NOCK = { at: v(0.12, -0.04, -0.32), F: v(-0.72, 0.3, -0.62), P: v(-0.5, -0.55, 0.67), curl: [0.55, 1.15, 1.3, 1.4], spread: 0.02, thumb: 0.35, across: 0.5, rot: v(0, 0, 0) };
 /** At full draw, back by the jaw: the pinch is where this hand's fingertips come. */
+/** Halfway through the draw: the hand goes nock, half, full, each tuned on its own. */
+export const ARROW_HALF = { at: v(0.21, -0.125, -0.235), F: v(-0.77, 0.28, -0.56), P: v(-0.45, -0.52, 0.72), curl: [0.58, 1.22, 1.38, 1.48], spread: -0.005, thumb: 0.38, across: 0.52, rot: v(0, 0, 0) };
 export const ARROW_DRAW = { at: v(0.3, -0.21, -0.15), F: v(-0.82, 0.25, -0.5), P: v(-0.4, -0.5, 0.77), curl: [0.6, 1.3, 1.45, 1.55], spread: -0.03, thumb: 0.4, across: 0.55, rot: v(0, 0, 0) };
 /** The string let go: snapped back and open. */
 /** The flat quick shot (every third tap): the same four, laid over. Tuned on their own. */
 export const BOW_HOLD_FLAT = { ball: v(0.72, 0.2, 0.026), at: v(-0.02, -0.06, -0.32), F: v(0.42, 0.08, -0.9), P: v(0.9, 0.02, 0.43), curl: [1.05, 1.15, 1.22, 1.3], spread: -0.02, thumb: 0.6, across: 0.6, rot: v(0, 0, -95) };
 export const ARROW_NOCK_FLAT = { at: v(0.01, -0.185, -0.08), F: v(-0.72, 0.3, -0.62), P: v(-0.5, -0.55, 0.67), curl: [0.55, 1.15, 1.3, 1.4], spread: 0.02, thumb: 0.35, across: 0.5, rot: v(0, 0, -80) };
+export const ARROW_HALF_FLAT = { at: v(0.105, -0.19, -0.11), F: v(-0.77, 0.28, -0.56), P: v(-0.45, -0.52, 0.72), curl: [0.58, 1.22, 1.38, 1.48], spread: -0.005, thumb: 0.38, across: 0.52, rot: v(0, 0, -80) };
 export const ARROW_DRAW_FLAT = { at: v(0.2, -0.2, -0.14), F: v(-0.82, 0.25, -0.5), P: v(-0.4, -0.5, 0.77), curl: [0.6, 1.3, 1.45, 1.55], spread: -0.03, thumb: 0.4, across: 0.55, rot: v(0, 0, -80) };
 export const BOW_RELEASE_FLAT = { at: v(0.26, -0.2, -0.18), F: v(-0.62, 0.55, -0.56), P: v(-0.6, -0.55, 0.58), curl: [0.05, 0.12, 0.22, 0.3], spread: 0.18, thumb: 0.1, across: 0.1, rot: v(0, 0, -80) };
 export const BOW_RELEASE = { at: v(0.35, -0.2, -0.2), F: v(-0.62, 0.55, -0.56), P: v(-0.6, -0.55, 0.58), curl: [0.05, 0.12, 0.22, 0.3], spread: 0.18, thumb: 0.1, across: 0.1, rot: v(0, 0, 0) };

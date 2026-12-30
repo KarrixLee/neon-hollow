@@ -11,7 +11,7 @@ import { doze } from "./sleep.ts";
 import { CARD, CARD_GRAB, CARD_LEFT, CARD_MOTION, FLOURISH, flourishMarks, flourishSeconds, throwPhase, throwRelease, throwSeconds } from "./cards.ts";
 import { SWORD, swordHand, swordHeld, swordStep } from "./sword.ts";
 import { IDLE_AT, SPARK_IDLE, SPEAR_IDLE, idleHand, stepIdles } from "./idle.ts";
-import { ARROW_DRAW, ARROW_DRAW_FLAT, ARROW_NOCK, ARROW_NOCK_FLAT, BOW, BOW_CARRY, BOW_HOLD, BOW_HOLD_FLAT, BOW_RELEASE, BOW_RELEASE_FLAT, BOW_STATE, fistAt, pinchAt } from "./bow.ts";
+import { ARROW_DRAW, ARROW_DRAW_FLAT, ARROW_HALF, ARROW_HALF_FLAT, ARROW_NOCK, ARROW_NOCK_FLAT, BOW, BOW_CARRY, BOW_HOLD, BOW_HOLD_FLAT, BOW_RELEASE, BOW_RELEASE_FLAT, BOW_STATE, fistAt, pinchAt } from "./bow.ts";
 
 type N = any;
 const hash = hash0 as (x: N) => N;
@@ -422,7 +422,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
             both(BOW_HOLD, BOW_HOLD_FLAT, bowUp * aim); /* The bow arm pushes out against the draw. */ at.z -= BOW.push * smooth(bowDraw) * bowUp * aim; const u = loose < 9 ? loose / 0.045 : 0; at.z -= BOW.kick * (u > 0 ? u * Math.exp(1 - u) : 0) * bowUp;
           } else {
             /* Carried, the bow is the left hand's alone: the right is out of sight until it comes to the string. */ at.y -= 0.6 * bowUp * (1 - aim);
-            both(ARROW_NOCK, ARROW_NOCK_FLAT, bowUp * aim); both(ARROW_DRAW, ARROW_DRAW_FLAT, bowUp * aim * smooth(bowDraw)); both(BOW_RELEASE, BOW_RELEASE_FLAT, bowUp * aim * snapped);
+            both(ARROW_NOCK, ARROW_NOCK_FLAT, bowUp * aim); /* Nock, then half, then full draw. */ both(ARROW_HALF, ARROW_HALF_FLAT, bowUp * aim * smooth(Math.min(1, bowDraw * 2))); both(ARROW_DRAW, ARROW_DRAW_FLAT, bowUp * aim * smooth(Math.max(0, bowDraw * 2 - 1))); both(BOW_RELEASE, BOW_RELEASE_FLAT, bowUp * aim * snapped);
             // Held at the full, the arm shakes with it.
             const shake = 0.0016 * BOW.tremble * clamp01((bowDraw - 0.8) / 0.2) * bowUp; at.x += Math.sin(t * 47) * shake; at.y += Math.sin(t * 53 + 1) * shake;
           }

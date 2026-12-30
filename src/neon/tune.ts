@@ -8,7 +8,7 @@ import { BLUR, GRADE, REFLECT } from "../picture.ts";
 import { world } from "../material.ts";
 import { STUDIO, BRACE, CARD_BACK, CARD_CATCH, CARD_CHEST, CARD_COCK, CARD_FOLLOW, CARD_SWEEP, CARD_FANNED, CARD_THROW, CARD_TOSS, CARD_TWIRL, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, fingerLayer, type Fingers } from "./hands.ts";
 import type { Idle } from "./idle.ts";
-import { ARROW_DRAW, ARROW_DRAW_FLAT, ARROW_FIT, ARROW_NOCK, ARROW_NOCK_FLAT, BOW, BOW_CARRY, BOW_GRIP, BOW_HOLD, BOW_HOLD_FLAT, BOW_RELEASE, BOW_RELEASE_FLAT, BOW_STATE, BOW_TURN } from "./bow.ts";
+import { ARROW_DRAW, ARROW_DRAW_FLAT, ARROW_HALF, ARROW_HALF_FLAT, ARROW_FIT, ARROW_NOCK, ARROW_NOCK_FLAT, BOW, BOW_CARRY, BOW_GRIP, BOW_HOLD, BOW_HOLD_FLAT, BOW_RELEASE, BOW_RELEASE_FLAT, BOW_STATE, BOW_TURN } from "./bow.ts";
 import { BURST, CARD, CARD_FAN, CARD_GRAB, CARD_KEYS, CARD_MOTION, FLOURISH, flourishMarks, throwRelease, throwSeconds } from "./cards.ts";
 import { FX, SPELL } from "./fx.ts";
 import { arrange, clearOfPanel, stopLoop } from "./studio.ts";
@@ -77,10 +77,12 @@ export const POSES: [name: string, title: string, pose: Pose, fields: Field[]][]
   ["arrowFit", "Rain bow: the arrow in the right hand", ARROW_FIT as unknown as Pose, [["nock.pos", "At nock: from the pinch (m)", [-0.3, 0.3, 0.002], XYZ], ["nock.rot", "At nock: rotation (degrees)", [-180, 180, 1], ["Tilt", "Turn", "Roll (round itself)"]], ["full.pos", "At full draw: from the pinch (m)", [-0.3, 0.3, 0.002], XYZ], ["full.rot", "At full draw: rotation (degrees)", [-180, 180, 1], ["Tilt", "Turn", "Roll (round itself)"]]]],
   ["bowHold", "Rain bow: left hand on the grip", BOW_HOLD as unknown as Pose, [["ball", "Where the grip sits in the hand", [[0, 1, 0.01], [0, 1, 0.01], [-0.02, 0.08, 0.002]], ["Wrist→palm", "→Fingertips", "Off palm"]], ROT, BOW_AT("Left wrist"), ...FINGERS, ...DIRECTION]],
   ["arrowNock", "Rain bow: right hand nocking", ARROW_NOCK as unknown as Pose, [ROT, BOW_AT("Right wrist"), ...FINGERS, ...DIRECTION]],
+  ["arrowHalf", "Rain bow: right hand at half draw", ARROW_HALF as unknown as Pose, [ROT, BOW_AT("Right wrist"), ...FINGERS, ...DIRECTION]],
   ["arrowDraw", "Rain bow: right hand at full draw", ARROW_DRAW as unknown as Pose, [ROT, BOW_AT("Right wrist"), ...FINGERS, ...DIRECTION]],
   ["bowRelease", "Rain bow: right hand letting go", BOW_RELEASE as unknown as Pose, [ROT, BOW_AT("Right wrist"), ...FINGERS, ...DIRECTION]],
   ["bowHoldFlat", "Rain bow, flat quick shot: left hand on the grip", BOW_HOLD_FLAT as unknown as Pose, [ROT, BOW_AT("Left wrist"), ...FINGERS, ...DIRECTION]],
   ["arrowNockFlat", "Rain bow, flat quick shot: right hand nocking", ARROW_NOCK_FLAT as unknown as Pose, [ROT, BOW_AT("Right wrist"), ...FINGERS, ...DIRECTION]],
+  ["arrowHalfFlat", "Rain bow, flat quick shot: right hand at half draw", ARROW_HALF_FLAT as unknown as Pose, [ROT, BOW_AT("Right wrist"), ...FINGERS, ...DIRECTION]],
   ["arrowDrawFlat", "Rain bow, flat quick shot: right hand at full draw", ARROW_DRAW_FLAT as unknown as Pose, [ROT, BOW_AT("Right wrist"), ...FINGERS, ...DIRECTION]],
   ["bowReleaseFlat", "Rain bow, flat quick shot: right hand letting go", BOW_RELEASE_FLAT as unknown as Pose, [ROT, BOW_AT("Right wrist"), ...FINGERS, ...DIRECTION]],
   ["bowCarry", "Rain bow: carried (walking, running)", BOW_CARRY as unknown as Pose, [BOW_AT("Left wrist, walking"), ["run", "Left wrist, running (camera space, m)", [[-0.6, 0.6, 0.005], [-0.5, 0.3, 0.005], [-1, 0, 0.005]], XYZ], ["swing", "Walking: swing up and down (m)", [0, 0.1, 0.001]]]],
