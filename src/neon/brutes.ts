@@ -584,6 +584,13 @@ export async function brutes(town: Town): Promise<System> {
   };
 
   return {
+    /** The sparks, rings, afterimages and smears; the brutes themselves stay. */
+    clear() {
+      for (const m of images) { m.live = false; m.group.visible = false; }
+      for (let i = 0; i < SPARKS; i++) { sparks[i].life = 0; sparkMesh.setMatrixAt(i, none); } sparkMesh.instanceMatrix.needsUpdate = true;
+      for (const r of rings) { r.age = 1; r.level.value = 0; r.mesh.visible = false; }
+      for (const g of list) { g.born.fill(-9); if (g.busy) drawTrail(g); }
+    },
     update(dt: number, _game: Game) {
       if (warm > 0) warming();
       if (dt <= 0) return;

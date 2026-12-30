@@ -132,6 +132,13 @@ export async function hud(town: Town): Promise<System> {
   }
 
   return {
+    /** Warnings, shakes and curse chips that are mid-way. */
+    clear() {
+      for (const a of root.getAnimations({ subtree: true })) if (!(a as CSSAnimation).animationName) a.cancel();
+      for (const chip of chips) { chip.on = false; chip.left = -1; chip.el.classList.remove("h-on"); }
+      for (const el of swaying) el.style.translate = el.style.rotate = ""; swayed = false;
+      shaken = false; amount = 0; dashing = false; jolt.style.transform = jolt.style.opacity = ""; root.style.removeProperty("--hud-split"); root.classList.remove("h-hurt");
+    },
     update(dt, game) {
       // Out of the way of the pause menu and the tuning panel.
       panel ??= document.getElementById("tune");

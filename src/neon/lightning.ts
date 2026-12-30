@@ -285,6 +285,18 @@ export async function lightning(town: Town): Promise<System> {
   /* For testing. */ (globalThis as any).NEON_BREAK = { things, aim, fx, breakUp, own, strike };
   const e = new THREE.Euler(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), m3 = new THREE.Matrix4();
   return {
+    clear() {
+      shots.length = 0; soon.length = 0; FX.flying = 0; ball.scale.setScalar(1e-4); coin.scale.setScalar(1e-4); arcs.scale.setScalar(1e-4); lastSpark = lastPart = -1; arcCount = 0; step = 0;
+      // A screen that was flickering from a knock comes back.
+      for (const [b] of knocks) { const a = b.mesh?.geometry.attributes.board as THREE.BufferAttribute | undefined; if (a && !b.broken) { for (let i = 0; i < 4; i++) a.setW(b.first + i, 1); a.needsUpdate = true; } }
+      // What was struck stands still and unlit; what flew off it is taken away.
+      for (const o of things) {
+        o.glow.value = o.heat.value = 0; o.bounce = o.bounceV = o.rock = o.rockV = o.shake = o.fountain = 0; o.shoveV.set(0, 0, 0);
+        for (const k of o.chunks) { scene.remove(k.mesh); if (k.mesh.geometry !== BIT) k.mesh.geometry.dispose(); }
+        o.chunks.length = 0;
+      }
+      fx.clear();
+    },
     update(dt: number, _g: Game) {
       clock += dt;
       if (warming > 0) { warming -= dt || 0.016; if (warming <= 0) camera.remove(warmer); }

@@ -164,6 +164,13 @@ export class Effects {
     const c = Math.cos(turn) * s, n = Math.sin(turn) * s, { A, B, C, D } = this; Q.quad(A.set(p.x - c + n, p.y, p.z - n - c), B.set(p.x + c + n, p.y, p.z + n - c), C.set(p.x + c - n, p.y, p.z + n + c), D.set(p.x - c - n, p.y, p.z - n + c), r, g, b, a);
   }
 
+  /** Everything that is under way is gone, and the scorch marks with it. */
+  clear() {
+    for (const list of [this.bits, this.boltList, this.ringList, this.marks, this.fires, this.inflow, this.gatherRings]) list.length = 0;
+    this.gatherLevel = 0; this.glitch = 0; this.blastAge = 9; for (const l of [this.flash, this.blast, ...this.fireLights]) l.intensity = 0;
+    for (const q of [this.bolts, this.sparks, this.fireballs, this.smoke, this.shards, this.rings, this.flames, this.scorch]) { q.begin(); q.end(); }
+  }
+
   update(dt: number) {
     const eye = this.camera.position, ground = this.ground; this.clock += dt; const t = this.clock;
     this.flash.intensity *= Math.exp(-dt * 16); this.blast.intensity *= Math.exp(-dt * 6);

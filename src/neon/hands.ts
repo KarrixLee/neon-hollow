@@ -7,6 +7,7 @@ import { abs, dot, float, floor, fract, hash as hash0, mix, normalView, normaliz
 import type { Game, System } from "./game.ts";
 import { FX, SPELL } from "./fx.ts";
 import { WARP } from "../picture.ts";
+import { doze } from "./sleep.ts";
 import { CARD, CARD_GRAB, CARD_LEFT, CARD_MOTION, FLOURISH, flourishMarks, flourishSeconds, throwPhase, throwRelease, throwSeconds } from "./cards.ts";
 import { SWORD, swordHand, swordHeld, swordStep } from "./sword.ts";
 import { IDLE_AT, SPARK_IDLE, SPEAR_IDLE, idleHand, stepIdles } from "./idle.ts";
@@ -243,13 +244,11 @@ export async function hands(scene: THREE.Scene): Promise<System> {
   const [L, R] = await loadHands();
   // They go with the camera: a group that is given the camera's matrix every frame.
   const view = new THREE.Group(); view.matrixAutoUpdate = false; view.add(L.group, R.group); scene.add(view);
-  /* With the plain backdrop the city, its rain and everything else in the world are not drawn at all, so that tuning runs light: only the hands and what they hold (the cards and spear, drawn from 990 on). Each frame, since others show their things again; and all put back as they were when it is turned off. */
-  const hidden = new Set<THREE.Object3D>(); let studioWas = false;
-  const studioScene = (g: Game) => { const drops = (g.town as any).drops as THREE.Mesh | undefined;
-    if (STUDIO.on) { for (const c of scene.children) if (c !== view && c.visible && c.renderOrder < 990 && !(c as THREE.Light).isLight) { c.visible = false; hidden.add(c); } if (drops) (drops.material as THREE.Material).visible = false; studioWas = true; }
-    else if (studioWas) { for (const c of hidden) c.visible = true; hidden.clear(); if (drops) (drops.material as THREE.Material).visible = true; studioWas = false; } };
+  /* With the plain backdrop the city, its rain and everything else in the world are not drawn at all, so that tuning runs light: only the hands and what they hold (the cards and spear, drawn from 990 on). After the systems have run, for that picture only (sleep.ts): what its owner has put away in the meantime stays away. In the studio (?studio) there is no city, and every effect is seen. */
+  FX.frame.push(() => { if (!game) return; const drops = (game.town as any).drops as THREE.Mesh | undefined; if (drops) (drops.material as THREE.Material).visible = !STUDIO.on;
+    if (STUDIO.on && !game.town.studio) for (const c of scene.children) if (c !== view && c.visible && c.renderOrder < 990 && !(c as THREE.Light).isLight) doze(c); });
   // The plain backdrop: dark blue, lighter towards the top, with a faint grid of 10 cm and 50 cm to judge angles by. It goes with the eye, 1.2 m in front: behind the hands, before the street.
-  const studio = new THREE.MeshBasicNodeMaterial({ fog: false }), sp: N = positionLocal, line = (k: number, w: number): N => { const g: N = (fract as any)(sp.xy.mul(k)).sub(0.5).abs(); return smoothstep(0.5 - w, 0.5, g.x.max(g.y)); };
+  const studio = new THREE.MeshBasicNodeMaterial({ fog: false, /* What a spell throws past 1.2 m is still seen. */ depthWrite: false }), sp: N = positionLocal, line = (k: number, w: number): N => { const g: N = (fract as any)(sp.xy.mul(k)).sub(0.5).abs(); return smoothstep(0.5 - w, 0.5, g.x.max(g.y)); };
   studio.colorNode = mix(vec3(0.0006, 0.0008, 0.0016), vec3(0.002, 0.0028, 0.005), smoothstep(-1.2, 1.6, sp.y)).add(vec3(0.0015, 0.003, 0.0045).mul(line(10, 0.03))).add(vec3(0.003, 0.006, 0.009).mul(line(2, 0.015)));
   const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(6, 4), studio); backdrop.position.z = -1.2; backdrop.renderOrder = -1; backdrop.frustumCulled = false; backdrop.onBeforeRender = () => {}; backdrop.scale.setScalar(1e-4); view.add(backdrop);
   // What the right hand holds: a charge of light, and sparks round it.
@@ -295,6 +294,12 @@ export async function hands(scene: THREE.Scene): Promise<System> {
 
   return {
     /* Real time: a spell that slows the world does not slow the hands that gather it. */ live: true,
+    clear() {
+      holding = false; charge = held = lastPower = 0; cast = -9; previewAt = 0; PREVIEW.state = ""; FX.charge = 0; TINT.amount = 0; flourishAt = flourishing = 0;
+      dip = dipV = kick = kickV = 0; sway.set(0, 0); swayV.set(0, 0); lagR.ready = lagL.ready = false;
+      for (const s of [SPEAR_IDLE, SPARK_IDLE]) { s.play = false; s.scrub = s.t = -1; s.w = 0; s.next = Math.max(s.next, 6); }
+      orb.visible = sparks.visible = false;
+    },
     update(dt: number, g: Game) {
       if (PREVIEW.state) { const now = performance.now() / 1000; dt = Math.min(0.05, now - (previewAt || now)); previewAt = now; if (PREVIEW.state === "charge") { charge = 1; cast = -9; } else if (PREVIEW.state === "push") { charge = 0; cast = clock + dt - 0.2; lastPower = 1; } else { charge = 0; cast = -9; } } else if (previewAt) { previewAt = 0; charge = 0; cast = -9; }
       game = g; clock += dt; const t = clock; g.camera.updateMatrixWorld();
@@ -436,7 +441,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
         const placed = lag.at.clone().add(v(sway.x, sway.y, 0)).multiply(v(HANDS.apart, 1, HANDS.reach)); if (side > 0) rightAt.copy(placed); place(h, placed, F, P); pose(h, { curl: lag.curl, spread, thumb, across }, lag.extra);
         if (side > 0 && drawn > 0) swordHeld(h, drawn);
       }
-      backdrop.scale.setScalar(STUDIO.on ? 1 : 1e-4); studioScene(g); view.matrix.copy(g.camera.matrixWorld); view.updateMatrixWorld(true);
+      backdrop.scale.setScalar(STUDIO.on ? 1 : 1e-4); view.matrix.copy(g.camera.matrixWorld); view.updateMatrixWorld(true);
       // Where the left fist holds the bow, and where the right hand's thumb and first finger meet (the arrow's nock).
       if (BOW_STATE.up > 0.001) { view.worldToLocal(fistAt(L, HANDS.size.value as number, BOW_STATE.grip)); view.worldToLocal(pinchAt(R, BOW_STATE.nock)); }
       for (const h of [L, R]) { h.own.wrist.value.copy(h.wristRest).applyMatrix4(h.group.matrixWorld); h.own.along.value.copy(h.f).transformDirection(h.group.matrixWorld); h.own.side.value.copy(h.across).transformDirection(h.group.matrixWorld); }

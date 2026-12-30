@@ -817,6 +817,13 @@ export async function sakuraCards(town: Town): Promise<System> {
     preview: (killed: boolean) => { camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize(); const at = v3().copy(eye).addScaledVector(fwd, 7); at.y = floorAt(at.x, at.z) + 1.05; booms.length = 0; burst(at, 1, 1, killed); bloom(7, 1); } };
 
   return {
+    /* The update that follows hides every instance whose state is off. */
+    clear() {
+      pending = undefined; since = 9; rippleAge = 9; glowing = 0; light.intensity = 0; tint = 0; booms.length = 0; flourishing = -1; nextFlourish = rand(4, 7); shownFan = 0; popped = true;
+      for (const s of shots) { s.state = ""; s.count = 0; s.mesh.scale.setScalar(1e-4); }
+      for (const list of [petalList, bitList, dustList, flashList, slashList]) for (const x of list) x.on = false;
+      Object.assign(CARD, { play: false, snap: 0, flourish: 0, part: "", inLeft: false, thrown: 9, scrub: -1, moment: -1, looping: false });
+    },
     update(dt: number, g: Game) {
       // Real time for what is in the hand; `dt` is the world's.
       const now = performance.now(), passed = Math.min(0.1, (now - before) / 1000); before = now;

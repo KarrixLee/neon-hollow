@@ -215,7 +215,7 @@ export async function ghosts(town: Town): Promise<System> {
           mesh.setMatrixAt(first + i, M.compose(m.p, camera.quaternion, S.setScalar(m.size + m.grow * m.age))); mesh.setColorAt(first + i, colour.setRGB(m.r * on, m.g * on, m.b * on));
         }
       },
-      clear() { for (let i = 0; i < count; i++) { all[i].life = 0; mesh.setMatrixAt(first + i, none); } },
+      clear() { for (let i = 0; i < count; i++) { all[i].life = 0; mesh.setMatrixAt(first + i, none); } mesh.instanceMatrix.needsUpdate = true; },
     };
   };
   const glyphs = motes(glyphMesh, HEXERS * AURA, GLYPHS), puffs = motes(puffMesh, 0, PUFFS);
@@ -660,6 +660,12 @@ export async function ghosts(town: Town): Promise<System> {
   };
 
   return {
+    /** What they have thrown and left behind; the ghosts themselves stay (F2's Enemies sends them away). */
+    clear() {
+      for (const g of list) if (g.busy) { uncast(g); g.next = Math.max(g.next, rand(1.5, 3)); g.look.charge = 0; }
+      for (const o of orbs) freeOrb(o); for (const o of hexOrbs) freeHex(o); for (const m of images) { m.live = false; m.group.visible = false; } for (const c of clouds) { c.live = false; c.disc.visible = false; c.level.value = 0; }
+      glyphs.clear(); puffs.clear(); for (let i = 0; i < BARS; i++) { bars[i].life = 0; barMesh.setMatrixAt(i, none); } barMesh.instanceMatrix.needsUpdate = true; fx.clear();
+    },
     update(dt: number, _game: Game) {
       // For the first pictures every body stands before the eye, unseen, so that its shaders are made before the first ghost.
       if (warm > 0) {
