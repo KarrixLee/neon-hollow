@@ -119,6 +119,7 @@ const rush = () => (1 - Math.exp(-dash.age * 45)) * Math.exp(-Math.max(0, dash.a
 const curse = { poison: 0, slow: 0, dizzy: 0, clock: 0 };
 /** A shove (KNOCK): how fast it was a frame ago, to know a new one, and the throw of the head it gives: how far, and how long since. */
 const shove = { speed: 0, tip: 0, age: 9 };
+/** When the last long frame was (native log). */ let lastHitch = 0;
 /** Carries the player off as a blow has shoved them, in short steps so that no wall is passed through; it dies away fast. */
 function shoved(dt: number) {
   shove.age += dt; if (dt <= 0) return;
@@ -247,6 +248,7 @@ town.renderer.setAnimationLoop((time: number) => {
     void (town.renderer.backend as any).device?.queue?.onSubmittedWorkDone?.();
   }
   // A burst of effects is not the scene: the detail is not changed for it (a change of detail costs the city a stall the first time).
+  /* Native: a long frame is written to the log, with what the city was doing, to find the stalls. */ if ((globalThis as any).ThreeRT && ready && took > 80) { const r: any = town.report, st: any = (town as any).store?.stats ?? {}; console.log(`hitch ${took.toFixed(0)} ms, ${((now - lastHitch) / 1000).toFixed(1)} s since the last: ` + JSON.stringify({ loading: st.loading, queued: st.queued, resident: st.resident, behind: r.behind, pressure: r.pressure, memory: r.memory, near: r.near, close: r.close, missing: r.missing, waiting: r.waiting, unlit: r.unlit, gpu: r.gpu, why: r.why, effects: FX.busy > 0 })); lastHitch = now; }
   FX.busy = Math.max(0, FX.busy - dt); if (ready) { if (FX.busy <= 0) pace.frame(took); sum += took; count++; }
   if (ready && now - since > 500 && stats && !stats.hasAttribute("hidden")) { const r = town.report; stats.textContent = `${(1000 * count / sum).toFixed(0)} fps · ${(sum / count).toFixed(1)} ms\n${(r.triangles / 1e6).toFixed(1)} M triangles · streaming ${r.waiting + r.missing + r.behind}`; since = now; sum = count = 0; }
 });
