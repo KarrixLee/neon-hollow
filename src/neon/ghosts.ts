@@ -135,7 +135,7 @@ export async function ghosts(town: Town): Promise<System> {
   };
   const orbLevel: N = uniform(1).onObjectUpdate(({ object }: any) => object?.userData?.level?.value ?? 0);
   /** Flat light of one colour, as strong as the object's level says: shards, lines, rings. */
-  const flat = (r: number, g: number, b: number) => { const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }); m.colorNode = (vec3 as N)(r, g, b); m.opacityNode = orbLevel; return m; };
+  const flat = (r: number, g: number, b: number) => { const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide, forceSinglePass: true }); m.colorNode = (vec3 as N)(r, g, b); m.opacityNode = orbLevel; return m; };
   const ball = new THREE.SphereGeometry(1, 16, 12), shard = new THREE.OctahedronGeometry(1, 0), loop = new THREE.RingGeometry(0.86, 1, 6), rod = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
   const coreMat = glowing(5, 0.7, 1.1, 0.5, orbLevel), haloMat = glowing(1.3, 0.008, 0.2, 2.4, orbLevel), eyeMat = glowing(7, 0.08, 0.05, 0.5, orbLevel), glintMat = glowing(1.2, 0.0, 0.01, 2.6, orbLevel);
   const crossMat = flat(2.6, 0.04, 0.55), trailMat = flat(1.7, 0.015, 0.3), lineMat = flat(2.2, 0.02, 0.2), ringMat = flat(2.4, 0.02, 0.5);
@@ -144,7 +144,7 @@ export async function ghosts(town: Town): Promise<System> {
   const lit = (geometry: THREE.BufferGeometry, material: THREE.Material, order: number, level: { value: number }, parent: THREE.Object3D = scene) => { const m = extra(new THREE.Mesh(geometry, material), order); m.userData.level = level; m.frustumCulled = false; parent.add(m); return m; };
 
   // Static: little bars of red light that jump about. One draw for all of them.
-  const barMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }); barMat.colorNode = (vec3 as N)(1, 1, 1);
+  const barMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide, forceSinglePass: true }); barMat.colorNode = (vec3 as N)(1, 1, 1);
   const barMesh = extra(new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), barMat, BARS), 13) as THREE.InstancedMesh; barMesh.frustumCulled = false; scene.add(barMesh);
   const bars: Bar[] = Array.from({ length: BARS }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), age: 1, life: 0, w: 0, h: 0, r: 0, g: 0, b: 0 }));
   const M = new THREE.Matrix4(), S = new THREE.Vector3(), J = new THREE.Vector3(), none = new THREE.Matrix4().makeScale(0, 0, 0), colour = new THREE.Color();
@@ -182,12 +182,12 @@ export async function ghosts(town: Town): Promise<System> {
   })();
   const glyphGeometry = new THREE.PlaneGeometry(1, 1), glyphCount = HEXERS * AURA + GLYPHS;
   glyphGeometry.setAttribute("cell", new THREE.InstancedBufferAttribute(Float32Array.from({ length: glyphCount }, () => Math.floor(Math.random() * 16)), 1));
-  const glyphMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
+  const glyphMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide, forceSinglePass: true });
   {
     const c: N = attribute("cell", "float"), column: N = c.sub(floor(c.div(4)).mul(4)), row: N = floor(c.div(4));
     glyphMat.colorNode = (vec3 as N)(1, 1, 1); glyphMat.opacityNode = (texture(script, uv().add((vec2 as N)(column, row)).mul(0.25)) as N).r;
   }
-  const puffMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
+  const puffMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide, forceSinglePass: true });
   {
     const round: N = uv().sub(0.5).length().mul(2), n: N = noise(uv().mul(0.6).add((vec2 as N)(t.mul(0.03), t.mul(-0.05))), "r");
     // Fading as it comes to the eye, so that standing in it does not blank the picture.
@@ -231,7 +231,7 @@ export async function ghosts(town: Town): Promise<System> {
     lit(ball, hexCoreMat, 12, level, group).scale.setScalar(0.13); lit(ball, hexHaloMat, 12, level, group).scale.setScalar(0.42); group.visible = false; scene.add(group);
     return { group, level, v: new THREE.Vector3(), age: 0, live: false, held: false };
   });
-  const poolMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
+  const poolMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide, forceSinglePass: true });
   {
     const round: N = uv().sub(0.5).length().mul(2), a: N = noise(uv().mul(1.4).add((vec2 as N)(t.mul(0.05), 0)), "g"), b: N = noise(uv().mul(2.6).sub((vec2 as N)(0, t.mul(0.09))), "b");
     const veins: N = pow(float(1).sub(abs(a.add(b.mul(0.6)))).clamp(0, 1), 5), lip: N = smoothstep(0.7, 0.9, round.add(a.mul(0.2))).mul(float(1).sub(smoothstep(0.9, 1, round.add(a.mul(0.2)))));

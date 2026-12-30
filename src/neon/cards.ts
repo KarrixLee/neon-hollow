@@ -237,7 +237,7 @@ const failingAt = (age: number, life: number, long: number) => { const l = Math.
 /** Instances, each with four numbers of its own (`aData`: strength, how far into failing, seed, heat). */
 function pool(geometry: THREE.BufferGeometry, most: number, material: (data: N) => { color: N; opacity: N }, order: number, additive = true) {
   const data = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4).setUsage(THREE.DynamicDrawUsage); geometry.setAttribute("aData", data);
-  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, fog: false, side: THREE.DoubleSide });
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, fog: false, side: THREE.DoubleSide, /* Added light is the same in any order: one draw, not back then front. */ forceSinglePass: additive });
   const { color, opacity } = material(attribute("aData", "vec4")); m.colorNode = color; m.opacityNode = opacity;
   const mesh = plain(new THREE.InstancedMesh(geometry, m, most), order); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const zero = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < most; i++) mesh.setMatrixAt(i, zero);

@@ -16,6 +16,7 @@ import { sakuraCards } from "./cards.ts";
 import { sword } from "./sword.ts";
 import { brutes } from "./brutes.ts";
 import { tune } from "./tune.ts";
+import { rest, wake } from "./sleep.ts";
 
 /** Something of the game that runs every frame: spells, ghosts, effects. */
 export type System = { update(dt: number, game: Game): void; /** Runs on real time, not the world's, which a hit or a slow spell slows: the hands, the HUD. */ live?: boolean };
@@ -207,10 +208,10 @@ town.renderer.setAnimationLoop((time: number) => {
   if (start && !startPressed && ready) pause(!game.paused); startPressed = start; if (game.paused && ready && pad?.buttons[0]?.pressed) pause(false);
   const live = ready && !game.paused ? dt : 0;
   /* A hit stops the world (not the eye) for a moment; a spell that gathers slows it. */ slow += (Math.min(0.95, FX.slow) - slow) * (1 - Math.exp(-live * 20)); const world = (FX.stop > 0 ? live * 0.07 : live) * (1 - slow); FX.stop = Math.max(0, FX.stop - live);
-  move(live); around(); for (const s of systems) s.update(s.live ? live : world, game); INSPECT.want = false; feel(live);
+  move(live); around(); wake(); for (const s of systems) s.update(s.live ? live : world, game); INSPECT.want = false; feel(live);
   // A dash's punch in the field of view, over what the hands have set, for this picture only.
   const fov = camera.fov, punch = DASH.fov * rush() - 6 * curse.slow /* slowed, the view narrows */ + (FX.recoil.age < 0.6 ? (2 + 6 * FX.recoil.power) * (1 - Math.exp(-FX.recoil.age * 60)) * Math.exp(-FX.recoil.age * 10) : 0) + (FX.punch.age < 0.4 ? FX.punch.fov * (1 - Math.exp(-FX.punch.age * 80)) * Math.exp(-FX.punch.age * 13) * 1.4 : 0); FX.punch.age += live; if (Math.abs(punch) > 0.01) { camera.fov = fov + punch; camera.updateProjectionMatrix(); }
-  for (const f of FX.frame) f();
+  for (const f of FX.frame) f(); if (ready) rest(town.scene);
   town.frame(dt, ready ? 2.5 : 30); if (Math.abs(punch) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (!ready && f > 8 && (town.there || now - opened > 90000)) {
     ready = true; town.complete(); $("#wait")?.setAttribute("hidden", ""); pause(true); console.log(`ready after ${((now - opened) / 1000).toFixed(1)} s`);
