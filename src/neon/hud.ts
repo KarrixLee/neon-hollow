@@ -158,7 +158,7 @@ export async function hud(town: Town): Promise<System> {
       for (const t of TARGETS) {
         if (!t.alive) continue;
         living++; seen.add(t);
-        if (!wrapped.has(t)) { wrapped.add(t); const struck = t.struck; t.struck = (power, at, from) => { hitAt.set(t, performance.now()); struck.call(t, power, at, from); }; }
+        if (!wrapped.has(t)) { wrapped.add(t); const struck = t.struck; t.struck = (power, at, from, how) => { hitAt.set(t, performance.now()); struck.call(t, power, at, from, how); }; }
       }
       for (const t of seen) if (!t.alive) {
         seen.delete(t);

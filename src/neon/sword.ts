@@ -49,6 +49,8 @@ export const SWORD_CHARGE = { pose: key([0.135, -0.14, -0.19], [22, 48, 0]), end
 /** Seconds: into the cut's start, the beat held there, the swing, the recoil past its end, the cooldown before the next cut
  *  (from the swing's end) and the way back; how long a combo waits; the release's swing and hold; the trail; the lunge (m). */
 export const SWORD_TIMING = { windup: 0.15, beat: 0.1, swing: 0.065, follow: 0.26, cooldown: 0.5, settle: 0.6, combo: 1, release: 0.06, releaseHold: 0.32, trail: 0.16, lunge: 1.5 };
+/** Which cut of the three (0 to 2) is landing, for whoever it lands on. */
+export const SWORD_HIT = { index: 0 };
 /** The weight of a cut: the world's stop on a hit (s), the eye's nudge (degrees), the smear's width and the warped air. */
 export const SWORD_FEEL = { hitStop: 0.07, nudge: 2.6, smear: 1, warp: 1, /** How long the air a cut warped stays warped (s), well after its smear is gone. */ air: 0.6 };
 /** The world cut of a full release: how many cuts to each enemy (4 to 7), how many enemies (to 4), how wide the burst of
@@ -518,11 +520,12 @@ export async function sword(town: Town): Promise<System> {
     if (SWORD.preview || SWORD.frozen) return;
     camera.getWorldDirection(dir); const flat = Math.hypot(dir.x, dir.z) || 1, fx = dir.x / flat, fz = dir.z / flat;
     let struck = false, killed = false, near = Infinity;
+    SWORD_HIT.index = index;
     for (const t of TARGETS.slice()) {
       if (!t.alive) continue; const dx = t.at.x - eye.x, dz = t.at.z - eye.z, d = Math.hypot(dx, dz);
       if (d - t.reach * 0.5 > 3 || Math.abs(t.at.y - eye.y) > 2.2 || (d > 0.6 && (dx * fx + dz * fz) / d < 0.5)) continue;
       const at = t.at.clone(); at.x -= dx / (d || 1) * 0.35; at.z -= dz / (d || 1) * 0.35; at.y += rand(-0.2, 0.3);
-      t.struck(0.25, at, eye.clone()); if (!t.alive) killed = true; sparks(at, 44, 6.5); burstRing(at); struck = true; near = Math.min(near, d);
+      t.struck(0.25, at, eye.clone(), "melee"); if (!t.alive) killed = true; sparks(at, 44, 6.5); burstRing(at); struck = true; near = Math.min(near, d);
       hit(eye, at, 0.5, SWORD_FEEL.hitStop, 10); flash = Math.max(flash, 70); light.position.copy(at);
     }
     // And what of the street is within its reach.
@@ -669,7 +672,7 @@ export async function sword(town: Town): Promise<System> {
         if (!k.alive) continue; b.subVectors(k.at, s.from); const on = Math.min(long, Math.max(0, b.dot(way))); b.addScaledVector(way, -on);
         if (b.length() > 0.6 + k.reach * 0.5) continue;
         const at = v3().copy(s.from).addScaledVector(way, on);
-        sparks(at, 14, 6); k.bind?.(1.2, eye); k.struck(0.3, at, eye.clone()); hit(eye, at, 0.18, 0.02, 25);
+        sparks(at, 14, 6); k.bind?.(1.2, eye); k.struck(0.3, at, eye.clone(), "blast"); hit(eye, at, 0.18, 0.02, 25);
       }
     }
   }
@@ -726,7 +729,7 @@ export async function sword(town: Town): Promise<System> {
       glass.fell = true; let any = false;
       for (const k of TARGETS.slice()) {
         if (!k.alive || !glass.at.some((at, i) => i < glass.bursts && at.distanceTo(k.at) < G.size / 2 + k.reach * 0.5)) continue;
-        const at = k.at.clone(); sparks(at, 40, 7); burstRing(at); any = true; k.struck(1, at, eye.clone()); hit(eye, at, 0.5, 0.06, 30);
+        const at = k.at.clone(); sparks(at, 40, 7); burstRing(at); any = true; k.struck(1, at, eye.clone(), "blast"); hit(eye, at, 0.5, 0.06, 30);
       }
       if (any) impact(4, undefined, 1);
       swordClank();
@@ -872,7 +875,7 @@ export async function sword(town: Town): Promise<System> {
         if (dt > 0) for (const t of TARGETS.slice()) {
           if (!t.alive || w.struck.has(t)) continue; a.subVectors(t.at, from); const along = a.dot(w.dir); if (along < -0.8 || along > step_ + 0.8) continue;
           a.addScaledVector(w.dir, -along); if (a.length() > half + t.reach) continue;
-          w.struck.add(t); const at = t.at.clone(); t.struck(w.power, at, eye.clone()); sparks(at, 30 + Math.round(30 * w.power), 7); burstRing(at); swordClank();
+          w.struck.add(t); const at = t.at.clone(); t.struck(w.power, at, eye.clone(), "blast"); sparks(at, 30 + Math.round(30 * w.power), 7); burstRing(at); swordClank();
           hit(eye, at, 0.35 + 0.35 * w.power, 0.03 + 0.04 * w.power, 25); flash = Math.max(flash, 160);
           if (w.power >= 0.99) { b.copy(at).project(camera); impact(3, new THREE.Vector2((b.x + 1) / 2, (1 - b.y) / 2)); }
         }

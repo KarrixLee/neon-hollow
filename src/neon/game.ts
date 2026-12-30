@@ -16,6 +16,7 @@ import { hud } from "./hud.ts";
 import { sakuraCards } from "./cards.ts";
 import { sword } from "./sword.ts";
 import { brutes } from "./brutes.ts";
+import { tanks } from "./tanks.ts";
 import { tune } from "./tune.ts";
 import { stepLoop } from "./studio.ts";
 import { rest, wake } from "./sleep.ts";
@@ -55,6 +56,7 @@ const { camera, net, city } = town, canvas = town.renderer.domElement, looks = t
 /* Rain Spear, the second spell. */ rainSpear(town).then(s => systems.push(s), e => console.warn("no rain spear:", e));
 /* The ghosts. */ ghosts(town).then(s => { systems.push(s); if (studio) (globalThis as any).NEON_GHOSTS.clear(); }, e => console.warn("no ghosts:", e));
 /* The brutes, who fight up close. */ brutes(town).then(s => { systems.push(s); if (studio) (globalThis as any).NEON_BRUTES.clear(); }, e => console.warn("no brutes:", e));
+/* The Shutter Hulk, the tank. */ tanks(town).then(s => { systems.push(s); if (studio) (globalThis as any).NEON_TANKS.clear(); }, e => console.warn("no tanks:", e));
 /* Sakura Cards, the third spell. */ sakuraCards(town).then(s => systems.push(s), e => console.warn("no sakura cards:", e));
 /* Spirit Blade, the fourth spell. */ sword(town).then(s => systems.push(s), e => console.warn("no sword:", e));
 /* The heads-up display. */ hud(town).then(s => systems.push(s), e => console.warn("no hud:", e));
