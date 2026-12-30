@@ -69,9 +69,9 @@ const game: Game = { town, camera, at, heading, tilt, paused: true };
 let slow = 0;
 
 /** The dash (Q, or a pad's B): `far` metres in `time` seconds the way one walks, or ahead; once in the air till one lands. It runs on real time. */
-const DASH = { far: 11, time: 0.3, cooldown: 1.2, fov: 9, /** The slide it ends in, m/s, which walking then takes back. */ slide: 6, /** Petals a second it sheds. */ petals: 260 };
+const DASH = { far: 11, time: 0.3, /** Dashes held in store, each coming back over the cooldown, one after the other. */ charges: 2, cooldown: 1.2, fov: 9, /** The slide it ends in, m/s, which walking then takes back. */ slide: 6, /** Petals a second it sheds. */ petals: 260 };
 const petalAt = new THREE.Vector3(), petalDir = new THREE.Vector3();
-const dash = { wanted: false, pad: false, left: 0, age: 9, cool: 0, air: false, x: 0, z: 0 };
+const dash = { wanted: false, pad: false, left: 0, age: 9, stock: 2, air: 0, x: 0, z: 0 };
 let noise: AudioContext | undefined;
 /** A short rush of air. */
 function whoosh() {
@@ -85,14 +85,15 @@ function whoosh() {
 }
 /** Starts a dash if one is wanted and may be had, and carries one on, in short steps so that no wall is passed through. True while it has the feet. */
 function dashing(dt: number, x: number, z: number, stands: boolean) {
-  if (stands) dash.air = false;
-  dash.cool = Math.max(0, dash.cool - dt); dash.age += dt;
-  if (dash.wanted && dt > 0 && dash.cool <= 0 && (stands || !dash.air)) {
+  if (stands) dash.air = 0;
+  dash.stock = Math.min(DASH.charges, dash.stock + dt / DASH.cooldown); dash.age += dt;
+  /* Two in a row: the second may start as the first drags to its stop; off the ground, as many as are in store. */
+  if (dash.wanted && dt > 0 && dash.stock >= 1 && dash.left < DASH.time * 0.35 && (stands || dash.air < DASH.charges)) {
     const n = Math.hypot(x, z); dash.x = n > 0.2 ? x / n : Math.cos(heading); dash.z = n > 0.2 ? z / n : Math.sin(heading);
-    dash.left = DASH.time; dash.age = 0; dash.cool = DASH.cooldown; dash.air = !stands; whoosh();
+    dash.left = DASH.time; dash.age = 0; dash.stock -= 1; if (!stands) dash.air++; whoosh();
   }
   if (dt > 0) dash.wanted = false;
-  FX.dash.ready = 1 - dash.cool / DASH.cooldown;
+  FX.dash.ready = Math.min(1, dash.stock); FX.dash.stock = dash.stock; FX.dash.charges = DASH.charges;
   const busy = dash.left > 0;
   if (busy) {
     /* Most of the way at once, then a drag into the stop. */ const gone = (left: number) => 1 - (left / DASH.time) ** 3, was = gone(dash.left); dash.left = Math.max(0, dash.left - dt); const far = DASH.far * (gone(dash.left) - was), n = Math.max(1, Math.ceil(far / 0.2));
@@ -189,7 +190,7 @@ async function play() { try { await canvas.requestPointerLock(); pause(false); }
 document.addEventListener("pointerlockchange", () => { if (document.pointerLockElement !== canvas && ready) pause(true); });
 addEventListener("blur", () => { if (ready) pause(true); });
 $("#resume")?.addEventListener("click", () => void play());
-$("#restart")?.addEventListener("click", () => { at.set(ARENA.eye.x, floor(ARENA.eye.x, ARENA.eye.z) + 1.64, ARENA.eye.z); vel.set(0, 0, 0); heading = Math.atan2(ARENA.look.z - ARENA.eye.z, ARENA.look.x - ARENA.eye.x); tilt = 0; dash.left = dash.cool = 0; AFFLICT.poison = AFFLICT.slow = AFFLICT.dizzy = 0; KNOCK.set(0, 0, 0); void play(); });
+$("#restart")?.addEventListener("click", () => { at.set(ARENA.eye.x, floor(ARENA.eye.x, ARENA.eye.z) + 1.64, ARENA.eye.z); vel.set(0, 0, 0); heading = Math.atan2(ARENA.look.z - ARENA.eye.z, ARENA.look.x - ARENA.eye.x); tilt = 0; dash.left = 0; dash.stock = DASH.charges; AFFLICT.poison = AFFLICT.slow = AFFLICT.dizzy = 0; KNOCK.set(0, 0, 0); void play(); });
 const slider = $("#sensitivity") as HTMLInputElement | null; if (slider) { slider.value = String(sensitivity); slider.addEventListener("input", () => localStorage.setItem("neon.sensitivity", slider.value)); }
 canvas.addEventListener("click", () => { if (game.paused && ready) void play(); });
 addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat && !game.paused) INSPECT.want = true; if (e.code === "Space") e.preventDefault(); if (e.code === "F2") { e.preventDefault(); looks.toggle(); if (!game.paused) { pause(true); void document.exitPointerLock?.(); } return; } if (game.paused) return; down.add(e.code); if (e.code === "KeyQ" && !e.repeat) dash.wanted = true; if (e.code === "KeyH") $("#stats")?.toggleAttribute("hidden"); });

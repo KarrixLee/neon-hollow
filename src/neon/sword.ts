@@ -45,7 +45,7 @@ export const SWORD_CUTS = [
   { from: key([0.187, -0.101, -0.28], [2, 100, 0]), to: key([-0.078, -0.315, -0.312], [12, -102, 0]), bow: 39 },
 ];
 /** Gathering: drawn back up to the right (between hasso and waki-gamae, so that the blade stays in sight); and where the release ends. */
-export const SWORD_CHARGE = { pose: key([0.125, -0.14, -0.351], [22, 48, 0]), end: key([-0.101, -0.148, -0.328], [44, -106, 0]), bow: 58 };
+export const SWORD_CHARGE = { pose: key([0.11, -0.175, -0.295], [-1, 55, 30]), end: key([-0.101, -0.148, -0.328], [44, -106, 0]), bow: 58 };
 /** Seconds: into the cut's start, the beat held there, the swing, the recoil past its end, the cooldown before the next cut
  *  (from the swing's end) and the way back; how long a combo waits; the release's swing and hold; the trail; the lunge (m). */
 export const SWORD_TIMING = { windup: 0.15, beat: 0.1, swing: 0.065, follow: 0.26, cooldown: 0.5, settle: 0.6, combo: 1, release: 0.06, releaseHold: 0.32, trail: 0.16, lunge: 1.5 };

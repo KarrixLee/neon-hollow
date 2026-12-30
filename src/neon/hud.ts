@@ -46,7 +46,7 @@ export async function hud(town: Town): Promise<System> {
       </div>
       <div class="h-status">${STATUS.map(([id, jp, name]) => `<div class="h-chip h-${id}"><b>${jp}</b><div><span>${name}</span><u><i></i></u></div></div>`).join("")}</div>
       <div class="h-bar">
-        <div class="h-dash"><kbd>Q</kbd><div><b>瞬身</b><span>DASH</span></div><div class="h-cells"><i></i></div></div>
+        <div class="h-dash"><kbd>Q</kbd><div><b>瞬身</b><span>DASH</span></div><div class="h-cells"><u><i></i></u><u><i></i></u></div></div>
         <div class="h-spells"></div>
       </div>
     </div>
@@ -58,8 +58,8 @@ export async function hud(town: Town): Promise<System> {
   const q = <T extends Element = HTMLElement>(s: string) => root.querySelector(s) as unknown as T;
   const jolt = q(".h-jolt"), clock = q(".h-clock"), bearing = q(".h-bearing"), alive = q(".h-alive"), dead = q(".h-dead"), threat = q(".h-threat"), state = q(".h-state");
   const sight = q(".h-sight"), arc = q<SVGElement>(".h-charge"), percent = q(".h-read b"), gather = q(".h-read span"), spells = q(".h-spells");
-  const dash = q(".h-dash"), cells = q(".h-cells i"), dashName = q(".h-dash span"), streaks = q(".h-streaks");
-  let ready = 100, dashing = false;
+  const dash = q(".h-dash"), cells = Array.from(root.querySelectorAll<HTMLElement>(".h-cells i")), dashName = q(".h-dash span"), streaks = q(".h-streaks");
+  let ready = 200, dashing = false;
   const arrows = Array.from(root.querySelectorAll<HTMLElement>(".h-arrow")).map(el => ({ el, text: el.lastElementChild as HTMLElement, spin: el.firstElementChild as HTMLElement, on: false, far: -1 }));
   const warns = Array.from(root.querySelectorAll<HTMLElement>(".h-warn"));
   const chips = STATUS.map(([id]) => { const el = q(`.h-${id}`); return { id, el, bar: el.querySelector("i") as HTMLElement, on: false, left: -1 }; });
@@ -170,10 +170,10 @@ export async function hud(town: Town): Promise<System> {
       afflicted(now);
 
       // The dash: its bar refills, flashes as it comes back, and the display streaks while it lasts.
-      const d = (FX as any).dash, full = Math.floor(Math.min(1, Math.max(0, d?.ready ?? 1)) * 100), going = (d?.active ?? 0) > 0;
+      const d = (FX as any).dash, stock = Math.max(0, d?.stock ?? 2), full = Math.floor(stock * 100), going = (d?.active ?? 0) > 0;
       if (full !== ready) {
-        if (full === 100) dash.animate([{ filter: "brightness(4)", transform: "scale(1.18)" }, { filter: "brightness(1)", transform: "none" }], { duration: 420, easing: "ease-out" });
-        ready = full; cells.style.transform = `scaleX(${full / 100})`; dash.classList.toggle("h-cool", full < 100); write(dashName, full < 100 ? "COOLING" : "DASH");
+        if (Math.floor(full / 100) > Math.floor(ready / 100)) dash.animate([{ filter: "brightness(4)", transform: "scale(1.18)" }, { filter: "brightness(1)", transform: "none" }], { duration: 420, easing: "ease-out" });
+        ready = full; cells.forEach((c, i) => { c.style.transform = `scaleX(${Math.min(1, Math.max(0, stock - i))})`; }); dash.classList.toggle("h-cool", full < 100); write(dashName, full < 100 ? "COOLING" : full >= 200 ? "DASH ×2" : "DASH");
       }
       if (going && !dashing) {
         jolt.animate([{ transform: "none" }, { transform: "scale(1.045, 0.985) skewX(-5deg)", opacity: 0.55, offset: 0.25 }, { transform: "scale(1.02) skewX(2deg)", offset: 0.65 }, { transform: "none" }], { duration: 340, easing: "ease-out" });
