@@ -55,7 +55,7 @@ export const SWORD_FEEL = { hitStop: 0.07, nudge: 2.6, smear: 1, warp: 1, /** Ho
  *  cuts is and how far ahead one can be caught (m), the seconds between cuts and after the last before the picture breaks,
  *  how much the space is bent, how far the shards part, seconds they hang, the whole's strength, and how long the scar the
  *  waves leave on the street lasts (s). */
-export const SWORD_GLASS = { cuts: 7, clusters: 4, size: 7, far: 26, stagger: 0.055, linger: 1.4, distort: 1, split: 1, hold: 1.2, strength: 1, scar: 2.2, /** How long each burst's area stays marked on the street (s). */ ground: 6 };
+export const SWORD_GLASS = { cuts: 7, clusters: 4, size: 7, far: 26, stagger: 0.055, linger: 1.4, distort: 1, split: 1, hold: 5, strength: 1, scar: 2.2, /** How long each burst's area stays marked on the street (s). */ ground: 6 };
 
 // ---------------------------------------------------------------- the blade's frame and its motion
 
@@ -721,7 +721,7 @@ export async function sword(town: Town): Promise<System> {
     // The world all but stops from the last cut till the shards fall (the waves have had time to get away).
     if (t > broke - G.linger && t < broke + 0.25) { FX.slow = 0.85; glass.slowing = true; } else if (glass.slowing) { FX.slow = 0; glass.slowing = false; }
     // As the shards fall, what was caught in a burst falls apart.
-    if (!glass.fell && t >= fall) {
+    /* (At the break, not when the shards at last fall: they may hang a long while.) */ if (!glass.fell && t >= broke + 0.25) {
       glass.fell = true; let any = false;
       for (const k of TARGETS.slice()) {
         if (!k.alive || !glass.at.some((at, i) => i < glass.bursts && at.distanceTo(k.at) < G.size / 2 + k.reach * 0.5)) continue;
