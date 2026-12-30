@@ -17,6 +17,7 @@ import { sakuraCards } from "./cards.ts";
 import { sword } from "./sword.ts";
 import { brutes } from "./brutes.ts";
 import { tune } from "./tune.ts";
+import { stepLoop } from "./studio.ts";
 import { rest, wake } from "./sleep.ts";
 
 /** Something of the game that runs every frame: spells, ghosts, effects. */
@@ -230,13 +231,13 @@ const opened = performance.now(), stats = $("#stats");
 const setup = settings({ quality: (share, d) => { town.quality = { share, pixels: options.pixels * (DETAIL[d]?.[1] ?? 1) }; }, fov: f => { camera.fov = f; camera.updateProjectionMatrix(); }, look: looks.look, apply: looks.apply, stats });
 $("#open-settings")?.addEventListener("click", () => setup.toggle());
 town.renderer.setAnimationLoop((time: number) => {
-  const now = performance.now(), took = now - last, dt = Math.min(0.1, Math.max(0, Number.isNaN(meant) ? 0 : time - meant) / 1000); meant = time; last = now; f++;
+  const now = performance.now(), took = now - last, dt = Math.min(0.1, Math.max(0, Number.isNaN(meant) ? 0 : time - meant) / 1000) * FX.speed; meant = time; last = now; f++;
   // A pad's Start pauses and resumes; its bottom button resumes from the menu.
   const pad = navigator.getGamepads?.().find(p => p?.mapping === "standard"), start = !!pad?.buttons[9]?.pressed;
   if (start && !startPressed && ready) pause(!game.paused); startPressed = start; if (game.paused && ready && pad?.buttons[0]?.pressed) pause(false);
   const live = ready && !game.paused ? dt : 0;
   /* A hit stops the world (not the eye) for a moment; a spell that gathers slows it. */ slow += (Math.min(0.95, FX.slow) - slow) * (1 - Math.exp(-live * 20)); const world = (FX.stop > 0 ? live * 0.07 : live) * (1 - slow); FX.stop = Math.max(0, FX.stop - live);
-  move(live); around(); wake(); if (wipe) { wipe = false; clearAll(); } for (const s of systems) s.update(s.live ? live : world, game); INSPECT.want = false; feel(live);
+  move(live); around(); wake(); if (wipe) { wipe = false; clearAll(); } stepLoop(live); for (const s of systems) s.update(s.live ? live : world, game); INSPECT.want = false; feel(live);
   // A dash's punch in the field of view, over what the hands have set, for this picture only.
   const fov = camera.fov, punch = DASH.fov * rush() - 6 * curse.slow /* slowed, the view narrows */ + (FX.recoil.age < 0.6 ? (2 + 6 * FX.recoil.power) * (1 - Math.exp(-FX.recoil.age * 60)) * Math.exp(-FX.recoil.age * 10) : 0) + (FX.punch.age < 0.4 ? FX.punch.fov * (1 - Math.exp(-FX.punch.age * 80)) * Math.exp(-FX.punch.age * 13) * 1.4 : 0); FX.punch.age += live; if (Math.abs(punch) > 0.01) { camera.fov = fov + punch; camera.updateProjectionMatrix(); }
   for (const f of FX.frame) f(); if (ready) rest(town.scene);

@@ -740,7 +740,7 @@ export async function rainSpear(town: Town): Promise<System> {
     },
     update(dt: number, _g: Game) {
       // Real time, for what is on the screen; `dt` is the world's, which the spell itself slows.
-      const now = performance.now(), real = Math.min(0.1, (now - before) / 1000); before = now;
+      const now = performance.now(), real = Math.min(0.1, (now - before) / 1000) * FX.speed; before = now;
       clock += dt; camera.getWorldQuaternion(camQ); palette(SPEAR_GRAB.hue); light.color.copy(GLOW);
       const mine = SPELL.current === ME, frozen = mine && (BOW_STATE.freeze >= 0 || BOW_STATE.freezeLoose >= 0), preview = frozen || (PREVIEW.state === "charge" && mine);
       // The bow runs on real time (the spell slows the world, not the archer); it holds still while the game is paused.

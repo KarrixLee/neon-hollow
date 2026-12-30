@@ -10,7 +10,8 @@ import { STUDIO, BRACE, CARD_BACK, CARD_CATCH, CARD_CHEST, CARD_COCK, CARD_FOLLO
 import type { Idle } from "./idle.ts";
 import { ARROW_DRAW, ARROW_DRAW_FLAT, ARROW_FIT, ARROW_NOCK, ARROW_NOCK_FLAT, BOW, BOW_CARRY, BOW_GRIP, BOW_HOLD, BOW_HOLD_FLAT, BOW_RELEASE, BOW_RELEASE_FLAT, BOW_STATE, BOW_TURN } from "./bow.ts";
 import { BURST, CARD, CARD_FAN, CARD_GRAB, CARD_KEYS, CARD_MOTION, FLOURISH, flourishMarks, throwRelease, throwSeconds } from "./cards.ts";
-import { SPELL } from "./fx.ts";
+import { FX, SPELL } from "./fx.ts";
+import { arrange, clearOfPanel, stopLoop } from "./studio.ts";
 import { SWORD, SWORD_CHARGE, SWORD_CUTS, SWORD_FEEL, SWORD_GLASS, SWORD_GRIP, SWORD_IDLE, SWORD_READY, SWORD_TIMING } from "./sword.ts";
 import { KNUCKLE, SPARK_IDLE, SPEAR_IDLE, TWIRL } from "./idle.ts";
 import type { Town } from "../town.ts";
@@ -191,25 +192,26 @@ export function tune(town: Town) {
   const show = () => { out.textContent = JSON.stringify(look); };
   /* Every slider can be set back from its value: Reset calls these. */ const refresh: (() => void)[] = [];
   const slider = (into: HTMLElement, label: string, [min, max, step]: Range, get: () => number, set: (x: number) => void, tight = false) => {
-    const row = document.createElement("label"), name = document.createElement("span"), input = document.createElement("input"), value = document.createElement("output");
+    const row = document.createElement("label"), name = document.createElement("span"), input = document.createElement("input"), value = document.createElement("input");
     row.className = tight ? "row tight" : "row"; name.textContent = label; name.className = "name";
-    const digits = step >= 1 ? 0 : step < 0.01 ? 3 : 2, put = () => { input.value = String(get()); value.textContent = get().toFixed(digits); };
-    Object.assign(input, { type: "range", min, max, step }); put();
-    input.addEventListener("input", () => { set(Number(input.value)); value.textContent = Number(input.value).toFixed(digits); });
+    const digits = step >= 1 ? 0 : step < 0.01 ? 3 : 2, put = () => { input.value = String(get()); value.value = get().toFixed(digits); };
+    Object.assign(input, { type: "range", min, max, step }); Object.assign(value, { type: "number", className: "value", min, max, step }); put();
+    input.addEventListener("input", () => { set(Number(input.value)); value.value = Number(input.value).toFixed(digits); });
+    /* Typed in: taken on Enter or on leaving the box, kept within the slider's range. */ value.addEventListener("change", () => { const x = value.valueAsNumber; if (Number.isFinite(x)) set(Math.min(max, Math.max(min, x))); put(); });
     row.append(name, value, input); into.append(row); refresh.push(put);
   };
-  const section = (title: string, open = false) => {
-    const box = document.createElement("details"), head = document.createElement("summary"); box.name = "tune"; box.open = open; head.textContent = title; box.append(head); panel.append(box); return box;
+  const section = (title: string, id: string) => {
+    const box = document.createElement("details"), head = document.createElement("summary"); box.name = "tune"; box.dataset.id = id; box.dataset.title = title; head.textContent = title; box.append(head); panel.append(box); return box;
   };
   const button = (label: string, act: (b: HTMLButtonElement) => void) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.addEventListener("click", () => act(b)); return b; };
   const copied = (b: HTMLButtonElement, text: string) => { const was = b.textContent; void navigator.clipboard?.writeText(text).catch(() => {}); b.textContent = "Copied"; setTimeout(() => { b.textContent = was; }, 1200); };
 
-  GROUPS.forEach(([title, keys], i) => {
-    const box = section(title, i === 0);
+  GROUPS.forEach(([title, keys]) => {
+    const box = section(title, "g:" + title);
     for (const k of keys) slider(box, RANGES[k][0], RANGES[k].slice(1) as Range, () => look[k], x => { look[k] = x; apply(); show(); });
   });
   // Holding the hands in one state while they are tuned: the pause menu steps aside so they can be seen.
-  const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state, shown?: HTMLButtonElement) => { PREVIEW.state = state; if (!state) SWORD.preview = ""; if (!state) { BOW_STATE.freeze = BOW_STATE.freezeLoose = -1; CARD.scrub = -1; CARD.moment = -1; CARD.looping = false; SPEAR_IDLE.scrub = SPARK_IDLE.scrub = -1; } const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", shown ? b === shown : !state && b.dataset.state === ""); };
+  const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state, shown?: HTMLButtonElement) => { stopLoop(); PREVIEW.state = state; if (!state) SWORD.preview = ""; if (!state) { BOW_STATE.freeze = BOW_STATE.freezeLoose = -1; CARD.scrub = -1; CARD.moment = -1; CARD.looping = false; SPEAR_IDLE.scrub = SPARK_IDLE.scrub = -1; } const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", shown ? b === shown : !state && b.dataset.state === ""); };
   /** The scrub slider's value, and where in the flourish each of its poses is seen. */
   let scrub = 0; const at = (name: string) => { const m = flourishMarks(); return name === "cardToss" ? m.toss * 0.98 : name === "cardCatch" ? (m.catch + m.twirl) / 2 : name === "cardTwirl" ? m.twirl + (m.back - m.twirl) * 0.65 : m.back + (m.settle - m.back) * 0.84; };
   /** Holds a throw at a section's own moment, or runs it on and on. */
@@ -234,7 +236,7 @@ export function tune(town: Town) {
   };
   let swept = 0;
   for (const [pname, title, pose, fields] of POSES) {
-    const box = section(title);
+    const box = section(title, pname);
     const row = document.createElement("div"); row.className = "preview"; row.append(Object.assign(document.createElement("i"), { textContent: "Hold the hands:" }));
     const cards = pname.startsWith(CARD_SECTION), flourish = ["cardToss", "cardCatch", "cardTwirl", "cardBack"].includes(pname);
     if (pname.startsWith("sword")) {
@@ -305,6 +307,9 @@ export function tune(town: Town) {
   /* The studio: this page without the city, for tuning. What is saved here is what the game reads. */
   if (town.studio) { scenery.hidden = true; panel.hidden = false; tools.append(button("Reload studio", () => location.reload())); }
   else if (!(globalThis as any).ThreeRT) tools.append(button("Open studio…", () => { window.open("?studio", "neon-studio"); }));
-  panel.append(posing, tools, foot, out); show(); document.body.append(panel);
+  show(); document.body.append(panel);
+  arrange(panel, [tools, foot], out, { studio: town.studio, hold: () => hold("") });
+  /* With the look's groups under Hands, where it is used. */ panel.querySelector('[data-id="g:Hands"]')!.append(posing);
+  if (town.studio) { panel.classList.add("studio"); FX.frame.push(() => clearOfPanel(town.camera, panel)); }
   return { look, apply, toggle: () => { panel.hidden = !panel.hidden; if (panel.hidden) hold(""); } };
 }

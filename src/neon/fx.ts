@@ -32,6 +32,8 @@ export const FX = {
   breakAt: undefined as undefined | ((point: THREE.Vector3, radius: number, power: number) => void),
   /** How slow the world goes just now, 0 (not) to 1 (all but stopped); a spell that is gathered sets it each frame. The eye and the hands keep real time. */
   slow: 0,
+  /** The whole game's clock, 1 as made: the studio's speed slider slows it (game.ts, and what runs on its own clock). */
+  speed: 1,
   /** The player's dash (game.ts): `ready` 0 to 1 through its cooldown (1: can dash), `active` above 0 while dashing (1 falling to 0), when orbs miss. */
   dash: { ready: 1, active: 0, stock: 2, charges: 2 },
   /** Metres the player is still to lunge forward (a sword cut that lands); game.ts moves them and counts it down. */
