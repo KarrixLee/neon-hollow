@@ -112,13 +112,13 @@ export async function brutes(town: Town): Promise<System> {
     const rim: N = pow(float(1).sub(facingNode()).clamp(0, 1), 2), rust: N = hash(floor(positionLocal.y.mul(46)).add(floor(positionLocal.x.mul(46)).mul(91)).add(2048));
     steelMat.colorNode = (vec3 as N)(0.035, 0.035, 0.042).add((vec3 as N)(0.05, 0.02, 0.008).mul(rust)).add((vec3 as N)(0.9, 0.22, 0.01).mul(rim).mul(levelNode));
   }
-  const trailMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
+  const trailMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide, forceSinglePass: true });
   { const a: N = attribute("a", "float"); trailMat.colorNode = mix((vec3 as N)(0.6, 0.06, 0.0), (vec3 as N)(1.7, 0.6, 0.1), pow(a, 3)); trailMat.opacityNode = a.clamp(0, 1); }
-  const ringMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }); ringMat.colorNode = (vec3 as N)(2.6, 0.8, 0.07); ringMat.opacityNode = levelNode;
+  const ringMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide, forceSinglePass: true }); ringMat.colorNode = (vec3 as N)(2.6, 0.8, 0.07); ringMat.opacityNode = levelNode;
   const extra = (m: THREE.Mesh, order: number) => { m.onBeforeRender = () => {}; m.castShadow = m.receiveShadow = false; m.userData.threeRTTraced = false; m.renderOrder = order; return m; };
 
   // ---- Sparks and embers: one instanced draw, each a short streak along its flight.
-  const sparkMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }); sparkMat.colorNode = (vec3 as N)(1, 1, 1);
+  const sparkMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide, forceSinglePass: true }); sparkMat.colorNode = (vec3 as N)(1, 1, 1);
   const sparkMesh = extra(new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), sparkMat, SPARKS), 13) as THREE.InstancedMesh; sparkMesh.frustumCulled = false; scene.add(sparkMesh);
   const sparks: Spark[] = Array.from({ length: SPARKS }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), age: 1, life: 0, w: 0, fall: 0, drag: 0, ember: false, hot: 0 }));
   const M = new THREE.Matrix4(), BX = new THREE.Vector3(), BY = new THREE.Vector3(), BZ = new THREE.Vector3(), none = new THREE.Matrix4().makeScale(0, 0, 0), colour = new THREE.Color();

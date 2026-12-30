@@ -229,7 +229,7 @@ export async function lightning(town: Town): Promise<System> {
   const ARCS = 14, KNOTS = 6, arcPos = new Float32Array(ARCS * (KNOTS - 1) * 12), arcGeometry = new THREE.BufferGeometry(), arcIndex = new Uint16Array(ARCS * (KNOTS - 1) * 6);
   for (let i = 0; i < ARCS * (KNOTS - 1); i++) arcIndex.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6);
   const arcAttr = new THREE.BufferAttribute(arcPos, 3).setUsage(THREE.DynamicDrawUsage); arcGeometry.setAttribute("position", arcAttr); arcGeometry.setIndex(new THREE.BufferAttribute(arcIndex, 1));
-  const arcMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide }); arcMaterial.colorNode = vec3(0.45, 0.8, 1.0).mul(3.4);
+  const arcMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide, forceSinglePass: true }); arcMaterial.colorNode = vec3(0.45, 0.8, 1.0).mul(3.4);
   const arcs = plain(new THREE.Mesh(arcGeometry, arcMaterial)); arcs.renderOrder = 1001; arcs.frustumCulled = false; arcs.scale.setScalar(1e-4); scene.add(arcs);
   const at = new THREE.Vector3(), from = new THREE.Vector3(), to = new THREE.Vector3(), p0 = new THREE.Vector3(), p1 = new THREE.Vector3(), seg = new THREE.Vector3(), side = new THREE.Vector3(), view = new THREE.Vector3(), end = new THREE.Vector3();
   let arcCount = 0, arcNext = 0, lastSpark = -1, lastPart = -1;

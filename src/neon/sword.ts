@@ -256,7 +256,7 @@ export function swordHeld(h: Rig, drawn: number) {
 
 const facing = (): N => abs(dot(normalize(normalView as N), normalize((positionView as N).negate())));
 const still_ = <T extends THREE.Mesh>(m: T, order: number) => { m.onBeforeRender = () => {}; m.frustumCulled = false; m.renderOrder = order; m.castShadow = m.receiveShadow = false; m.userData.threeRTTraced = false; return m; };
-const basic = (additive: boolean, depthTest = false) => new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest, fog: false, side: THREE.DoubleSide, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
+const basic = (additive: boolean, depthTest = false) => new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest, fog: false, side: THREE.DoubleSide, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, forceSinglePass: additive });
 
 const DEEP = new THREE.Color(), GLOW = new THREE.Color(), HOT = new THREE.Color();
 const uDeep = uniform(new THREE.Color()), uGlow = uniform(new THREE.Color()), uHot = uniform(new THREE.Color());

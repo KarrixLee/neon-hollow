@@ -45,12 +45,13 @@ class Quads {
     if (this.n >= this.most) return; const i = this.n++;
     this.pos.set([a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z], i * 12); for (let k = 0; k < 4; k++) this.tint.set([r, g, bl, al], i * 16 + k * 4);
   }
-  end() { const g = this.mesh.geometry; g.setDrawRange(0, this.n * 6); (g.attributes.position as THREE.BufferAttribute).needsUpdate = true; (g.attributes.tint as THREE.BufferAttribute).needsUpdate = true; }
+  /** Only what was filled goes to the GPU; the rest is not drawn. */
+  end() { const g = this.mesh.geometry; g.setDrawRange(0, this.n * 6); if (!this.n) return; for (const [name, per] of [["position", 12], ["tint", 16]] as const) { const a = g.attributes[name] as THREE.BufferAttribute; a.clearUpdateRanges(); a.addUpdateRange(0, this.n * per); a.needsUpdate = true; } }
 }
 
 /** What a quad looks like inside: round and soft; soft across only (a bolt); a square of light; a ring; a puff that billows. */
 function material(additive: boolean, shape: "round" | "ribbon" | "square" | "ring" | "puff", order = 0) {
-  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, fog: false, side: THREE.DoubleSide });
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, fog: false, side: THREE.DoubleSide, /* Added light is the same in any order: one draw, not back then front. */ forceSinglePass: additive });
   const tint: N = attribute("tint", "vec4"), p: N = uv(), across: N = abs(p.y.mul(2).sub(1)), round: N = p.sub(0.5).length().mul(2), edge: N = abs(p.x.mul(2).sub(1)).max(across), band: N = round.sub(0.85).div(0.12);
   let soft: N;
   if (shape === "puff") { const t: N = time.mul(0.35).add(order), n: N = noise(p.mul(0.65).add(vec2(t.mul(0.05), order * 0.37)), "r").mul(0.65).add(noise(p.mul(1.3).sub(vec2(t.mul(0.04), t.mul(0.07))), "g").mul(0.45)); soft = float(1).sub(round.mul(1.05)).add(n.mul(0.6)).sub(0.1).clamp(0, 1).pow(1.3).mul(smoothstep(0.8, 3.5, (positionView as N).z.negate())); }
@@ -63,7 +64,7 @@ function material(additive: boolean, shape: "round" | "ribbon" | "square" | "rin
 /** A tongue of fire on an upright quad: noise climbs it fast, it narrows to a flickering tip, and burns from white at the
  *  root through orange to red. tint: r how hot, g a seed, a how much. */
 function flameMaterial() {
-  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide, forceSinglePass: true });
   const tint: N = attribute("tint", "vec4"), p: N = uv(), seed: N = tint.g.mul(37), t: N = time;
   const n1: N = noise(vec2(p.x.mul(0.55).add(seed.mul(0.13)), p.y.mul(0.38).sub(t.mul(0.55))), "b"), n2: N = noise(vec2(p.x.mul(1.5).add(seed.mul(0.29)), p.y.mul(1).sub(t.mul(1.15))), "a");
   const x: N = p.x.sub(0.5).mul(2).add(n1.mul(0.4).mul(p.y.add(0.15))), y: N = p.y;

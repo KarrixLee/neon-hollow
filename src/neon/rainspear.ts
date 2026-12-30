@@ -84,7 +84,7 @@ const ready_ = <T extends THREE.Mesh>(m: T, order: number) => { m.onBeforeRender
 /** Instances that each have their own strength. */
 function pool(geometry: THREE.BufferGeometry, most: number, color: N, soft: N, order: number) {
   const fade = new THREE.InstancedBufferAttribute(new Float32Array(most), 1).setUsage(THREE.DynamicDrawUsage); geometry.setAttribute("aFade", fade);
-  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide, forceSinglePass: true });
   m.colorNode = color; m.opacityNode = soft.mul(attribute("aFade", "float"));
   const mesh = ready_(new THREE.InstancedMesh(geometry, m, most), order); mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const zero = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < most; i++) mesh.setMatrixAt(i, zero);
@@ -97,7 +97,7 @@ function ribbons(most: number) {
   const attr = [new THREE.BufferAttribute(pos, 3), new THREE.BufferAttribute(tint, 4), new THREE.BufferAttribute(uvs, 2)];
   attr.forEach((a, i) => g.setAttribute(["position", "tint", "uv"][i], a.setUsage(THREE.DynamicDrawUsage)));
   const idx = new THREE.BufferAttribute(index, 1).setUsage(THREE.DynamicDrawUsage); g.setIndex(idx); g.setDrawRange(0, 6);
-  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide });
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide, forceSinglePass: true });
   const u: N = uv(), across: N = float(1).sub(abs(u.y.mul(2).sub(1))), t: N = attribute("tint", "vec4");
   const dash: N = sin(u.x.mul(17).sub((time as N).mul(23))).mul(0.3).add(0.8);
   m.colorNode = t.rgb.mul(dash).add(high.mul(pow(across, 8).mul(0.35)));
@@ -123,8 +123,9 @@ function ribbons(most: number) {
       points += n;
     },
     end() {
-      if (!indices) { index.fill(0, 0, 6); indices = 6; }
-      g.setDrawRange(0, indices); for (const a of attr) a.needsUpdate = true; idx.needsUpdate = true;
+      /* With nothing to show, one triangle of no size stays (sleep.ts then leaves the mesh out). Only what was filled goes to the GPU. */ const idle = !indices, was = g.userData.idle; g.userData.idle = idle;
+      if (idle) { if (was) return; index.fill(0, 0, 6); indices = 6; }
+      g.setDrawRange(0, indices); [points * 6, points * 8, points * 4, indices].forEach((n, i) => { const a = i < 3 ? attr[i] : idx; a.clearUpdateRanges(); if (n) a.addUpdateRange(0, n); else a.addUpdateRange(0, 6); a.needsUpdate = true; });
     },
   };
 }

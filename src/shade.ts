@@ -26,8 +26,10 @@ type Map = { light: THREE.Object3D & { target: THREE.Object3D; shadow: THREE.Dir
 
 export class Cascades extends (THREE as N).ShadowBaseNode {
   private readonly maps: Map[]; private frame = 0; private readonly at = new THREE.Vector3(); private readonly look = new THREE.Vector3(); private readonly turn = new THREE.Matrix4(); private readonly back = new THREE.Matrix4();
-  constructor(sun: THREE.DirectionalLight) {
-    super(sun);
+  /** `still`: nothing that casts a shadow ever moves (no cars), so a map is drawn again only when the eye, the sun or the shells have. */
+  private readonly still: boolean;
+  constructor(sun: THREE.DirectionalLight, still = false) {
+    super(sun); this.still = still;
     this.maps = MAPS.map(({ reach, every, lift }) => {
       const light = Object.assign(new THREE.Object3D(), { target: new THREE.Object3D(), castShadow: true, shadow: sun.shadow.clone() as THREE.DirectionalLightShadow }), s = light.shadow, c = s.camera;
       c.left = c.bottom = -reach; c.right = c.top = reach; c.near = 1; c.far = AWAY * 2; c.updateProjectionMatrix(); c.layers.set(RAYS); s.mapSize.set(SIZE, SIZE); s.normalBias = lift; s.bias = -0.00004; s.radius = 1.5; s.autoUpdate = false;
@@ -48,7 +50,7 @@ export class Cascades extends (THREE as N).ShadowBaseNode {
     this.frame++; camera.getWorldDirection(this.look);
     for (const m of this.maps) {
       const { light, reach } = m, before = m.middle.value as THREE.Vector3; this.at.copy(camera.position).addScaledVector(this.look, reach * 0.55);
-      const moved = this.at.distanceTo(before) > reach * 0.12 || m.to.distanceToSquared(to) > 2e-6, due = this.frame - m.drawn >= m.every, new_ = m.seen !== changes && this.frame - m.drawn >= Math.min(8, m.every);
+      const moved = this.at.distanceTo(before) > reach * 0.12 || m.to.distanceToSquared(to) > 2e-6, /* Once in a while all the same. */ due = this.frame - m.drawn >= (this.still ? Math.max(m.every, 40) : m.every), new_ = m.seen !== changes && this.frame - m.drawn >= Math.min(8, m.every);
       if (!moved && !new_ && !due) continue;
       if (moved) {
         // In steps of whole pixels of the map, or its edges would crawl.
