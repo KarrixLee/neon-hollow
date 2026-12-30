@@ -1,0 +1,33 @@
+diff --git a/webgpu/src/ray.rs b/webgpu/src/ray.rs
+index cae8195..ec2e50b 100644
+--- a/webgpu/src/ray.rs
++++ b/webgpu/src/ray.rs
+@@ -70,6 +70,9 @@ struct GeometryEntry {
+     references: usize,
+     /// In place, since its last build.
+     updates: u32,
++    /// Its size has been asked for, or will be. wgpu takes only one question for a structure: asked again after a
++    /// rebuild, the first answer finds the second's state and panics (`read_back_compact_size`).
++    sized: std::cell::Cell<bool>,
+ }
+ 
+ /// A build reserves about twice what its structure turns out to need. Structures that are not edited are copied into
+@@ -571,6 +574,7 @@ pub(crate) fn build(
+                 revisions: None,
+                 references: 0,
+                 updates: 0,
++                sized: Default::default(),
+             }
+         });
+         if let Some(mut mode) = entry.blas.plan(entry.revisions.replace(revisions), revisions) {
+@@ -684,7 +688,9 @@ pub(crate) fn build(
+             if scene.geometries[key].blas.compactable() {
+                 // Building it anew takes back what was asked.
+                 scene.packing.asked.retain(|k| k != key);
+-                scene.packing.built.push(key.clone());
++                if !scene.geometries[key].sized.replace(true) {
++                    scene.packing.built.push(key.clone());
++                }
+             }
+         }
+     }

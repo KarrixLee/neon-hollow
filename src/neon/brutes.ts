@@ -243,7 +243,7 @@ export async function brutes(town: Town): Promise<System> {
   let audio: AudioContext | undefined, hiss: AudioBuffer;
   type Kind = "appear" | "step" | "dash" | "wind" | "whoosh" | "crunch" | "ground" | "whiff" | "struck" | "die" | "clank";
   const sound = (kind: Kind, at: THREE.Vector3) => {
-    if (!navigator.userActivation?.hasBeenActive) return;
+    /* ThreeRT has no userActivation and needs no click before it may play. */ if (!(globalThis as any).ThreeRT && !navigator.userActivation?.hasBeenActive) return;
     if (!audio) { audio = new AudioContext(); hiss = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate); const s = hiss.getChannelData(0); for (let i = 0; i < s.length; i++) s[i] = Math.random() * 2 - 1; }
     void audio.resume();
     const au = audio, now = au.currentTime, near = 1 / (1 + at.distanceTo(camera.position) / 10);

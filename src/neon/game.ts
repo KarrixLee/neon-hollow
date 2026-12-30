@@ -26,10 +26,13 @@ export const systems: System[] = [];
 const $ = (s: string) => document.querySelector<HTMLElement>(s);
 const quality: string = (globalThis as any).patch?.quality ?? "high";
 const deviceMemory = (navigator as any).deviceMemory ?? 4;
+/** ThreeRT's own window (tools/neon-native.ts): no browser. */
+const native = !!(globalThis as any).ThreeRT;
 /** The city's own settings for a browser (src/main.ts), with the arena's night and rain and no traffic. */
 const options = {
-  base: new URL("city", location.href).href,
-  memoryMiB: deviceMemory >= 8 ? 1216 : 704, sharp: true, exposure: 0.78, flightMiB: 14, pixels: 2.5, /* The canvas at the screen's own size, so that the browser never stretches it (that looks soft). */ dots: Infinity, near: 50 * (DISTANCE[SETTINGS.far]?.[1] ?? 1), open: [180, 480, 1800].map(m => m * (DISTANCE[SETTINGS.far]?.[1] ?? 1)) as [number, number, number], coarse: 0.5,
+  /* A bare path natively: with http the city would be taken to come over a slow line (src/town.ts). */
+  base: native ? new URL("city", location.href).pathname : new URL("city", location.href).href,
+  memoryMiB: native || deviceMemory >= 8 ? 1216 : 704, sharp: true, exposure: 0.78, flightMiB: native ? undefined : 14, pixels: 2.5, /* The canvas at the screen's own size, so that the browser never stretches it (that looks soft). */ dots: Infinity, near: 50 * (DISTANCE[SETTINGS.far]?.[1] ?? 1), open: [180, 480, 1800].map(m => m * (DISTANCE[SETTINGS.far]?.[1] ?? 1)) as [number, number, number], coarse: 0.5,
   /* No `move`: no cars and nobody on foot, and none of their files in the release. */ fov: SETTINGS.fov,
   /* A cinematic night, not a phone's night mode: shadows are not evened out, blacks are deeper, colours stronger. */
   picture: { local: 0.24, contrast: 1.95, black: 0.03, saturation: 1.28, faint: 1.7, warm: -0.13, tint: 0.05, glow: 0.07,
@@ -129,7 +132,7 @@ function walk(dt: number, x: number, z: number, run: boolean, jump: boolean) {
   if (FX.lunge > 0.001 && dt > 0) { const far = FX.lunge * (1 - Math.exp(-dt * 20)), n = Math.max(1, Math.ceil(far / 0.2)); for (let i = 0; i < n; i++) { at.x += Math.cos(heading) * far / n; at.z += Math.sin(heading) * far / n; walls.push(at); } FX.lunge -= far; }
   const dx = at.x - ARENA.centre.x, dz = at.z - ARENA.centre.z, d = Math.hypot(dx, dz);
   if (d > ARENA.radius) { const back = (d - ARENA.radius) / d; at.x -= dx * back; at.z -= dz * back; }
-  if (jump && stands) vel.y = 4.2; vel.y = fly && !stands ? 0 : vel.y - 9.8 * dt; at.y += vel.y * dt;
+  /* 1.4 m up (was 0.9), with the same quick fall. */ if (jump && stands) vel.y = 5.2; vel.y = fly && !stands ? 0 : vel.y - 9.8 * dt; at.y += vel.y * dt;
   const y = floor(at.x, at.z) + 1.64; if (at.y < y) { at.y += (y - at.y) * (1 - Math.exp(-dt * 14)); if (y - at.y > 0.3) at.y = y - 0.3; vel.y = Math.max(0, vel.y); }
   const speed = Math.hypot(vel.x, vel.z); step += speed * dt * 1.9; /* No head bob: the camera stays level while walking. */ return 0;
 }
@@ -193,6 +196,8 @@ $("#resume")?.addEventListener("click", () => void play());
 $("#restart")?.addEventListener("click", () => { at.set(ARENA.eye.x, floor(ARENA.eye.x, ARENA.eye.z) + 1.64, ARENA.eye.z); vel.set(0, 0, 0); heading = Math.atan2(ARENA.look.z - ARENA.eye.z, ARENA.look.x - ARENA.eye.x); tilt = 0; dash.left = 0; dash.stock = DASH.charges; AFFLICT.poison = AFFLICT.slow = AFFLICT.dizzy = 0; KNOCK.set(0, 0, 0); void play(); });
 const slider = $("#sensitivity") as HTMLInputElement | null; if (slider) { slider.value = String(sensitivity); slider.addEventListener("input", () => localStorage.setItem("neon.sensitivity", slider.value)); }
 canvas.addEventListener("click", () => { if (game.paused && ready) void play(); });
+/* Natively F11 takes the whole screen and gives it back (a browser does so by itself). */
+if (native) addEventListener("keydown", e => { if (e.code === "F11" && !e.repeat) void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(err => console.warn(err)); });
 addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat && !game.paused) INSPECT.want = true; if (e.code === "Space") e.preventDefault(); if (e.code === "F2") { e.preventDefault(); looks.toggle(); if (!game.paused) { pause(true); void document.exitPointerLock?.(); } return; } if (game.paused) return; down.add(e.code); if (e.code === "KeyQ" && !e.repeat) dash.wanted = true; if (e.code === "KeyH") $("#stats")?.toggleAttribute("hidden"); });
 addEventListener("keyup", e => down.delete(e.code));
 addEventListener("pointermove", e => { if (document.pointerLockElement !== canvas) return; const k = 0.0021 * Number(slider?.value ?? sensitivity); heading += e.movementX * k; tilt = Math.max(-1.45, Math.min(1.45, tilt - e.movementY * k)); });
