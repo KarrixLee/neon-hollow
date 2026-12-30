@@ -7,7 +7,7 @@ import type { Town } from "../town.ts";
 import type { Board } from "../screens.ts";
 import { rand, type Effects } from "./effects.ts";
 import { FX, hit, impact } from "./fx.ts";
-import { boom, crackle, swordGlass, zap } from "./sound.ts";
+import { boardShatter, crackle, swordGlass, zap } from "./sound.ts";
 
 /** What can be tuned (F2, "Breaking: lit boards"). */
 export const BOARD_BREAK = {
@@ -74,7 +74,7 @@ export function boardBreaker(town: Town, fx: Effects, later: (seconds: number, f
     const eye = camera.position, far = eye.distanceTo(point), big = Math.min(2.2, Math.max(0.35, Math.sqrt(b.w * b.h) / 3.5)) * BOARD_BREAK.blast, out = b.normal;
     // The blast.
     const s = point.clone().project(camera); if (s.z < 1 && Math.abs(s.x) < 1 && Math.abs(s.y) < 1 && far < 60) impact(3, new THREE.Vector2((s.x + 1) / 2, (1 - s.y) / 2));
-    hit(eye, point, 0.35 + 0.35 * big, 0.05 + 0.04 * big, 35); void boom(far + 12); if (far < 40) swordGlass(Math.min(1, 0.5 + 0.4 * big)); crackle(far);
+    hit(eye, point, 0.35 + 0.35 * big, 0.05 + 0.04 * big, 35); if (!boardShatter(far, big) && far < 40) swordGlass(Math.min(1, 0.5 + 0.4 * big)); crackle(far);
     fx.blast.position.copy(point).addScaledVector(out, 1.2); fx.blast.intensity = Math.max(fx.blast.intensity, 900 * big);
     fx.flash.position.copy(point).addScaledVector(out, 2); fx.flash.intensity = Math.max(fx.flash.intensity, 2400 * big);
     const front = point.clone().addScaledVector(out, 0.3), n = (k: number) => Math.round(k * big);

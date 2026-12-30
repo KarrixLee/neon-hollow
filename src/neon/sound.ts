@@ -1,24 +1,65 @@
-// Sound: the lightning's crack and the thunder after it are made here with Web Audio; explosions are Kenney's (CC0,
-// web/neon/sound, by way of patch's library). Nothing plays until the player has clicked: a browser wants that.
+// Sound: recordings (web/neon/sound, listed in its MANIFEST.md) for the blows, the big enemies, the rain and the music;
+// the lightning's crack and the thunder after it, and much else, are made here with Web Audio, which also stands in for a
+// recording that did not load. Nothing plays until the player has clicked: a browser wants that.
+//   effects, music, ambience (each with its volume) → 0.8 → compressor → soft ceiling → master volume → out
+import { FX, HURT, TARGETS } from "./fx.ts";
+
+/** `out` is the effects' bus: what is made here goes into it. */
 let ctx: AudioContext | undefined, out: GainNode | undefined, noise: AudioBuffer | undefined;
-const samples = new Map<string, Promise<AudioBuffer | undefined>>();
+let musicBus: GainNode | undefined, airBus: GainNode | undefined, master: GainNode | undefined;
+const samples = new Map<string, Promise<AudioBuffer | undefined>>(), loaded = new Map<string, AudioBuffer>(), files = new Map<string, Promise<ArrayBuffer | undefined>>();
+
+/** The volumes, 0 to 1. The settings page hands over its own (it is not imported here: it would pull the whole game in
+ *  before this file, and the files are not made to be read in that order). */
+let SETTINGS = { master: 1, music: 1, effects: 1, ambience: 1 };
+export function useVolumes(v: typeof SETTINGS) { SETTINGS = v; }
+/** Puts them on the buses. */
+function volumes(c: AudioContext) {
+  for (const [bus, v] of [[master, SETTINGS.master], [out, SETTINGS.effects], [musicBus, SETTINGS.music], [airBus, SETTINGS.ambience]] as const) bus?.gain.setTargetAtTime(Math.max(0, Math.min(1, v)), c.currentTime, 0.05);
+}
 
 function audio(): AudioContext | undefined {
   if (!ctx) {
     try { ctx = new AudioContext(); } catch { return undefined; }
-    out = ctx.createGain(); out.gain.value = 0.8;
-    const squash = ctx.createDynamicsCompressor(); squash.threshold.value = -14; squash.ratio.value = 6; out.connect(squash).connect(ctx.destination);
+    const mixed = ctx.createGain(); mixed.gain.value = 0.8;
+    const squash = ctx.createDynamicsCompressor(); squash.threshold.value = -14; squash.ratio.value = 6;
+    // Many blows at once still go over full scale after the compressor: what would is bent under it. (Halved into the curve, which reaches twice full scale.)
+    const half = ctx.createGain(), ceiling = ctx.createWaveShaper(); half.gain.value = 0.5;
+    ceiling.curve = Float32Array.from({ length: 2049 }, (_, i) => { const x = (i / 1024 - 1) * 2, a = Math.abs(x); return a < 0.7 ? x : Math.sign(x) * (0.7 + 0.28 * Math.tanh((a - 0.7) / 0.28)); });
+    master = ctx.createGain(); mixed.connect(squash).connect(half).connect(ceiling).connect(master).connect(ctx.destination);
+    out = ctx.createGain(); musicBus = ctx.createGain(); airBus = ctx.createGain(); for (const bus of [out, musicBus, airBus]) bus.connect(mixed);
+    master.gain.value = SETTINGS.master; out.gain.value = SETTINGS.effects; musicBus.gain.value = SETTINGS.music; airBus.gain.value = SETTINGS.ambience;
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noise.getChannelData(0); let brown = 0;
     for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; brown = (brown + 0.02 * w) / 1.02; d[i] = i % 2 ? w : brown * 3.5; }
   }
   if (ctx.state === "suspended") void ctx.resume();
   return ctx;
 }
+/** The shared context and the effects' bus, for those who make their own sounds (the enemies). */
+export function mixer(): { ctx: AudioContext; sfx: AudioNode } | undefined { const c = audio(); return c && out ? { ctx: c, sfx: out } : undefined; }
+/** The file's bytes, asked for once. */
+function bytes(name: string) {
+  if (!files.has(name)) files.set(name, fetch(new URL(`sound/${name}.ogg`, location.href)).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${r.status} ${name}.ogg`))).catch(e => { console.warn("no sound file:", e); return undefined; }));
+  return files.get(name)!;
+}
 function sample(name: string) {
-  if (!samples.has(name)) samples.set(name, fetch(new URL(`sound/${name}.ogg`, location.href)).then(r => r.arrayBuffer()).then(b => audio()!.decodeAudioData(b)).catch(() => undefined));
+  if (!samples.has(name)) samples.set(name, bytes(name).then(b => b && audio()!.decodeAudioData(b)).then(b => { if (b) loaded.set(name, b); return b; }).catch(e => { console.warn("no sound:", name, e); return undefined; }));
   return samples.get(name)!;
 }
 /** Quieter the farther it is, in metres. */ const far = (d: number) => 1 / (1 + d / 12);
+
+const last = new Map<string, number>(), playing = new Map<string, AudioBufferSourceNode>();
+/** Plays a recording once, its pitch a little different each time. `solo`: the one of this name still sounding stops.
+ *  False if it is not (or not yet) loaded: the caller then makes the sound itself. */
+export function play(name: string, { gain = 1, pan = 0, delay = 0, solo = false, rate = 0.92 + Math.random() * 0.16 } = {}): boolean {
+  const c = audio(); if (!c || !out) return false;
+  const b = loaded.get(name); if (!b) { void sample(name); return false; }
+  const at = c.currentTime + delay; if (at - (last.get(name) ?? -9) < 0.045) return true; last.set(name, at);
+  const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = rate; g.gain.value = gain;
+  if (pan) { const p = c.createStereoPanner(); p.pan.value = Math.max(-0.8, Math.min(0.8, pan)); s.connect(g).connect(p).connect(out); } else s.connect(g).connect(out);
+  if (solo) { try { playing.get(name)?.stop(at); } catch { /* already over */ } }
+  playing.set(name, s); s.start(at); return true;
+}
 
 /** The crack of the bolt, and the roll of thunder a moment after: louder and sooner the nearer it struck. */
 export function zap(distance: number, power = 0) {
@@ -61,13 +102,87 @@ export function ready(level = 1) {
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16 * k * level, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45); o.connect(g).connect(out); o.start(t); o.stop(t + 0.5);
   }
 }
-/** A car goes up. */
-export async function boom(distance: number) {
+/** A car goes up (`level`: less of it, under another recording). */
+export async function boom(distance: number, level = 1) {
   const c = audio(); if (!c || !out) return; const [low, crunch] = await Promise.all([sample("explosion-low"), sample("explosion-crunch")]); const t = c.currentTime;
-  for (const [b, v, rate] of [[low, 1.4, 0.8], [crunch, 1, 0.9]] as const) { if (!b) continue; const s = c.createBufferSource(); s.buffer = b; s.playbackRate.value = rate; const g = c.createGain(); g.gain.value = v * (0.35 + far(distance)); s.connect(g).connect(out); s.start(t + distance / 340); }
+  for (const [b, v, rate] of [[low, 1.4, 0.8], [crunch, 1, 0.9]] as const) { if (!b) continue; const s = c.createBufferSource(); s.buffer = b; s.playbackRate.value = rate; const g = c.createGain(); g.gain.value = level * v * (0.35 + far(distance)); s.connect(g).connect(out); s.start(t + distance / 340); }
 }
+/** A wall blows out, `big` 0.2 to 1.2, `distance` metres off. */
+export function wallBlast(distance: number, big: number) {
+  const ok = play("wall-blast", { gain: Math.min(1, 0.45 + 0.45 * big) * (0.3 + 0.7 * far(distance)), delay: Math.min(0.25, distance / 340) });
+  void boom(distance + 22 - 14 * big, ok ? 0.5 : 1);
+}
+/** A lit board bursts. False: its recording is not there, and the glass must be made. */
+export function boardShatter(distance: number, big: number): boolean {
+  const ok = play("board-shatter", { gain: Math.min(1, 0.5 + 0.35 * big) * (0.3 + 0.7 * far(distance)), delay: Math.min(0.25, distance / 340) });
+  void boom(distance + 12, ok ? 0.5 : 1); return ok;
+}
+
+// --- The air and the music ---
+const AMBIENCE = [["rain-loop", 0.42], ["rain-awning-loop", 0.16], ["city-hum-loop", 0.3]] as const;
+/** Every recording there is. */
+const ALL = ["explosion-low", "explosion-crunch", ...AMBIENCE.map(a => a[0]), "ray-glide-loop", "music-calm", "music-combat", "hulk-step", "hulk-slam", "hulk-charge", "hulk-plate", "hulk-guard-break", "hulk-death",
+  "ray-dive", "ray-bolt", "ray-scream", "ray-death", "blade-swing-light", "blade-swing-medium", "blade-swing-heavy", "blade-hit", "blade-clank", "board-shatter", "wall-blast"];
 /** Starts loading what will be wanted, so the first explosion is not late. */
-export function warm() { void sample("explosion-low"); void sample("explosion-crunch"); }
+export function warm() { for (const n of ALL) if (ctx) void sample(n); else void bytes(n); }
+
+const MUSIC = {
+  /** Loudness of each track, under the effects. */ calm: { name: "music-calm", level: 0.24 }, combat: { name: "music-combat", level: 0.24 },
+  /** Seconds one turn of a track is laid over the next. */ overlap: 2,
+  /** An enemy this near (metres) means a fight; the Hulk or a Ray anywhere does too, and so does being hit. */ near: 16,
+  /** Seconds without any of that before it is calm again. */ rest: 6,
+};
+type Track = { level: GainNode; turns: AudioBufferSourceNode[]; /** When the next turn begins; 0: not playing. */ next: number; on: boolean; offAt: number };
+const tracks = new Map<string, Track>();
+/** What the music and the air are doing, for tests. */
+export const SOUND = { music: "" as "" | "calm" | "combat", quietFor: 99, air: 0 };
+let glide: GainNode | undefined, gliding = false, ticking = 0, ticked = 0;
+
+/** A loop that never ends, faded in. */
+function loop(c: AudioContext, b: AudioBuffer, to: AudioNode, gain: number, fade: number) {
+  const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.loop = true; g.gain.setValueAtTime(0, c.currentTime); g.gain.linearRampToValueAtTime(gain, c.currentTime + fade);
+  s.connect(g).connect(to); s.start(); return g;
+}
+/** Fades a track in or out, and lays its next turn over the end of this one. */
+function track(c: AudioContext, which: "calm" | "combat", on: boolean) {
+  const { name, level } = MUSIC[which], b = loaded.get(name); if (!b || !musicBus) return;
+  let t = tracks.get(which); if (!t) { t = { level: c.createGain(), turns: [], next: 0, on: false, offAt: 0 }; t.level.gain.value = 0; t.level.connect(musicBus); tracks.set(which, t); }
+  const now = c.currentTime, fade = which === "combat" ? (on ? 1 : 3.5) : (on ? 4 : 1.5);
+  if (on !== t.on) { t.on = on; t.level.gain.cancelScheduledValues(now); t.level.gain.setTargetAtTime(on ? level : 0, now, fade / 3); if (!on) t.offAt = now + fade * 2; }
+  if (!on && t.next && now > t.offAt) { for (const s of t.turns) s.stop(); t.turns.length = 0; t.next = 0; }
+  if (on && (!t.next || now > t.next - 1)) {
+    const at = Math.max(now, t.next), s = c.createBufferSource(), g = c.createGain(), o = MUSIC.overlap; s.buffer = b;
+    if (t.next) { g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(1, at + o); }
+    g.gain.setValueAtTime(1, at + b.duration - o); g.gain.linearRampToValueAtTime(0, at + b.duration);
+    s.connect(g).connect(t.level); s.start(at); t.turns.push(s); if (t.turns.length > 2) t.turns.shift(); t.next = at + b.duration - o;
+  }
+}
+/** Four times a second: the volumes, the air, the music that suits, and the hum of a Ray's wings. */
+function tick() {
+  const c = ctx; if (!c || c.state !== "running") return;
+  volumes(c);
+  const now = performance.now() / 1000, dt = Math.min(1, now - ticked); ticked = now;
+  for (let i = SOUND.air; i < AMBIENCE.length; i++) { const [name, gain] = AMBIENCE[i], b = loaded.get(name); if (!b) break; loop(c, b, airBus!, gain, 3); SOUND.air++; }
+  const eye = FX.palm, game = globalThis as any, rays: any[] = (game.NEON_FLYERS?.list ?? []).filter((f: any) => f.state !== "dying");
+  const fight = HURT.amount > 0.05 || rays.length > 0 || !!game.NEON_TANKS?.list().length || TARGETS.some(t => t.alive && t.at.distanceTo(eye) < MUSIC.near);
+  SOUND.quietFor = fight ? 0 : SOUND.quietFor + dt; SOUND.music = SOUND.quietFor < MUSIC.rest ? "combat" : "calm";
+  track(c, "calm", SOUND.music === "calm"); track(c, "combat", SOUND.music === "combat");
+  // The wings: the nearest Ray's, louder the nearer it is.
+  const wing = loaded.get("ray-glide-loop");
+  if (wing && !gliding) { glide = loop(c, wing, out!, 0, 0.1); gliding = true; }
+  const nearest = Math.min(Infinity, ...rays.map(f => f.at.distanceTo(eye)));
+  glide?.gain.setTargetAtTime(rays.length ? 0.6 / (1 + nearest / 14) : 0, c.currentTime, 0.3);
+}
+/** The first click or key: the context may run, the recordings are decoded, and the air and the music begin. */
+function begin() {
+  const c = audio(); if (!c) return; warm();
+  if (!ticking) { ticked = performance.now() / 1000; ticking = setInterval(tick, 250) as unknown as number; }
+}
+if (typeof addEventListener === "function" && typeof location !== "undefined") {
+  warm();
+  addEventListener("pointerdown", begin); addEventListener("keydown", begin);
+  if (typeof document !== "undefined") document.addEventListener?.("visibilitychange", () => { if (ctx) void (document.hidden ? ctx.suspend() : ctx.resume()); });
+}
 
 // --- Rain Spear ---
 /** Noise through a filter whose pitch and loudness go from one value to another: what water in a hurry sounds like. */
@@ -150,11 +265,18 @@ export function splash(distance: number, power = 0) {
 /** The blade through the air; the release (3) is bigger. */
 export function swordSwish(index = 0) {
   const c = audio(); if (!c) return; const t = c.currentTime, big = index === 3, pitch = [1, 1.18, 0.86, 0.7][index] ?? 1;
+  if (play(["blade-swing-light", "blade-swing-light", "blade-swing-medium", "blade-swing-heavy"][index] ?? "blade-swing-light", { gain: big ? 0.9 : 0.55 })) {
+    // The release keeps its blow and its ring under the recording.
+    if (big) { thump(t, 140, 30, 1.0, 0.55); clang(t, 1240, 0.08, 0.7); }
+    return;
+  }
   rush(t, big ? 0.3 : 0.11, "bandpass", 1600 * pitch, 7200 * pitch, big ? 1.1 : 0.9, 0.025, 2.4); rush(t + 0.015, big ? 0.6 : 0.09, "highpass", 6000, 2600, big ? 0.7 : 0.35, 0.006);
   if (big) { thump(t, 140, 30, 1.2, 0.55); rush(t + 0.02, 0.9, "lowpass", 1400, 100, 0.8, 0.01); clang(t, 1240, 0.12, 0.7); }
 }
-/** Steel finds its mark. */
-export function swordClank() { const c = audio(); if (!c) return; const t = c.currentTime; clang(t, 820 + Math.random() * 120, 0.2, 0.28); clang(t + 0.012, 2150, 0.08, 0.18); thump(t, 130, 48, 0.55, 0.16); rush(t, 0.06, "highpass", 6000, 3000, 0.5, 0.002); }
+/** The blade goes into something: a heavy, wet blow. */
+export function swordHit() { const c = audio(); if (!c) return; if (play("blade-hit", { gain: 0.95 })) thump(c.currentTime, 130, 48, 0.4, 0.16); else swordClank(); }
+/** Steel meets steel (armour, a board's frame). */
+export function swordClank() { const c = audio(); if (!c || play("blade-clank", { gain: 0.6 })) return; const t = c.currentTime; clang(t, 820 + Math.random() * 120, 0.2, 0.28); clang(t + 0.012, 2150, 0.08, 0.18); thump(t, 130, 48, 0.55, 0.16); rush(t, 0.06, "highpass", 6000, 3000, 0.5, 0.002); }
 /** A pane cut, or coming apart. */
 export function swordGlass(much = 1) {
   const c = audio(); if (!c) return; const t = c.currentTime; rush(t, 0.05 + 0.2 * much, "highpass", 7500, 3500, 0.25 + 0.5 * much, 0.002);

@@ -13,7 +13,7 @@ import { Effects, noise, rand } from "./effects.ts";
 import { FX, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { APPEAR, BACK, BURST, IDLE_AT, KNUCKLE, ROLL, SNAP, SPARK_IDLE, TURN, sparkAt } from "./idle.ts";
-import { boom, crackle, hum, ready, swordGlass, warm, zap } from "./sound.ts";
+import { boom, crackle, hum, ready, swordGlass, wallBlast, warm, zap } from "./sound.ts";
 
 type N = any;
 const hash = hash0 as (x: N) => N;
@@ -271,7 +271,7 @@ export async function lightning(town: Town): Promise<System> {
     if (power < BOARD_BREAK.wall) { const at = p.clone().addScaledVector(back, 0.1); fx.spray(at, 18, "spark", 5, 1); fx.spray(at, 6, "shard", 3, 0.5); fx.spray(at, 2, "dust", 1, 0.2); crackle(eye.distanceTo(at) + 8); return; }
     const recent = blasts.filter(b => clock - b.time < 0.5 && b.at.distanceTo(p) < 2.5).length; if (recent > 2) return; blasts.push({ at: p.clone(), time: clock }); if (blasts.length > 20) blasts.shift();
     const big = (0.45 + 0.75 * power) / (1 + recent), out = back.clone().setY(0).normalize(), far = eye.distanceTo(p), front = p.clone().addScaledVector(out, 0.4);
-    if (power > 0.5) flash(p); hit(eye, p, 0.25 + 0.45 * big, 0.03 + 0.05 * big, 30); void boom(far + 22 - 14 * big); crackle(far);
+    if (power > 0.5) flash(p); hit(eye, p, 0.25 + 0.45 * big, 0.03 + 0.05 * big, 30); wallBlast(far, big); crackle(far);
     fx.blast.position.copy(front).addScaledVector(out, 1); fx.blast.intensity = Math.max(fx.blast.intensity, 1500 * big); fx.blastFrom(p); fx.glitchAt(p, 0.25 + 0.35 * big);
     fx.spray(front, 1, "core", 0); fx.spray(front, Math.round(6 + 26 * big), "fireball", 3 + 4 * big, 1.5); fx.spray(front, Math.round(70 * big), "spark", 10, 3); fx.spray(front, Math.round(40 * big), "shard", 7, 2); fx.spray(front, Math.round(14 * big), "smoke", 1.6, 0.4); fx.spray(front, Math.round(18 * big), "dust", 3, 0.3);
     // Lumps of the wall.

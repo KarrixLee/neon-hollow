@@ -14,6 +14,7 @@ import { abs, attribute, dot, float, floor, fract, hash as hash0, mix, normalVie
 import type { Town } from "../town.ts";
 import { Effects, rand } from "./effects.ts";
 import { FX, TARGETS, afflict, hurt, type Target } from "./fx.ts";
+import { mixer } from "./sound.ts";
 import { noise } from "./effects.ts";
 import { ARENA } from "./arena.ts";
 import { WARP } from "../picture.ts";
@@ -313,14 +314,14 @@ export async function ghosts(town: Town): Promise<System> {
   let audio: AudioContext | undefined, hiss: AudioBuffer;
   const ready = () => {
     /* ThreeRT has no userActivation and needs no click before it may play. */ if (!(globalThis as any).ThreeRT && !navigator.userActivation?.hasBeenActive) return false;
-    if (!audio) { audio = new AudioContext(); hiss = audio.createBuffer(1, audio.sampleRate, audio.sampleRate); const s = hiss.getChannelData(0); for (let i = 0; i < s.length; i++) s[i] = Math.random() * 2 - 1; }
+    if (!audio) { const shared = mixer(); if (!shared) return false; audio = shared.ctx; hiss = audio.createBuffer(1, audio.sampleRate, audio.sampleRate); const s = hiss.getChannelData(0); for (let i = 0; i < s.length; i++) s[i] = Math.random() * 2 - 1; }
     return true;
   };
   /** A whisper with no words: breath through two shifting mouth-shapes, coming in syllables and growing. */
   const whisper = (at: THREE.Vector3) => {
     if (!ready()) return;
     const a = audio!, now = a.currentTime, near = 1 / (1 + at.distanceTo(camera.position) / 14), out = a.createGain(), src = a.createBufferSource(), len = WHISPER + 0.25;
-    src.buffer = hiss; src.loop = true; out.connect(a.destination); out.gain.setValueAtTime(0.001, now);
+    src.buffer = hiss; src.loop = true; out.connect(mixer()!.sfx); out.gain.setValueAtTime(0.001, now);
     for (let s = 0, at = 0; at < WHISPER; s++) { const step = rand(0.08, 0.17); out.gain.linearRampToValueAtTime(near * (0.25 + 0.55 * at / WHISPER), now + at + step * 0.35); out.gain.linearRampToValueAtTime(near * 0.04, now + at + step); at += step; }
     out.gain.linearRampToValueAtTime(0.001, now + len);
     for (const base of [650, 2300]) { const f = a.createBiquadFilter(); f.type = "bandpass"; f.Q.value = 9; for (let k = 0; k <= 8; k++) f.frequency.linearRampToValueAtTime(base * rand(0.7, 1.5), now + len * k / 8); src.connect(f); f.connect(out); }
@@ -330,7 +331,7 @@ export async function ghosts(town: Town): Promise<System> {
     if (!ready() || !audio) return;
     const a = audio, now = a.currentTime, near = 1 / (1 + at.distanceTo(camera.position) / 9);
     const [len, from, to, vol, noisy] = ({ appear: [0.5, 2400, 500, 0.12, 1], cast: [WINDUP, 110, 1300, 0.16, 0], throw: [0.22, 1900, 120, 0.26, 0], dash: [0.2, 6500, 450, 0.34, 1], fizz: [0.18, 4200, 1500, 0.16, 1], graze: [0.3, 700, 5200, 0.22, 1], splat: [0.6, 900, 110, 0.4, 1], lob: [0.5, 220, 70, 0.14, 0], fade: [0.5, 300, 2600, 0.14, 1], hit: [0.6, 130, 40, 0.5, 0], die: [0.7, 3200, 180, 0.3, 1] } as const)[kind];
-    const gain = a.createGain(), filter = a.createBiquadFilter(); gain.connect(a.destination); filter.connect(gain);
+    const gain = a.createGain(), filter = a.createBiquadFilter(); gain.connect(mixer()!.sfx); filter.connect(gain);
     gain.gain.setValueAtTime(0.001, now); gain.gain.exponentialRampToValueAtTime(vol * near, now + (kind === "cast" ? len * 0.9 : 0.02)); gain.gain.exponentialRampToValueAtTime(0.001, now + len);
     // A dash and a fizzle stutter, as a broken signal does.
     if (kind === "dash" || kind === "fizz") { gain.gain.cancelScheduledValues(now); for (let k = 0; k < 9; k++) gain.gain.setValueAtTime(Math.max(0.001, vol * near * (k % 3 === 2 ? 0.05 : 1 - k / 11)), now + k * len / 9); gain.gain.setValueAtTime(0.001, now + len); }

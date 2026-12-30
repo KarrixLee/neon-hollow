@@ -2,6 +2,7 @@
 // picture for filming. Saved in the browser; what a picture is built with (reflections, motion blur, stepping down by
 // itself) takes a reload.
 import { LOOK, RANGES, STORE } from "./tune.ts";
+import { useVolumes } from "./sound.ts";
 
 const KEY = "neon.settings.1";
 /** Detail: how many pixels of error the city may show at a distance, times the game's own; less is finer. */
@@ -13,9 +14,10 @@ export const DISTANCE = [["Near (fastest)", 0.6], ["Normal", 1], ["Far", 1.5]] a
 export const SETTINGS = {
   /** Share of the screen's pixels along each edge that is drawn; the rest is filled in from the frames before. */ res: 1,
   detail: 1, /** Steps resolution and detail down by itself when frames are slow. */ auto: false,
-  far: 1, reflections: true, motionBlur: true, fov: 72, hud: true, fps: false, /** Index into CAPS. */ cap: 0,
+  far: 1, /** Volumes, 0 to 1 (sound.ts). */ master: 1, music: 1, effects: 1, ambience: 1, reflections: true, motionBlur: true, fov: 72, hud: true, fps: false, /** Index into CAPS. */ cap: 0,
   ...(() => { try { const s = JSON.parse(localStorage.getItem(KEY) ?? "{}"); /* Saved before "Extreme" came first: the same detail, one further down. */ if (s.v !== 2 && typeof s.detail === "number") s.detail++; return { ...s, v: 2 }; } catch { return {}; } })(),
 };
+useVolumes(SETTINGS);
 const save = () => localStorage.setItem(KEY, JSON.stringify(SETTINGS));
 type Look = typeof LOOK;
 const PICTURE: [title: string, keys: (keyof Look)[]][] = [
@@ -78,6 +80,10 @@ export function settings(h: SettingsHooks) {
   const back = document.createElement("button"); back.type = "button"; back.textContent = "Picture back to default";
   back.addEventListener("click", () => { for (const [k, input] of inputs) { h.look[k] = LOOK[k]; input.value = String(LOOK[k]); input.dispatchEvent(new Event("input")); } localStorage.removeItem(STORE); });
   look.append(back);
+
+  // Loudness (sound.ts takes it up as it is moved).
+  const sounds = section("Sound");
+  for (const [k, label] of [["master", "Master"], ["music", "Music"], ["effects", "Effects"], ["ambience", "Rain & city"]] as const) slider(sounds, label, 0, 1, 0.01, () => SETTINGS[k], x => { SETTINGS[k] = x; save(); }, x => `${Math.round(x * 100)}%`);
 
   // The view, and filming.
   const view = section("Camera & filming");

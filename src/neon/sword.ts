@@ -13,7 +13,7 @@ import { rand } from "./effects.ts";
 import { FX, INSPECT, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, TINT, type Fingers } from "./hands.ts";
-import { swordClank, swordGlass, swordHum, swordSwish, ready as chime } from "./sound.ts";
+import { swordClank, swordGlass, swordHit, swordHum, swordSwish, ready as chime } from "./sound.ts";
 
 type N = any;
 const ME = 3; SPELL.count = Math.max(SPELL.count, 4);
@@ -531,7 +531,7 @@ export async function sword(town: Town): Promise<System> {
     // And what of the street is within its reach.
     a.copy(eye).addScaledVector(dir, 3.2); if (FX.boardLine?.(eye.clone(), a.clone(), 0.5) && !struck) swordClank();
     a.copy(eye).addScaledVector(dir, 2); FX.breakAt?.(a.clone(), 0.8, 0.2);
-    if (struck) { swordClank(); FX.lunge = Math.max(0, Math.min(SWORD_TIMING.lunge, near - 1.1)); uFlash.value = 0.5; if (index === 2 || killed) impact(2, undefined, 0.8); }
+    if (struck) { swordHit(); FX.lunge = Math.max(0, Math.min(SWORD_TIMING.lunge, near - 1.1)); uFlash.value = 0.5; if (index === 2 || killed) impact(2, undefined, 0.8); }
   };
   events.ready = () => { if (!SWORD.preview) document.querySelector("#hud .h-slot:nth-child(4)")?.animate([{ filter: "brightness(2.6)", transform: "scale(1.09)" }, { filter: "brightness(1)", transform: "none" }], { duration: 220, easing: "ease-out" }); };
 

@@ -16,6 +16,7 @@ import { abs, attribute, cos, dot, exp, float, floor, fract, hash as hash0, max,
 import type { Town } from "../town.ts";
 import { rand } from "./effects.ts";
 import { FX, SIGNAL, TARGETS, afflict, hit, hurt, impact, inWall, type Target } from "./fx.ts";
+import { mixer, play } from "./sound.ts";
 import { ARENA } from "./arena.ts";
 import type { Game, System } from "./game.ts";
 
@@ -331,15 +332,15 @@ export async function flyers(town: Town): Promise<System> {
     }
   };
 
-  // ---------------------------------------------------------------- sound, made on the spot
+  // ---------------------------------------------------------------- sound: recordings for its blows, the rest made on the spot
+  const RECORDED: Partial<Record<Kind, [name: string, gain: number]>> = { dive: ["ray-dive", 0.8], burst: ["ray-bolt", 0.8], scream: ["ray-scream", 0.75], die: ["ray-death", 1] };
   let audio: AudioContext | undefined, hiss: AudioBuffer;
   type Kind = "arrive" | "charge" | "scream" | "dive" | "drop" | "burst" | "struck" | "climb" | "die";
   const sound = (kind: Kind, at: THREE.Vector3) => {
     if (!(globalThis as any).ThreeRT && !navigator.userActivation?.hasBeenActive) return;
-    if (!audio) { audio = new AudioContext(); hiss = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate); const s = hiss.getChannelData(0); for (let i = 0; i < s.length; i++) s[i] = Math.random() * 2 - 1; }
-    void audio.resume();
+    if (!audio) { const shared = mixer(); if (!shared) return; audio = shared.ctx; hiss = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate); const s = hiss.getChannelData(0); for (let i = 0; i < s.length; i++) s[i] = Math.random() * 2 - 1; }
     const au_ = audio, now = au_.currentTime, near = 1 / (1 + at.distanceTo(camera.position) / 25);
-    const c = at.clone().applyMatrix4(camera.matrixWorldInverse), out = au_.createStereoPanner(); out.pan.value = Math.max(-0.8, Math.min(0.8, c.x / (Math.hypot(c.x, c.z) || 1))); out.connect(au_.destination);
+    const c = at.clone().applyMatrix4(camera.matrixWorldInverse), out = au_.createStereoPanner(); out.pan.value = Math.max(-0.8, Math.min(0.8, c.x / (Math.hypot(c.x, c.z) || 1))); out.connect(mixer()!.sfx);
     const voice = (type: OscillatorType | "noise", f0: number, f1: number, len: number, vol: number, rise = 0.01, delay = 0) => {
       const start = now + delay, gain = au_.createGain(), f = au_.createBiquadFilter(); gain.connect(out); f.connect(gain); f.type = type === "noise" ? "bandpass" : "lowpass"; f.Q.value = type === "noise" ? 1.4 : 0.7;
       gain.gain.setValueAtTime(0.001, start); gain.gain.exponentialRampToValueAtTime(Math.max(0.002, vol * near), start + rise); gain.gain.exponentialRampToValueAtTime(0.001, start + len);
@@ -348,6 +349,11 @@ export async function flyers(town: Town): Promise<System> {
     };
     // Its voice: two sines a little apart, sliding, as a whale's call through a bad radio.
     const call = (f0: number, f1: number, len: number, vol: number, delay = 0) => { voice("sine", f0, f1, len, vol, len * 0.3, delay); voice("triangle", f0 * 1.015, f1 * 0.985, len, vol * 0.7, len * 0.3, delay); voice("sawtooth", f0 / 2, f1 / 2, len, vol * 0.18, len * 0.4, delay); };
+    const rec = RECORDED[kind];
+    if (rec && play(rec[0], { gain: rec[1] * Math.min(1, 0.15 + near), pan: out.pan.value, solo: kind === "scream" })) {
+      if (kind === "burst") voice("sine", 130, 30, 0.45, 0.6); else if (kind === "die") voice("sine", 90, 28, 1.2, 0.7);
+      return;
+    }
     if (kind === "arrive") { call(220, 520, 1.6, 0.4); voice("noise", 400, 2600, 1.4, 0.12, 0.9); }
     else if (kind === "charge") { call(160, 980, FLYER.scream.charge, 0.5); voice("noise", 500, 6000, FLYER.scream.charge, 0.18, FLYER.scream.charge * 0.9); }
     else if (kind === "scream") { call(1250, 310, 0.5, 0.7); voice("square", 93, 61, 0.35, 0.25); voice("noise", 5200, 900, 0.4, 0.45); }

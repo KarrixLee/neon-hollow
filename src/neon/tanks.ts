@@ -10,7 +10,7 @@ import type { Town } from "../town.ts";
 import { rand } from "./effects.ts";
 import { FX, KNOCK, SOLIDS, SPELL, TARGETS, hit, hurt, impact, quake, type Target } from "./fx.ts";
 import { ARENA } from "./arena.ts";
-import { swordClank } from "./sound.ts";
+import { mixer, play, swordClank } from "./sound.ts";
 import { SWORD_FEEL, SWORD_HIT } from "./sword.ts";
 import type { Game, System } from "./game.ts";
 
@@ -543,22 +543,28 @@ export async function tanks(town: Town): Promise<System> {
     }
   };
 
-  // ---- Sounds, made on the spot.
+  // ---- Sounds: recordings for the big ones, the rest made on the spot.
+  const RECORDED: Partial<Record<Kind, [name: string, gain: number]>> = { step: ["hulk-step", 0.9], slam: ["hulk-slam", 1], scrape: ["hulk-charge", 0.85], plate: ["hulk-plate", 0.8], break: ["hulk-guard-break", 0.9], die: ["hulk-death", 1] };
   let audio: AudioContext | undefined, hiss: AudioBuffer;
   type Kind = "appear" | "step" | "wind" | "slam" | "rev" | "scrape" | "glance" | "plate" | "break" | "die" | "fall";
   const sound = (kind: Kind, at: THREE.Vector3) => {
     if (!(globalThis as any).ThreeRT && !navigator.userActivation?.hasBeenActive) return;
-    if (!audio) { audio = new AudioContext(); hiss = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate); const s = hiss.getChannelData(0); for (let i = 0; i < s.length; i++) s[i] = Math.random() * 2 - 1; }
-    void audio.resume();
+    if (!audio) { const shared = mixer(); if (!shared) return; audio = shared.ctx; hiss = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate); const s = hiss.getChannelData(0); for (let i = 0; i < s.length; i++) s[i] = Math.random() * 2 - 1; }
     const au = audio, now = au.currentTime, near = 1 / (1 + at.distanceTo(camera.position) / 11);
     c.copy(at).applyMatrix4(camera.matrixWorldInverse);
-    const out = au.createStereoPanner(); out.pan.value = Math.max(-0.8, Math.min(0.8, c.x / (Math.hypot(c.x, c.z) || 1))); out.connect(au.destination);
+    const out = au.createStereoPanner(); out.pan.value = Math.max(-0.8, Math.min(0.8, c.x / (Math.hypot(c.x, c.z) || 1))); out.connect(mixer()!.sfx);
     const voice = (type: OscillatorType | "noise", f0: number, f1: number, len: number, vol: number, rise = 0.01, delay = 0, filter: BiquadFilterType = "lowpass") => {
       const start = now + delay, gain = au.createGain(), f = au.createBiquadFilter(); gain.connect(out); f.connect(gain); f.type = filter; f.Q.value = filter === "bandpass" ? 1.8 : 0.7;
       gain.gain.setValueAtTime(0.001, start); gain.gain.exponentialRampToValueAtTime(Math.max(0.002, vol * near), start + rise); gain.gain.exponentialRampToValueAtTime(0.001, start + len);
       if (type === "noise") { const s = au.createBufferSource(); s.buffer = hiss; f.frequency.setValueAtTime(f0, start); f.frequency.exponentialRampToValueAtTime(f1, start + len); s.connect(f); s.start(start, Math.random()); s.stop(start + len); }
       else { const o = au.createOscillator(); o.type = type; f.frequency.value = 2600; o.frequency.setValueAtTime(f0, start); o.frequency.exponentialRampToValueAtTime(f1, start + len); o.connect(f); o.start(start); o.stop(start + len); }
     };
+    const rec = RECORDED[kind];
+    if (rec && play(rec[0], { gain: rec[1] * Math.min(1, 0.12 + near), pan: out.pan.value, solo: kind === "scrape" })) {
+      // Under the heaviest, the low blow that was made for it.
+      if (kind === "slam") voice("sine", 110, 22, 1.1, 0.7); else if (kind === "die") voice("sine", 120, 18, 2, 0.7);
+      return;
+    }
     if (kind === "step") { voice("sine", 70, 28, 0.35, 0.8); voice("noise", 900, 120, 0.18, 0.3); voice("triangle", 330, 300, 0.2, 0.08, 0.005, 0.03); }
     else if (kind === "appear") { voice("sawtooth", 34, 80, 1.5, 0.3, 0.9); for (let i = 0; i < 9; i++) voice("triangle", rand(300, 900), rand(280, 850), 0.2, 0.18, 0.004, 0.2 + i * 0.13); voice("sine", 90, 26, 0.6, 0.9, 0.01, APPEAR - 0.05); }
     else if (kind === "wind") { const l = TANK.slam.windup; voice("sawtooth", 45, 190, l + 0.1, 0.35, l * 0.95); voice("noise", 300, 3000, l, 0.16, l * 0.9, 0, "bandpass"); voice("square", 30, 62, l, 0.12, l * 0.6); }
