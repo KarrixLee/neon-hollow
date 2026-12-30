@@ -62,8 +62,10 @@ function serve() {
     if (m) { const a = m[1] ? +m[1] : total - +m[2], b = m[1] && m[2] ? Math.min(+m[2], total - 1) : total - 1; if (a > b || a >= total) { res.writeHead(416, { ...headers, "Content-Range": `bytes */${total}` }).end(); return; } res.writeHead(206, { ...headers, "Content-Type": type, "Content-Range": `bytes ${a}-${b}/${total}`, "Content-Length": b - a + 1, "Cache-Control": "no-cache" }); createReadStream(file, { start: a, end: b }).pipe(res); return; }
     res.writeHead(200, { ...headers, "Content-Type": type, "Content-Length": total, "Cache-Control": "no-cache" }); createReadStream(file).pipe(res);
   });
-  let port = Number(process.env.PORT) || 8080; server.on("error", (e: NodeJS.ErrnoException) => { if (e.code !== "EADDRINUSE" || process.env.PORT) throw e; server.listen(++port, "127.0.0.1"); });
-  server.on("listening", () => console.log(`Neon Hollow: http://127.0.0.1:${port}/`)); server.listen(port, "127.0.0.1");
+  /* HOST=10.10.10.1 serves it to another machine on that network as well; by default only this PC sees it. */
+  const host = process.env.HOST || "127.0.0.1";
+  let port = Number(process.env.PORT) || 8080; server.on("error", (e: NodeJS.ErrnoException) => { if (e.code !== "EADDRINUSE" || process.env.PORT) throw e; server.listen(++port, host); });
+  server.on("listening", () => console.log(`Neon Hollow: http://${host}:${port}/`)); server.listen(port, host);
 }
 const what = process.argv[2];
 if (what === "build" || what === "all") await make(); if (what === "city" || what === "all") pack(); if (what === "size" || what === "all") size(); if (what === "serve") serve();
