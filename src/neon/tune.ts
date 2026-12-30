@@ -85,7 +85,7 @@ export const POSES: [name: string, title: string, pose: Pose, fields: Field[]][]
   ["arrowHalfFlat", "Rain bow, flat quick shot: right hand at half draw", ARROW_HALF_FLAT as unknown as Pose, [ROT, BOW_AT("Right wrist"), ...FINGERS, ...DIRECTION]],
   ["arrowDrawFlat", "Rain bow, flat quick shot: right hand at full draw", ARROW_DRAW_FLAT as unknown as Pose, [ROT, BOW_AT("Right wrist"), ...FINGERS, ...DIRECTION]],
   ["bowReleaseFlat", "Rain bow, flat quick shot: right hand letting go", BOW_RELEASE_FLAT as unknown as Pose, [ROT, BOW_AT("Right wrist"), ...FINGERS, ...DIRECTION]],
-  ["bowCarry", "Rain bow: carried (walking, running)", BOW_CARRY as unknown as Pose, [BOW_AT("Left wrist, walking"), ["run", "Left wrist, running (camera space, m)", [[-0.6, 0.6, 0.005], [-0.5, 0.3, 0.005], [-1, 0, 0.005]], XYZ], ["swing", "Walking: swing up and down (m)", [0, 0.1, 0.001]]]],
+  ["bowCarry", "Rain bow: carried (walking, running)", BOW_CARRY as unknown as Pose, [BOW_AT("Left wrist, walking"), ["run", "Left wrist, running (camera space, m)", [[-0.6, 0.6, 0.005], [-0.5, 0.3, 0.005], [-1, 0, 0.005]], XYZ], ["swing", "Walking: swing up and down (m)", [0, 0.1, 0.001]], ["rot", "Left wrist, walking: turn (degrees)", [-180, 180, 1], ["Tilt", "Turn", "Roll"]], ["runRot", "Left wrist, running: turn (degrees)", [-180, 180, 1], ["Tilt", "Turn", "Roll"]], ["lean", "Bow lean, walking (degrees)", [-110, 110, 1]], ["runLean", "Bow lean, running (degrees; 90 flat, top right)", [-110, 110, 1]]]],
   ["cardHold", "Sakura Cards: hold (right hand, two fingers)", CARD_GRAB as unknown as Pose, [...card("card"), ["follow", "Card leans along the fingers", [0, 1, 0.01]], ["lift", "Card past the fingertips (card heights)", [-0.3, 0.8, 0.01]], ...HAND]],
   ["cardFan", "Sakura Cards: fan (full charge)", withCard(CARD_FANNED, CARD_FAN.card), [...card("card", "Fan in the fingers"), ...HAND]],
   ["cardFanCards", "Sakura Cards: fan spread", CARD_FAN as unknown as Pose, [["angle", "Degrees between cards", [0, 30, 0.5]], ["pivot", "Pivot in the hand (m)", [[-0.1, 0.25, 0.002], [-0.15, 0.1, 0.002], [-0.04, 0.08, 0.001]], ["Along fingers", "Toward little finger", "Off palm"]]]],
@@ -213,7 +213,7 @@ export function tune(town: Town) {
     for (const k of keys) slider(box, RANGES[k][0], RANGES[k].slice(1) as Range, () => look[k], x => { look[k] = x; apply(); show(); });
   });
   // Holding the hands in one state while they are tuned: the pause menu steps aside so they can be seen.
-  const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state, shown?: HTMLButtonElement) => { stopLoop(); PREVIEW.state = state; if (!state) SWORD.preview = ""; if (!state) { BOW_STATE.freeze = BOW_STATE.freezeLoose = -1; CARD.scrub = -1; CARD.moment = -1; CARD.looping = false; SPEAR_IDLE.scrub = SPARK_IDLE.scrub = -1; } const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", shown ? b === shown : !state && b.dataset.state === ""); };
+  const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state, shown?: HTMLButtonElement) => { stopLoop(); PREVIEW.state = state; if (!state) SWORD.preview = ""; if (!state) { BOW_STATE.freeze = BOW_STATE.freezeLoose = -1; BOW_STATE.show = -1; CARD.scrub = -1; CARD.moment = -1; CARD.looping = false; SPEAR_IDLE.scrub = SPARK_IDLE.scrub = -1; } const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", shown ? b === shown : !state && b.dataset.state === ""); };
   /** The scrub slider's value, and where in the flourish each of its poses is seen. */
   let scrub = 0; const at = (name: string) => { const m = flourishMarks(); return name === "cardToss" ? m.toss * 0.98 : name === "cardCatch" ? (m.catch + m.twirl) / 2 : name === "cardTwirl" ? m.twirl + (m.back - m.twirl) * 0.65 : m.back + (m.settle - m.back) * 0.84; };
   /** Holds a throw at a section's own moment, or runs it on and on. */
@@ -251,7 +251,13 @@ export function tune(town: Town) {
     }
     const burst = pname === "cardBurst", states: [string, typeof PREVIEW.state][] = burst ? [["Off", ""], ["Show a hit", "hold"], ["Show a kill", "hold"]] : !cards ? [["Off", ""], ["Charging", "charge"], ["Release", "push"]] : flourish ? [["Off", ""], ["Show this moment", "hold"]] : pname === "cardFlourish" ? [["Off", ""], ["Play flourish", "hold"]] : pname === "cardHold" ? [["Off", ""], ["Holding", "hold"]] : pname === "cardCock" ? [["Off", ""], ["Wind-up", "hold"]] : pname === "cardThrow" ? [["Off", ""], ["Release", "hold"]] : pname === "cardFollow" ? [["Off", ""], ["Follow-through", "hold"]] : pname === "cardChest" ? [["Off", ""], ["Set", "hold"]] : pname === "cardSweep" ? [["Off", ""], ["Release", "hold"]] : pname === "cardMotion" ? [["Off", ""], ["Play A tap", "hold"], ["Play A fan", "hold"], ["Play B tap", "hold"], ["Play B fan", "hold"]] : [["Off", ""], ["Fan", "charge"]];
     const idle = IDLES[pname], bowed = pname.startsWith("bow") || pname.startsWith("arrow");
-    if (bowed) {
+    if (pname === "bowCarry") {
+      // Carried: shown walking or running while you stand.
+      for (const [label, show] of [["Off", -1], ["Walking", 0], ["Running", 1]] as const) {
+        const b = button(label, () => { SPELL.current = 1; hold(show >= 0 ? "hold" : "", b); BOW_STATE.freeze = BOW_STATE.freezeLoose = -1; BOW_STATE.aim = 0; BOW_STATE.show = show; });
+        b.dataset.state = show >= 0 ? "hold" : ""; holds.push(b); row.append(b);
+      }
+    } else if (bowed) {
       // The bow held at a moment of the draw.
       for (const [label, draw, after] of [["Off", -1, -1], ["Nock", 0, -1], ["Half draw", 0.5, -1], ["Full draw", 1, -1], ["Release", -1, 0.06], ["Flat full draw", 1, -1]] as const) {
         const state = label === "Off" ? "" : "hold", b = button(label, () => { if (state) SPELL.current = 1; CARD.scrub = CARD.moment = -1; hold(state, b); BOW_STATE.freeze = draw; BOW_STATE.freezeLoose = after; /* A flat section shows the flat shot. */ BOW_STATE.flat = BOW_STATE.flatWant = state && (pname.endsWith("Flat") || label.startsWith("Flat")) ? 1 : 0; if (!state) { BOW_STATE.up = 0; BOW_STATE.loose = 9; } });

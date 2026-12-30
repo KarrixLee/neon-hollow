@@ -416,9 +416,10 @@ export async function hands(scene: THREE.Scene): Promise<System> {
           /* Upright, then as far as it is laid flat (every third quick shot) its own tuned poses. */ const both = (up: CardPose, laid: CardPose, much: number) => { to(up, much); to(laid, much * flat); };
           if (side < 0) {
             /* Carried at the side: swung up and down with the stride when walking, held flat across when running; then raised to aim. */
-            if (side < 0) BOW_STATE.running = running;
-            const swung = BOW_CARRY.swing * walking * Math.sin(phase), roll = -Math.max(-40, Math.min(30, BOW.carryCant + (BOW.runCant - BOW.carryCant) * running - 11)) /* the wrist turns only a little; the bow lies over in the fist */;
-            toward({ ...BOW_HOLD, at: BOW_CARRY.at.clone().lerp(BOW_CARRY.run, running).add(gait).add(v(0, swung, 0)), rot: v(BOW_HOLD.rot.x + swung * 300, BOW_HOLD.rot.y, BOW_HOLD.rot.z + roll) }, bowUp);
+            /* The panel can show it walking or running while standing still. */ const shown = BOW_STATE.show, running_ = shown >= 0 ? shown : running, walking_ = shown >= 0 ? 1 - shown : walking, phase_ = shown >= 0 ? t * 9 : phase;
+            BOW_STATE.running = running_;
+            const swung = BOW_CARRY.swing * walking_ * Math.sin(phase_), roll = -Math.max(-40, Math.min(30, BOW.carryCant + (BOW.runCant - BOW.carryCant) * running_ - 11)) /* the wrist turns only a little; the bow lies over in the fist */;
+            toward({ ...BOW_HOLD, at: BOW_CARRY.at.clone().lerp(BOW_CARRY.run, running_).add(gait).add(v(0, swung, 0)), rot: v(BOW_HOLD.rot.x + swung * 300, BOW_HOLD.rot.y, BOW_HOLD.rot.z + roll).add(BOW_CARRY.rot.clone().lerp(BOW_CARRY.runRot, running_)) }, bowUp);
             both(BOW_HOLD, BOW_HOLD_FLAT, bowUp * aim); /* The bow arm pushes out against the draw. */ at.z -= BOW.push * smooth(bowDraw) * bowUp * aim; const u = loose < 9 ? loose / 0.045 : 0; at.z -= BOW.kick * (u > 0 ? u * Math.exp(1 - u) : 0) * bowUp;
           } else {
             /* Carried, the bow is the left hand's alone: the right is out of sight until it comes to the string. */ at.y -= 0.6 * bowUp * (1 - aim);

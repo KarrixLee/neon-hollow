@@ -30,7 +30,9 @@ export const BOW_TURN = {
   get runCant() { return BOW.runCant; }, set runCant(x: number) { BOW.runCant = x; },
 };
 /** Where the left fist carries the bow when not drawing (camera space, m). */
-export const BOW_CARRY = { at: v(-0.17, -0.2, -0.34), /** Running: held across, flat, like the blade. */ run: v(-0.1, -0.21, -0.3), /** Walking: how far it swings up and down with the stride (m). */ swing: 0.03 };
+export const BOW_CARRY = { at: v(-0.17, -0.2, -0.34), /** Running: held across, flat, like the blade. */ run: v(-0.015, -0.125, -0.3), /** Walking: how far it swings up and down with the stride (m). */ swing: 0.03,
+  /** The wrist turned from the grip pose, walking and running (degrees: tilt, turn, roll). */ rot: v(0, 0, 0), runRot: v(0, 0, 0),
+  /** The bow's lean, walking and running (the same as in "turn the bow"). */ get lean() { return BOW.carryCant; }, set lean(x: number) { BOW.carryCant = x; }, get runLean() { return BOW.runCant; }, set runLean(x: number) { BOW.runCant = x; } };
 
 /** The bow in the left fist: moved (m: right, up, toward the eye) and turned (degrees) from where the fist puts it; `cant`: its top to the right (degrees). */
 export const BOW_GRIP = { pos: v(0, 0, 0), rot: v(0, 0, 0), cant: 11 };
@@ -56,7 +58,7 @@ export const BOW_RELEASE = { at: v(0.35, -0.2, -0.2), F: v(-0.62, 0.55, -0.56), 
 
 export const BOW_STATE = {
   /** How far the bow and the hands are up, 0 to 1, and how far it is drawn. */
-  up: 0, draw: 0, /** How far it is raised to aim (0 carried), how flat it is laid (0 upright, 1 flat), and the shots loosed so far. */ aim: 0, flat: 0, shots: 0, flatWant: 0, /** Filled by hands.ts: how fast the archer runs, 0 to 1. */ running: 0, /** Quick shots so far (the flat one is every third). */ taps: 0, /** Whether the last shot was the flat one (its gap is the longer). */ lastFlat: false, /** A shot let go while another waited, kept to follow it (-1: none). */ queued: -1, /** Seconds since the last shot left. */ since: 9,
+  up: 0, draw: 0, /** How far it is raised to aim (0 carried), how flat it is laid (0 upright, 1 flat), and the shots loosed so far. */ aim: 0, flat: 0, shots: 0, flatWant: 0, /** Filled by hands.ts: how fast the archer runs, 0 to 1. */ running: 0, /** The panel's preview of the carry: -1 off, 0 walking, 1 running. */ show: -1, /** Quick shots so far (the flat one is every third). */ taps: 0, /** Whether the last shot was the flat one (its gap is the longer). */ lastFlat: false, /** A shot let go while another waited, kept to follow it (-1: none). */ queued: -1, /** Seconds since the last shot left. */ since: 9,
   /** Seconds since the string was let go (9: not). */
   loose: 9,
   /** Whether the bow is going back into rain. */
