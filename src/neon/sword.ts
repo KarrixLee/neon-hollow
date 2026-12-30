@@ -10,7 +10,7 @@ import { abs, atan, attribute, dot, exp, float, floor, fract, mix, normalView, n
 import type { Town } from "../town.ts";
 import { CUT_SPHERES, CUT_TEARS, GLASS_WARP, SWORD_SLICES, WARP } from "../picture.ts";
 import { rand } from "./effects.ts";
-import { FX, INSPECT, SPELL, TARGETS, hit, impact, type Target } from "./fx.ts";
+import { FX, INSPECT, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, TINT, type Fingers } from "./hands.ts";
 import { swordClank, swordGlass, swordHum, swordSwish, ready as chime } from "./sound.ts";
@@ -356,7 +356,7 @@ function wave(shape: THREE.BufferGeometry) {
   const flame: N = sin(u.x.mul(47).add(u.y.mul(8)).sub(t.mul(31))).mul(sin(u.x.mul(23).sub(t.mul(17)).sub(u.y.mul(13)))).mul(0.5).add(0.5);
   m.colorNode = deep.mul(2.5).add(glow.mul(pow(u.y, 1.6).mul(3.5).add(flame.mul(1.6)))).add(hot.mul(pow(u.y, 6).mul(7)));
   m.opacityNode = pow(u.y, 0.75).add(flame.mul(0.35).mul(u.y)).mul(pow(ends, 0.45)).mul(fade).clamp(0, 1);
-  return { mesh: still_(new THREE.Mesh(shape, m), 1002), fade, on: false, gone: 0, power: 0, width: 1, pos: v3(), dir: v3(0, 0, -1), struck: new Set<Target>(), broke: 0 };
+  return { mesh: still_(new THREE.Mesh(shape, m), 1002), fade, on: false, gone: 0, power: 0, width: 1, pos: v3(), dir: v3(0, 0, -1), struck: new Set<Target>(), broke: 0, walled: false };
 }
 /** A ring of sparks where a cut lands. */
 function ring() {
@@ -526,6 +526,7 @@ export async function sword(town: Town): Promise<System> {
       hit(eye, at, 0.5, SWORD_FEEL.hitStop, 10); flash = Math.max(flash, 70); light.position.copy(at);
     }
     // And what of the street is within its reach.
+    a.copy(eye).addScaledVector(dir, 3.2); if (FX.boardLine?.(eye.clone(), a.clone(), 0.5) && !struck) swordClank();
     a.copy(eye).addScaledVector(dir, 2); FX.breakAt?.(a.clone(), 0.8, 0.2);
     if (struck) { swordClank(); FX.lunge = Math.max(0, Math.min(SWORD_TIMING.lunge, near - 1.1)); uFlash.value = 0.5; if (index === 2 || killed) impact(2, undefined, 0.8); }
   };
@@ -535,7 +536,7 @@ export async function sword(town: Town): Promise<System> {
   function launch(power: number, roll: number, width: number) {
     const w = waves.find(x => !x.on) ?? waves[0]; camera.getWorldDirection(w.dir);
     camera.getWorldQuaternion(q); w.mesh.quaternion.copy(q).multiply(camQ.setFromAxisAngle(a.set(0, 0, 1), roll));
-    w.pos.copy(eye).addScaledVector(w.dir, 1.4).y -= 0.2; w.on = true; w.gone = 0; w.power = power; w.width = width; w.struck.clear(); w.broke = 0;
+    w.pos.copy(eye).addScaledVector(w.dir, 1.4).y -= 0.2; w.on = true; w.gone = 0; w.power = power; w.width = width; w.struck.clear(); w.broke = 0; w.walled = false;
   }
   events.release = power => {
     const whole = power >= 0.99;
@@ -876,6 +877,7 @@ export async function sword(town: Town): Promise<System> {
           if (w.power >= 0.99) { b.copy(at).project(camera); impact(3, new THREE.Vector2((b.x + 1) / 2, (1 - b.y) / 2)); }
         }
         w.broke -= step_; if (w.broke <= 0 && dt > 0) { w.broke = 3; FX.breakAt?.(w.pos.clone(), 1.2 * size, w.power); }
+        if (dt > 0) { FX.boardLine?.(from, w.pos, w.power); if (!w.walled && inWall(net, w.pos)) { w.walled = true; FX.wallAt?.(w.pos.clone(), from, 0.4 + 0.6 * w.power); } }
         // Embers shed along its arc.
         emberClock += dt * 260 * size;
         for (; emberClock >= 1; emberClock--) {

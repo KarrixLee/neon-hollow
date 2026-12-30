@@ -30,6 +30,12 @@ export const FX = {
   busy: 0,
   /** Set by Lightning Arc, which owns what breaks in the street: strike everything breakable within `radius` metres of `point`, as hard as `power` (0 to 1). Other spells call it to break things too. */
   breakAt: undefined as undefined | ((point: THREE.Vector3, radius: number, power: number) => void),
+  /** Set by boards.ts: the first lit board or screen that the line a→b meets is knocked, as hard as `power`, and where it was met is given back (undefined: none). A shot that flies calls it for each step. */
+  boardLine: undefined as undefined | ((a: THREE.Vector3, b: THREE.Vector3, power: number) => THREE.Vector3 | undefined),
+  /** Set by boards.ts: every lit board within `radius` of `point` is knocked (breakAt does this too). */
+  boardsNear: undefined as undefined | ((point: THREE.Vector3, radius: number, power: number) => void),
+  /** Set by Lightning Arc: a blow on a building's wall at `point`, come from `from`, as hard as `power`: the wall blows out (fire, falling concrete, dust, the windows near by). */
+  wallAt: undefined as undefined | ((point: THREE.Vector3, from: THREE.Vector3, power: number) => void),
   /** How slow the world goes just now, 0 (not) to 1 (all but stopped); a spell that is gathered sets it each frame. The eye and the hands keep real time. */
   slow: 0,
   /** The whole game's clock, 1 as made: the studio's speed slider slows it (game.ts, and what runs on its own clock). */
@@ -43,6 +49,9 @@ export const FX = {
   /** Set by Sakura Cards: `n` petals at `at`, drifting at `speed` (m/s) along `dir` if given. They share its pool of petals, so their cost is bounded. */
   petals: undefined as undefined | ((at: THREE.Vector3, n: number, speed: number, dir?: THREE.Vector3, size?: number) => void),
 };
+
+/** Whether a point is inside a building, by the city's map of roof heights. */
+export function inWall(net: { height(x: number, z: number): number; top(x: number, z: number): number }, p: THREE.Vector3) { const t = net.top(p.x, p.z); return t > 0 && p.y < net.height(p.x, p.z) + t; }
 
 /** Impact frames, as an anime draws a blow that lands: the picture goes to hard black and white (and its negative) for a few frames,
  *  with lines that run out from `at` (where in the picture, 0 to 1, y down). Seldom: no sooner than 0.5 s after the last. */

@@ -10,7 +10,7 @@ import * as THREE from "three/webgpu";
 import { abs, atan, attribute, exp, float, floor, fract, max, mix, normalLocal, positionLocal, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3 } from "three/tsl";
 import type { Town } from "../town.ts";
 import { rand } from "./effects.ts";
-import { FX, INSPECT, SPELL, TARGETS, hit, impact, type Target } from "./fx.ts";
+import { FX, INSPECT, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, RIGHT, TINT } from "./hands.ts";
 import { SLICES, WARP } from "../picture.ts";
@@ -123,7 +123,7 @@ const W = 0.082, H = 0.114, THICK = 0.0011;
 /** A card's height (m), for the posing page. */
 export const CARD_HIGH = H;
 /** Metres a second, how far at most, how long a card sticks before it bursts. */
-const RANGE = 45, STICK = 0.24, /** The pace at which the homing turns were set: they keep their shape at any speed. */ PACE = 40, /** Points kept of each card's path, and how far apart (m). */ PATH = 44, APART = 1.2;
+const RANGE = 70, STICK = 0.24, /** The pace at which the homing turns were set: they keep their shape at any speed. */ PACE = 40, /** Points kept of each card's path, and how far apart (m). */ PATH = 44, APART = 1.2;
 const fanCount = (charge: number) => 1 + Math.floor(Math.min(1, charge) * 4 + 1e-6);
 const smooth01 = (x: number) => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); };
 
@@ -631,6 +631,8 @@ export async function sakuraCards(town: Town): Promise<System> {
         if (c.distanceTo(t.at) > (t === s.target ? Math.min(0.3, t.reach * 0.45) : t.reach * 0.6)) continue;
         mark(s, c); stick(s, t, c); return;
       }
+      { const met = FX.boardLine?.(b, s.p, s.power); if (met) { s.p.copy(met); mark(s, s.p); stick(s, undefined, c.copy(met)); return; } }
+      if (inWall(net, s.p)) { FX.wallAt?.(s.p.clone(), b, 0.25 + 0.5 * s.power); s.p.copy(b); mark(s, s.p); stick(s, undefined, c.copy(b)); return; }
       const ground = floorAt(s.p.x, s.p.z);
       if (s.p.y <= ground + 0.02) { s.p.y = ground + 0.03; mark(s, s.p); stick(s, undefined, c.copy(s.p)); FX.breakAt?.(s.p.clone(), 0.5, s.power); puff(s.p, 8, 5); return; }
       // Street things it cuts through, low down (the middle card of a fan answers for them all).

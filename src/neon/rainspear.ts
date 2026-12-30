@@ -9,7 +9,7 @@ import { abs, attribute, dot, exp, float, floor as floorN, hash as hash0, mix, n
 import type { Town } from "../town.ts";
 import { WARP } from "../picture.ts";
 import { noise, rand } from "./effects.ts";
-import { FX, KNOCK, SPELL, TARGETS, hit, impact, quake, type Target } from "./fx.ts";
+import { FX, KNOCK, SPELL, TARGETS, hit, impact, quake, inWall, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, RIGHT, SPEAR_GRAB, TINT } from "./hands.ts";
 import { ARROW_DRAW, ARROW_FIT, ARROW_NOCK, BOW, BOW_GRIP, BOW_HOLD, BOW_RELEASE, BOW_STATE, arrowPlace, bowAxes, bowCast, bowMeshes, limb, stepBow, type Axes } from "./bow.ts";
@@ -22,7 +22,7 @@ const ME = 1; SPELL.count = Math.max(SPELL.count, 2);
 const TAU = Math.PI * 2;
 
 /** Flight: metres a second, and how far at most. */
-const SPEED = 60, RANGE = 45;
+const SPEED = 60, RANGE = 80;
 /** How slow the world goes at a full gathering (FX.slow). */
 const SLOW = 0.55;
 /** How long the spear grows in flight, m, at a charge of 0 to 1. */
@@ -549,6 +549,9 @@ export async function rainSpear(town: Town): Promise<System> {
         if (--s.left <= 0) { land(s, at, false); }
       }
       if (!s.on) return;
+      // A lit board in the way bursts, and the shot ends there; so does a wall, which blows out.
+      { const met = FX.boardLine?.(a, s.head, s.power); if (met) { s.head.copy(met); land(s, met, false); return; } }
+      if (inWall(net, s.head)) { c.copy(s.head); FX.wallAt?.(c, a, s.power); land(s, c, false); return; }
       const ground = floor(s.head.x, s.head.z);
       if (s.head.y <= ground) { c.copy(s.head).setY(ground); s.gone -= piece; s.head.copy(c); land(s, c, true); s.gone += piece; return; }
       // Cars and street things: spaced so that each is struck about once; only low down, where they are.

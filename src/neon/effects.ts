@@ -208,7 +208,7 @@ export class Effects {
     const lit = this.fires.filter(f => f.left > 0).sort((a, b) => a.at().distanceToSquared(eye) - b.at().distanceToSquared(eye)); let haze = 0;
     for (let i = this.fires.length - 1; i >= 0; i--) {
       const f = this.fires[i]; f.age += dt; f.left -= dt; if (f.left <= 0) { this.fires.splice(i, 1); continue; }
-      const s = Math.min(1, f.left / 7) * Math.min(1, f.age / 0.6), base = f.at(), y0 = ground(base.x, base.z), across = new THREE.Vector3(-f.along.z, 0, f.along.x);
+      const s = Math.min(1, f.left / 7) * Math.min(1, f.age / 0.6), base = f.at(), under = ground(base.x, base.z), y0 = base.y - under > 1.5 ? base.y : under, across = new THREE.Vector3(-f.along.z, 0, f.along.x);
       this.toEye.subVectors(eye, base).setY(0).normalize(); const side = new THREE.Vector3(this.toEye.z, 0, -this.toEye.x);
       const tongue = (p: THREE.Vector3, h: number, w: number, hot: number, seed: number) => { const { A, B, C, D } = this, half = side.clone().multiplyScalar(w / 2); this.flames.quad(A.copy(p).sub(half), B.copy(p).add(half), C.copy(p).add(half).setY(p.y + h), D.copy(p).sub(half).setY(p.y + h), hot, seed, 0, 1); };
       // The mass of it: wide soft flames behind.

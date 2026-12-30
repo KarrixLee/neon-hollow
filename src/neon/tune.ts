@@ -11,6 +11,7 @@ import type { Idle } from "./idle.ts";
 import { ARROW_DRAW, ARROW_DRAW_FLAT, ARROW_HALF, ARROW_HALF_FLAT, ARROW_FIT, ARROW_NOCK, ARROW_NOCK_FLAT, BOW, BOW_CARRY, BOW_GRIP, BOW_HOLD, BOW_HOLD_FLAT, BOW_RELEASE, BOW_RELEASE_FLAT, BOW_STATE, BOW_TURN } from "./bow.ts";
 import { BURST, CARD, CARD_FAN, CARD_GRAB, CARD_KEYS, CARD_MOTION, FLOURISH, flourishMarks, throwRelease, throwSeconds } from "./cards.ts";
 import { FX, SPELL } from "./fx.ts";
+import { BOARD_BREAK } from "./boards.ts";
 import { arrange, clearOfPanel, stopLoop } from "./studio.ts";
 import { SWORD, SWORD_CHARGE, SWORD_CUTS, SWORD_FEEL, SWORD_GLASS, SWORD_GRIP, SWORD_IDLE, SWORD_READY, SWORD_TIMING } from "./sword.ts";
 import { KNUCKLE, SPARK_IDLE, SPEAR_IDLE, TWIRL } from "./idle.ts";
@@ -122,6 +123,7 @@ POSES.push(
   sword("swordCharge", "Spirit Blade: charge stance and release", SWORD_CHARGE, [...BLADE("pose", "Charge"), ...BLADE("end", "Release ends"), ["bow", "Release leans forward halfway (degrees)", [-90, 120, 1]]]),
   sword("swordTiming", "Spirit Blade: timing", SWORD_TIMING, [["swing", "Swing speed: seconds a swing takes", [0.03, 0.2, 0.005]], ["cooldown", "Cooldown between cuts (s)", [0.1, 0.8, 0.01]], ["windup", "Wind-up (s)", [0.01, 0.3, 0.005]], ["beat", "Beat held before the swing (s)", [0, 0.2, 0.005]], ["follow", "Recoil (s)", [0.02, 0.6, 0.01]], ["settle", "Way back (s)", [0.05, 1, 0.01]], ["combo", "Combo waits (s)", [0.2, 2, 0.05]], ["release", "Release swing (s)", [0.03, 0.2, 0.005]], ["releaseHold", "Release hold (s)", [0, 1, 0.01]], ["trail", "Smear fades (s)", [0.03, 0.6, 0.01]], ["lunge", "Lunge on a hit (m)", [0, 3, 0.1]]]),
   sword("swordFeel", "Spirit Blade: impact", SWORD_FEEL, [["hitStop", "Hit-stop (s)", [0, 0.2, 0.005]], ["nudge", "Camera nudge (degrees)", [0, 8, 0.1]], ["smear", "Smear width", [0.2, 1.4, 0.05]], ["warp", "Warped air", [0, 3, 0.05]], ["air", "Warped air lasts (s)", [0.05, 2, 0.01]]]),
+  sword("boardBreak", "Breaking: lit boards and screens", BOARD_BREAK, [["knock", "One knock counts (1 bursts it)", [0.1, 1, 0.05]], ["knockFull", "A full one counts more", [0, 1, 0.05]], ["piece", "Piece size (m)", [0.3, 2, 0.05]], ["out", "Pieces fly out (m/s)", [0, 15, 0.1]], ["up", "Pieces fly up (m/s)", [0, 8, 0.1]], ["lit", "Pieces lie lit for (s)", [0, 15, 0.1]], ["keep", "Pieces stay for (s)", [5, 120, 1]], ["blast", "Blast size", [0.2, 3, 0.05]]]),
   sword("swordGlass", "Spirit Blade: world cut (full charge)", SWORD_GLASS, [["cuts", "Cuts on each enemy", [4, 7, 1]], ["clusters", "Enemies at once", [1, 4, 1]], ["size", "Burst size (m)", [1.5, 12, 0.1]], ["far", "Reach (m)", [8, 40, 1]], ["scar", "Ground scar lasts (s)", [0.3, 4, 0.1]], ["ground", "Area stays on the street (s)", [0.5, 15, 0.1]], ["stagger", "Between cuts (s)", [0, 0.12, 0.005]], ["linger", "Cuts stand before the break (s)", [0, 2.5, 0.01]], ["distort", "Space tear: distortion", [0, 3, 0.05]], ["split", "Shards part", [0, 3, 0.05]], ["hold", "Hang (s)", [0, 1.5, 0.01]], ["strength", "Strength", [0, 2, 0.05]]]),
 );
 /* The idles (idle.ts), one section each: timing, then the key hand poses, each under its own key. */
