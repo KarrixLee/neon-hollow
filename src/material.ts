@@ -2,7 +2,7 @@
 // cavity, edge, and a spare value); the layers give it relief at true scale; dirt, wear and wet come on top.
 import * as THREE from "three/webgpu";
 import { Fn, If, Loop, abs, acos, atan, attribute, cameraPosition, cameraViewMatrix, clamp, cos, cross, dFdx, dFdy, dot, equirectUV, exp, float, floor, fract, int, length, max, min, mix, normalGeometry, normalMap, normalView, bool, normalWorldGeometry, normalize, positionGeometry, positionWorld, reflect, screenUV, select, sign, sin, smoothstep, sqrt, step, struct, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from "three/tsl";
-import { bakedCover, bakedLight } from "./lampbake.ts";
+import { bakedCover, bakedLight, bakedShine } from "./lampbake.ts";
 import { interleavedGradientNoise, positionView, screenCoordinate } from "three/tsl";
 import { CLUSTER_TRIANGLES, drawnInstance, drawnTriangle } from "@threert/three/virtual";
 import { asphalt } from "./asphalt.ts";
@@ -527,7 +527,7 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     if (!leaves) { const most: N = max(base.r, max(base.g, base.b)).toVar(); base.mulAssign(mix(min(float(1), most.sub(0.42).mul(0.5).add(0.42).div(most.max(0.01))), float(1), metal)); }
     if (showing.on) If((showing.now as N).add(showing.next).greaterThan(0), () => { const { tint: t, is } = shown(base, instanced ? float(0) : attribute("span", "float")); base.assign(t); glow.assign(select(is, t.mul(showing.light).mul(0.12), glow)); rough.assign(select(is, float(0.85), rough)); metal.assign(select(is, float(0), metal)); normal.assign(select(is, nw, normal)); });
     // The lamps that are no lights, from the bake (lampbake.ts): their light on what is here, as a light would leave it.
-    if (can.baked && !lamps) glow.addAssign(bakedLight(positionWorld, normal, ground(positionWorld).x).mul(base).mul(metal.oneMinus()).mul(0.96 / Math.PI));
+    if (can.baked && !lamps) { const gy: N = ground(positionWorld).x; glow.addAssign(bakedLight(positionWorld, normal, gy).mul(base).mul(metal.oneMinus()).mul(0.96 / Math.PI)); /* And their shine on what is wet. */ if (!instanced) glow.addAssign(bakedShine(positionWorld, normal, gy, rough)); }
     return Surface(vec4(base, ao), vec4(glow, rough), vec4(normal, metal));
   });
   // Read through one struct, so that the body runs once.

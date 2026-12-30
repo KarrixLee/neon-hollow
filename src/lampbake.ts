@@ -1,7 +1,7 @@
 // The light of the street lamps that are no lights, baked seen from above. A lamp is in the bake by as much as its light is
 // not lit: so it is lit from as far as it is known, and nothing changes when it becomes a light.
 import * as THREE from "three/webgpu";
-import { If, attribute, clamp, dot, float, length, max, mix, positionGeometry, smoothstep, texture, uniform, vec2, vec3, vec4 } from "three/tsl";
+import { If, attribute, cameraPosition, clamp, dot, float, length, max, mix, normalize, positionGeometry, pow, smoothstep, texture, uniform, vec2, vec3, vec4 } from "three/tsl";
 
 type N = any;
 /** The cone of a street lamp, as the lights and the bake have it. */
@@ -13,7 +13,7 @@ const SIDE = 512, TEXELS = 1024, WALL = 1.8, /** Lamps in one bake at most. */ P
 const target = new THREE.RenderTarget(TEXELS, TEXELS, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
 export const BAKED = {
   /** The tuning panel's "Baked lamp light". */ strength: uniform(1), /** 1 while there is a bake. */ on: uniform(0),
-  /** Its corner, x and z, and its side. */ region: uniform(new THREE.Vector4(0, 0, SIDE, 0)),
+  /** How much the wet ground shines with it, against the matte light. */ shine: uniform(1), /** Its corner, x and z, and its side. */ region: uniform(new THREE.Vector4(0, 0, SIDE, 0)),
 };
 const warm = new THREE.Color(WARM), white = new THREE.Color(WHITE), lum = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
@@ -45,6 +45,22 @@ export function bakedLight(p: N, n: N, gy: N): N {
     light.assign(max(lit.mul(n.y).add(tint.mul(dot(n.xz, s.zw))), 0).mul(under).mul(BAKED.strength));
   });
   return light;
+}
+
+/** The shine of the baked lamps on wet level ground at `p` (normal `n`, roughness `rough`), as light that leaves it toward the eye: on wet asphalt by night
+ *  that is most of what a lamp shows, and without it a lamp's pool would still come on as it became a light. Where the light comes from is
+ *  guessed: from high up, leaning the way the bake says the lamps stand. The highlight is broad, so the guess does not show far off. */
+export function bakedShine(p: N, n: N, gy: N, rough: N): N {
+  const shine: N = vec3(0).toVar(), uvb: N = p.xz.sub(BAKED.region.xy).div(SIDE);
+  If((BAKED.on as N).greaterThan(0).and(n.y.greaterThan(0.7)).and(max(uvb.x.sub(0.5).abs(), uvb.y.sub(0.5).abs()).lessThan(0.5)), () => {
+    const s: N = (texture(target.texture, uvb) as N).level(0).toVar(), lit: N = vec3(warm.r, warm.g, warm.b).mul(s.x).add(vec3(white.r, white.g, white.b).mul(s.y));
+    const side: N = s.zw.div(max(length(s.zw), 1e-4)), l: N = normalize(vec3(side.x.mul(0.7), 1, side.y.mul(0.7))), v: N = normalize(cameraPosition.sub(p)), h: N = normalize(l.add(v));
+    // GGX, as three's lights have it, but never as sharp as still water: where the lamp truly is is not known.
+    const r: N = max(rough, 0.3), a2: N = r.mul(r).mul(r).mul(r), nh: N = clamp(dot(n, h), 0, 1), d: N = nh.mul(nh).mul(a2.sub(1)).add(1), D: N = a2.div(d.mul(d).mul(Math.PI));
+    const F: N = pow(clamp(dot(v, h), 0, 1).oneMinus(), 5).mul(0.96).add(0.04), nv: N = max(dot(n, v), 0.05), low: N = smoothstep(1.5, 0.3, p.y.sub(gy));
+    shine.assign(lit.mul(D).mul(F).div(nv.mul(4 * 0.76)).mul(low).mul(BAKED.strength).mul(BAKED.shine));
+  });
+  return shine;
 }
 
 export type Burning = { at: THREE.Vector3; power: number; reach: number; warm: boolean };
