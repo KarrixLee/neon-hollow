@@ -55,7 +55,7 @@ export const SWORD_FEEL = { hitStop: 0.07, nudge: 2.6, smear: 1, warp: 1, /** Ho
  *  cuts is and how far ahead one can be caught (m), the seconds between cuts and after the last before the picture breaks,
  *  how much the space is bent, how far the shards part, seconds they hang, the whole's strength, and how long the scar the
  *  waves leave on the street lasts (s). */
-export const SWORD_GLASS = { cuts: 7, clusters: 4, size: 7, far: 26, stagger: 0.055, linger: 1.4, distort: 1, split: 1, hold: 0.25, strength: 1, scar: 2.2, /** How long each burst's area stays marked on the street (s). */ ground: 6 };
+export const SWORD_GLASS = { cuts: 7, clusters: 4, size: 7, far: 26, stagger: 0.055, linger: 1.4, distort: 1, split: 1, hold: 1.2, strength: 1, scar: 2.2, /** How long each burst's area stays marked on the street (s). */ ground: 6 };
 
 // ---------------------------------------------------------------- the blade's frame and its motion
 
@@ -489,7 +489,7 @@ export async function sword(town: Town): Promise<System> {
   let nextTrail = 0, nextRing = 0, flash = 0, flameClock = 0, emberClock = 0, full = false, tint = 0, before = performance.now();
   /** The world cut under way: seconds since the release (-1: none), the bursts (their middles), the cuts in each, and
    *  what has happened of it. */
-  const glass = { t: -1, fell: false, slowing: false, bursts: 0, cuts: 0, from: v3(), at: Array.from({ length: BURSTS }, v3) };
+  const glass = { t: -1, fell: false, slowing: false, bursts: 0, cuts: 0, from: v3(), at: Array.from({ length: BURSTS }, v3), /** Whom each burst was cut round (it goes where they go), and where they were last. */ who: [] as (Target | undefined)[], was: Array.from({ length: BURSTS }, v3) };
 
   const park = (m: THREE.Mesh) => { m.matrix.makeScale(1e-4, 1e-4, 1e-4); m.matrixWorldNeedsUpdate = true; };
   /** Sparks where it lands. */
@@ -557,7 +557,7 @@ export async function sword(town: Town): Promise<System> {
     glass.from.copy(eye); glass.t = 0; glass.fell = false; glass.cuts = n; glass.bursts = Math.max(1, foes.length);
     GLASS_WARP.count.value = 0; GLASS_WARP.split.value = 0; GLASS_WARP.fall.value = 0;
     for (const s of slashes) { s.on = false; park(s.mesh); }
-    if (foes.length) foes.forEach((k, i) => glass.at[i].copy(k.at));
+    glass.who = foes.slice(); if (foes.length) foes.forEach((k, i) => { glass.at[i].copy(k.at); glass.was[i].copy(k.at); });
     else { const at = glass.at[0].copy(eye).addScaledVector(ahead, 10); at.y = Math.max(at.y, floorAt(at.x, at.z) + 1.1); }
     // Held from the first, so that the waves do not fell them before the cuts do.
     for (const k of foes) k.bind?.(1.4, eye);
@@ -698,6 +698,8 @@ export async function sword(town: Town): Promise<System> {
     if (glass.t < 0) return;
     const was_ = glass.t; glass.t += real; const t = glass.t, G = SWORD_GLASS, n = glass.cuts;
     const broke = brokeAt(), fall = broke + G.hold, end = fall + 0.24, gone = end + 0.1;
+    /* Each burst, and its cuts, go with the one it was cut round, as long as they stand. */
+    for (let c_ = 0; c_ < glass.bursts; c_++) { const k = glass.who[c_]; if (!k || !k.alive) continue; a.subVectors(k.at, glass.was[c_]); glass.was[c_].copy(k.at); if (a.lengthSq() < 1e-10) continue; glass.at[c_].add(a); for (let j = 0; j < EACH; j++) { const sl = slashes[c_ * EACH + j]; sl.at.add(a); sl.from.add(a); sl.to.add(a); } }
     for (let j = 0; j < n; j++) for (let c_ = 0; c_ < glass.bursts; c_++) if (was_ < bornAt(j, c_) && t >= bornAt(j, c_)) appear(j, c_);
     for (let j = 0; j < EACH; j++) {
       for (let c_ = 0; c_ < BURSTS; c_++) {
@@ -711,12 +713,13 @@ export async function sword(town: Town): Promise<System> {
     }
     if (was_ < broke && t >= broke) { project(); swordGlass(1); FX.shake = Math.min(1, FX.shake + 0.35); GLASS_WARP.flash.value = 0.2; }
     const apart = t < broke ? 0 : 1 - Math.exp(-(t - broke) * 28), falling = smooth((t - fall) / 0.24), broken_ = t >= broke && t < end;
+    /* The shards are where the bursts are in the world, each frame: not a pane on the picture. */ if (broken_) project();
     GLASS_WARP.count.value = broken_ ? 8 : 0;
     GLASS_WARP.split.value = broken_ ? apart * G.split * (1 + falling * 0.8) : 0; GLASS_WARP.fall.value = broken_ ? falling : 0; GLASS_WARP.strength.value = G.strength;
     // The bright seam along the break soon cools.
     GLASS_WARP.seam.value = broken_ ? Math.exp(-(t - broke) * 9) : 0;
     // The world all but stops from the last cut till the shards fall (the waves have had time to get away).
-    if (t > broke - G.linger && t < fall) { FX.slow = 0.85; glass.slowing = true; } else if (glass.slowing) { FX.slow = 0; glass.slowing = false; }
+    if (t > broke - G.linger && t < broke + 0.25) { FX.slow = 0.85; glass.slowing = true; } else if (glass.slowing) { FX.slow = 0; glass.slowing = false; }
     // As the shards fall, what was caught in a burst falls apart.
     if (!glass.fell && t >= fall) {
       glass.fell = true; let any = false;
