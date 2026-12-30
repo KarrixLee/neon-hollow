@@ -39,7 +39,7 @@ type Range = [min: number, max: number, step: number];
 type Field = [key: string, label: string, ranges: Range | Range[], names?: string[]];
 const UNIT: Range = [-1, 1, 0.01], CURL: Range = [0, 1.6, 0.01], XYZ = ["x", "y", "z"];
 const ROT: Field = ["rot", "Rotation (degrees)", [-180, 180, 1], ["Tilt", "Turn", "Roll"]];
-const FINGERS: Field[] = [["curl", "Fingers", CURL, ["Index curl", "Middle curl", "Ring curl", "Pinky curl"]], ["thumb", "Thumb curl", [0, 1.4, 0.01]], ["across", "Thumb across palm", [-0.5, 1, 0.01]], ["spread", "Finger spread", [-0.3, 0.6, 0.01]]];
+const FINGERS: Field[] = [["curl", "Fingers", CURL, ["Index curl", "Middle curl", "Ring curl", "Pinky curl"]], ["thumb", "Thumb curl", [0, 2, 0.01]], ["across", "Thumb across palm", [-0.5, 1.8, 0.01]], ["spread", "Finger spread", [-0.3, 0.6, 0.01]]];
 const DIRECTION: Field[] = [["F", "Direction (advanced): fingers point", UNIT, XYZ], ["P", "Direction (advanced): palm faces", UNIT, XYZ]];
 const AT: Field = ["at", "Wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.15, 0.005], [-0.7, 0, 0.005]], XYZ];
 /** A hand's pose while it has to do with a card: turn, place, fingers. */
