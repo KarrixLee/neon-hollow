@@ -109,7 +109,7 @@ export function stepBow(dt: number, charge: number, mine: boolean, preview: stri
   // 2. One kept from while the last waited: drawn and loosed after its gap.
   if (S.queued >= 0) { const p = S.queued; S.queued = -1; begin(p, 0); return false; }
   // 3. Held down: drawn as the charge grows, once the last shot's gap has passed.
-  if (charge > 0) {
+  /* Resting after the flat shot, a press is let go: the bow does not start to come up for it. */ if (charge > 0 && !(S.lastFlat && S.since < BOW.flatGap)) {
     S.aim = Math.min(1, S.aim + dt / Math.max(0.02, BOW.raise));
     if (S.since < gapNow()) return false;
     /* A new draw starts upright: it is laid flat only if it is let go as a quick shot. */ if (S.held === 0) { S.flatWant = 0; if (S.loose < 9 && S.loose > BOW.snap * 3) S.loose = 9; }

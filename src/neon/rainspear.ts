@@ -690,7 +690,7 @@ export async function rainSpear(town: Town): Promise<System> {
       // The string: a V to the pinch while it is drawn; let go, it flies past straight and rings down.
       // At rest (and in the twirl) it runs straight from tip to tip.
       if (w > 0.5) mid.lerpVectors(endA, endB, 0.5);
-      else if (B.loose >= 9) { arrowPlace(B.draw, mid, local); mid.applyMatrix4(camera.matrixWorld); }
+      /* Carried, the right hand is away: the string runs straight; it is taken only as the hand comes up to aim. */ else if (B.loose >= 9) { arrowPlace(B.draw, mid, local); const on = Math.min(1, Math.max(0, (B.aim - 0.15) / 0.5)); mid.lerp(A.braced, 1 - on * on * (3 - 2 * on)).applyMatrix4(camera.matrixWorld); }
       else {
         const k = Math.exp(-B.loose * 4 / Math.max(0.03, BOW.twangTime)) * Math.cos(B.loose * Math.PI * 2 * 26) * BOW.twang;
         mid.copy(A.braced).addScaledVector(A.z, -0.07 * k).addScaledVector(A.x, 0.008 * k * Math.sin(B.loose * 90)).applyMatrix4(camera.matrixWorld);
