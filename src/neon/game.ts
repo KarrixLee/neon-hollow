@@ -238,9 +238,12 @@ const opened = performance.now(), stats = $("#stats");
 const setup = settings({ quality: (share, d) => { town.quality = { share, pixels: options.pixels * (DETAIL[d]?.[1] ?? 1) }; }, fov: f => { camera.fov = f; camera.updateProjectionMatrix(); }, look: looks.look, apply: looks.apply, stats });
 $("#open-settings")?.addEventListener("click", () => setup.toggle());
 let drawnAt = 0;
+/** Frames a second while paused or in the background. */ const IDLE_FPS = 8;
 town.renderer.setAnimationLoop((time: number) => {
   /* A frame rate limit (Settings): frames come at the display's pace, and those too soon are let go by. Filming has its own clock. */
-  const cap: number = CAPTURE.on ? 0 : CAPS[SETTINGS.cap]?.[1] ?? 0;
+  /* Paused (which leaving the window also does): a few frames a second are enough, and the GPU is left to the rest of the PC. */
+  const idle = !CAPTURE.on && !studio && ready && game.paused;
+  const cap: number = CAPTURE.on ? 0 : idle ? IDLE_FPS : CAPS[SETTINGS.cap]?.[1] ?? 0;
   if (cap && ready) { const every = 1000 / cap; if (time - drawnAt < every - 2) return; drawnAt = Math.max(drawnAt + every, time - every); }
   const now = performance.now(), took = now - last, dt = Math.min(0.1, Math.max(0, Number.isNaN(meant) ? 0 : time - meant) / 1000) * FX.speed; meant = time; last = now; f++;
   // A pad's Start pauses and resumes; its bottom button resumes from the menu.
@@ -259,7 +262,7 @@ town.renderer.setAnimationLoop((time: number) => {
   }
   // A burst of effects is not the scene: the detail is not changed for it (a change of detail costs the city a stall the first time).
   /* Native: a long frame is written to the log, with what the city was doing, to find the stalls. */ if ((globalThis as any).ThreeRT && ready && took > 80) { const r: any = town.report, st: any = (town as any).store?.stats ?? {}; console.log(`hitch ${took.toFixed(0)} ms, ${((now - lastHitch) / 1000).toFixed(1)} s since the last: ` + JSON.stringify({ loading: st.loading, queued: st.queued, resident: st.resident, behind: r.behind, pressure: r.pressure, memory: r.memory, near: r.near, close: r.close, missing: r.missing, waiting: r.waiting, unlit: r.unlit, gpu: r.gpu, why: r.why, effects: FX.busy > 0 })); lastHitch = now; }
-  FX.busy = Math.max(0, FX.busy - dt); if (ready) { if (FX.busy <= 0) pace.frame(cap ? took * cap / 60 : took); sum += took; count++; }
+  FX.busy = Math.max(0, FX.busy - dt); if (ready) { if (FX.busy <= 0 && !idle) pace.frame(cap ? took * cap / 60 : took); sum += took; count++; }
   if (ready && now - since > 500 && stats && !stats.hasAttribute("hidden")) { const r = town.report; stats.textContent = `${(1000 * count / sum).toFixed(0)} fps · ${(sum / count).toFixed(1)} ms\n${(r.triangles / 1e6).toFixed(1)} M triangles · streaming ${r.waiting + r.missing + r.behind}`; since = now; sum = count = 0; }
 });
 (globalThis as any).NEON_HURT = (x: number, y: number, z: number, s = 0.5) => hurt(new THREE.Vector3(x, y, z), s);
