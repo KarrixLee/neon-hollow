@@ -2,10 +2,13 @@
 // rain stretched between torn neon tubes, its edges breaking up in scan-line drift (red and blue come apart from green), and
 // a long ribbon of light trails behind it. A faint beam from its belly sweeps the wet street.
 // It does three things, each its own function, their numbers in FLYER (F2, "Static Ray"):
-//   dive     it drops across the player's place along a line, and lets fall a row of charged drops that burst where rings warned;
-//   scream   it stops, opens its wings and sends out pulses that tear the picture and slow a player who looks at it or is near;
-//   climb    hit hard, it goes up fast, leaving copies of its light behind.
-// Felled, it comes apart into ribbons of light that flutter down in the rain. Spells find it in TARGETS.
+//   dive     it drops across the player's place along a line; where its bolts will strike, a lock of light snaps shut on the street
+//            under a column of falling scan lines, then lightning comes down, and water, arcs and a scorch are left;
+//   scream   it rears up, its light parting into layers, and throws a wedge of torn signal that tears the picture and slows a
+//            player who looks at it or is near;
+//   climb    hit hard, it goes up fast, flinging water off its wings and leaving copies of its light and torn ribbons behind.
+// Felled, it comes apart in shards and beams, into ribbons of light that flutter down in the rain. Spells find it in TARGETS.
+// Nothing it throws is drawn round: thin lines, brackets, slivers, scan lines and jagged bolts.
 // Everything is made here in code, at the start; no lights of its own (a new light would make every material again).
 import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -27,12 +30,14 @@ export const FLYER = {
   },
   arrive: { /** The first one comes after this; the next this long after one falls (and up to half as long again). */ first: 25, again: 40, /** How often there are two. */ pair: 0.2 },
   brain: { /** Between one thing it does and the next. */ rest: 6, /** The share of dives; the rest are screams. */ dives: 0.6 },
-  dive: { speed: 17, height: 6.5, drops: 7, spacing: 3.4, warn: 0.8, radius: 1.5, hurt: 0.45 },
-  scream: { charge: 1.3, pulses: 3, gap: 0.45, glitch: 0.42, slow: 0.55, /** Felt within this, when looked at. */ far: 48, /** Felt within this, looked at or not. */ near: 20, /** How nearly it must be looked at (cosine). */ look: 0.75, ring: 34 },
-  climb: { /** A blow as charged as this sends it up; so does this much harm in two seconds. */ power: 0.75, harm: 3.5, height: 38, speed: 17, time: 2.8 },
+  dive: { speed: 17, height: 6.5, drops: 7, spacing: 3.4, warn: 0.8, radius: 1.5, hurt: 0.45, /** The lock on the street: its size (of the burst radius). */ lock: 1, /** The falling scan lines. */ column: 1, /** The lightning's width. */ bolt: 1, /** The height of the water thrown up. */ splash: 1, /** The scorch and steam stay (s). */ scorch: 2.4 },
+  scream: { charge: 1.3, pulses: 3, gap: 0.45, glitch: 0.42, slow: 0.55, /** Felt within this, when looked at. */ far: 48, /** Felt within this, looked at or not. */ near: 20, /** How nearly it must be looked at (cosine). */ look: 0.75,
+    /** Half the wedge's opening (degrees). */ cone: 17, /** How fast the signal runs out (m/s). */ wave: 34, /** Bars of light standing in its way. */ bars: 16, /** How far its light parts (m). */ split: 2.4, /** A round ripple in the picture too (0: none). */ ripple: 0 },
+  climb: { /** A blow as charged as this sends it up; so does this much harm in two seconds. */ power: 0.75, harm: 3.5, height: 38, speed: 17, time: 2.8, /** The torn ribbons. */ ribbons: 1, /** Drops of water flung off as it pulls up. */ spray: 220 },
+  death: { beams: 11, shards: 90, /** Lightning jumps between the falling pieces for this long (s). */ crackle: 2.6 },
 };
 
-const SPAN = 7, POOL = 2, IMAGES = 10, TRAIL = 56, SHREDS = 150, DROPS = 24, ARCS = 40, RINGS = 14, DOTS = 700, LINES = 2600;
+const SPAN = 7, POOL = 2, IMAGES = 10, TRAIL = 56, SHREDS = 150, DROPS = 24, ARCS = 40, DOTS = 900, LINES = 9000, SHARDS = 220;
 /** Seconds: to arrive; to come apart. */ const APPEAR = 1.6, DYING = 1.5;
 
 type Look = { phase: number; amp: number; raise: number; fold: number; glitch: number; flash: number; gone: number; fade: number; charge: number; seed: number };
@@ -51,13 +56,22 @@ type Flyer = {
   group: THREE.Group; look: Look; busy: boolean; target: Target; state: State; t: number; wait: number; hp: number; harm: number;
   at: THREE.Vector3; vel: THREE.Vector3; goal: THREE.Vector3; yaw: number; pitch: number; roll: number; jolt: number; tear: number; rest: number;
   /** The dive: the line's start and end, and where its drops will fall. */ from: THREE.Vector3; to: THREE.Vector3; spots: THREE.Vector3[]; dropped: number; u: number; long: number;
-  pulses: number; images: number;
+  pulses: number; images: number; /** Torn ribbons behind it, 0 to 1. */ streak: number; /** Its light parted into red and blue layers, 0 to 1. */ part: number; layers: { mesh: THREE.Mesh; look: Look; side: number }[];
   /** Where the tail and the wing tips have been. */ tail: THREE.Vector3[]; tips: [THREE.Vector3[], THREE.Vector3[]]; head: number; filled: number; sampled: number;
 };
 type Image = { mesh: THREE.Mesh; look: Look; age: number; live: boolean; life: number };
-type Drop = { on: boolean; from: THREE.Vector3; at: THREE.Vector3; t: number; warn: number };
+type Drop = { on: boolean; from: THREE.Vector3; at: THREE.Vector3; t: number; warn: number; turn: number; seed: number };
+/** A bolt come down: from the ray to the street. */
+type Strike = { from: THREE.Vector3; to: THREE.Vector3; age: number; life: number; tick: number; pts: THREE.Vector3[]; forks: THREE.Vector3[][] };
+/** What a bolt leaves on the street: water thrown up and arcs crawling, then a scorch and steam. */
+type Mark = { at: THREE.Vector3; age: number; life: number; seed: number };
+/** One pulse of the scream: a wedge of torn signal running out from `at` along `dir`. */
+type Blast = { on: boolean; at: THREE.Vector3; dir: THREE.Vector3; side: THREE.Vector3; up: THREE.Vector3; age: number; seed: number };
+/** A sliver of light, tumbling. */
+type Sliver = { p: THREE.Vector3; v: THREE.Vector3; axis: THREE.Vector3; spin: THREE.Vector3; rate: number; age: number; life: number; len: number; w: number; fall: number; r: number; g: number; b: number };
+/** Beams through a ray's wings: `of` is followed. */
+type Beams = { at: THREE.Vector3; of?: THREE.Vector3; dirs: THREE.Vector3[]; long: number[]; n: number; age: number; life: number };
 type Arc = { pts: THREE.Vector3[]; age: number; life: number; w: number };
-type Ring = { on: boolean; at: THREE.Vector3; age: number; life: number; from: number; to: number; flat: boolean; r: number; g: number; b: number; a: number };
 type Dot = { p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; size: number; fall: number; r: number; g: number; b: number; streak: boolean };
 /** A torn strip of wing: a short ribbon that flutters down. */
 type Shred = { on: boolean; pts: THREE.Vector3[]; v: THREE.Vector3; side: THREE.Vector3; age: number; life: number; phase: number; hue: number; width: number; sampled: number; ground: number };
@@ -166,15 +180,41 @@ export async function flyers(town: Town): Promise<System> {
     echo.colorNode = mix(cyan, magenta, smoothstep(0.1, 0.9, au)).mul(edge.add(ribs.mul(0.5)).add(0.035)).mul(lines.mul(0.8).add(0.3)).mul(bright);
     echo.opacityNode = fade.mul(step(0.8, v).oneMinus().add(edge).clamp(0, 1));
   }
-  // What is drawn anew each frame: ribbons, round glows, rings.
-  const tinted = (shape: "ribbon" | "round" | "ring") => {
-    const m = additive(new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, forceSinglePass: true })), tint: N = attribute("tint", "vec4"), p: N = uv(), round: N = p.sub(0.5).length().mul(2), band: N = round.sub(0.9).div(0.075);
-    m.colorNode = tint.rgb;
-    m.opacityNode = tint.a.mul(shape === "ribbon" ? float(1).sub(abs(p.y.mul(2).sub(1))).clamp(0, 1).pow(1.5) : shape === "round" ? float(1).sub(round).clamp(0, 1).pow(1.6) : exp(band.mul(band).negate()));
+  // The layers its light parts into as it calls: its lines in red alone and in blue alone.
+  const layer = (rgb: N) => {
+    const m = additive(new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, forceSinglePass: true }));
+    m.positionNode = moved;
+    const edge: N = max(exp(v.mul(-13)), exp(abs(v.sub(0.82)).mul(-24))), ribs: N = pow(cos(st.x.mul(12)).mul(0.5).add(0.5), 18).mul(step(v, 0.82));
+    const lines: N = step(0.32, fract(positionWorld.y.mul(5).sub(t.mul(4)).add(seed.mul(9))));
+    m.colorNode = rgb.mul(edge.add(ribs.mul(0.6)).add(0.05)).mul(lines.mul(0.85).add(0.15)).mul(bright);
+    m.opacityNode = fade.mul(step(0.86, v).oneMinus().add(edge).clamp(0, 1));
     return m;
   };
-  const ribbons = new Quads(LINES, tinted("ribbon"), 985), dots = new Quads(DOTS, tinted("round"), 986), hoops = new Quads(80, tinted("ring"), 984);
-  scene.add(ribbons.mesh, dots.mesh, hoops.mesh);
+  const layerRed = layer((vec3 as N)(1.6, 0.0, 0.12)), layerBlue = layer((vec3 as N)(0.0, 1.3, 1.7));
+  // What is drawn anew each frame: ribbons (soft across), slivers (sharp diamonds), flares (soft, drawn long and thin),
+  // fragments of picture (rows of scan lines slipping, their colours apart), and dark marks.
+  const tinted = (shape: "ribbon" | "sliver" | "flare" | "frag" | "mark") => {
+    const m = additive(new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, forceSinglePass: true })), tint: N = attribute("tint", "vec4"), p: N = uv(), x: N = abs(p.x.mul(2).sub(1)), y: N = abs(p.y.mul(2).sub(1));
+    m.colorNode = tint.rgb;
+    if (shape === "ribbon") m.opacityNode = tint.a.mul(float(1).sub(y).clamp(0, 1).pow(1.5));
+    else if (shape === "sliver") { const d: N = float(1).sub(x.add(y)).clamp(0, 1); m.colorNode = tint.rgb.mul(d.mul(d).mul(1.6).add(1)); m.opacityNode = tint.a.mul(smoothstep(0, 0.35, d)); }
+    else if (shape === "flare") m.opacityNode = tint.a.mul(pow(float(1).sub(x).clamp(0, 1), 2)).mul(pow(float(1).sub(y).clamp(0, 1), 2));
+    else if (shape === "mark") { m.blending = THREE.NormalBlending; m.opacityNode = tint.a; }
+    else {
+      const row: N = floor(positionWorld.y.mul(11)).add(floor(t.mul(15)).mul(13)).add(4096), slip: N = hash(row).sub(0.5).mul(0.55), long: N = hash(row.add(3)).mul(0.2).add(0.22);
+      const part = (d: number): N => {
+        const q: N = p.x.add(slip).add(d);
+        return smoothstep(long, long.add(0.12), abs(q.sub(0.5))).oneMinus().mul(sin(q.mul(23).add(hash(row.add(9)).mul(6.3))).mul(0.4).add(0.6));
+      };
+      const r: N = part(0.09), g: N = part(0), b: N = part(-0.09);
+      m.colorNode = tint.rgb.mul(g).add((vec3 as N)(r.sub(g).max(0).mul(2.6), 0, b.sub(g).max(0).mul(2.8)));
+      m.opacityNode = tint.a.mul(smoothstep(0.35, 0.6, fract(positionWorld.y.mul(11))).mul(0.85).add(0.15)).mul(float(1).sub(y.mul(y).mul(y)).clamp(0, 1));
+    }
+    return m;
+  };
+  const ribbons = new Quads(LINES, tinted("ribbon"), 985), dots = new Quads(DOTS, tinted("sliver"), 986), glows = new Quads(40, tinted("flare"), 984), frags = new Quads(360, tinted("frag"), 984.5), marks = new Quads(420, tinted("mark"), 983);
+  const layersOf = [marks, glows, frags, ribbons, dots];
+  scene.add(...layersOf.map(q => q.mesh));
 
   // ---------------------------------------------------------------- geometry
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), rest = look0(); rest.amp = 0;
@@ -231,9 +271,10 @@ export async function flyers(town: Town): Promise<System> {
     const look = look0(), group = new THREE.Group(); group.rotation.order = "YXZ";
     for (const [geo, mat, order] of [[wing, sheet, 12], [bodyGeo, flesh, 12.1], [halosGeo, halo, 12.2], [tubesGeo, core, 12.3]] as const) group.add(extra(new THREE.Mesh(geo, mat), order, look));
     group.visible = false; scene.add(group);
+    const layers = ([[wing, layerRed, -1], [tubesGeo, layerRed, -1], [wing, layerBlue, 1], [tubesGeo, layerBlue, 1]] as const).map(([geo, mat, side]) => { const l = look0(), mesh = extra(new THREE.Mesh(geo, mat), 11.95, l); mesh.rotation.order = "YXZ"; mesh.visible = false; scene.add(mesh); return { mesh, look: l, side }; });
     const points = () => Array.from({ length: TRAIL }, () => V(0, 0, 0));
     const f: Flyer = { group, look, busy: false, target: { at: V(0, 0, 0), vel: V(0, 0, 0), reach: 2.4, alive: false, struck: () => {} }, state: "glide", t: 0, wait: 0, hp: 0, harm: 0,
-      at: V(0, 0, 0), vel: V(0, 0, 1), goal: V(0, 0, 0), yaw: 0, pitch: 0, roll: 0, jolt: 0, tear: 0, rest: 0, from: V(0, 0, 0), to: V(0, 0, 0), spots: [], dropped: 0, u: 0, long: 1, pulses: 0, images: 0,
+      at: V(0, 0, 0), vel: V(0, 0, 1), goal: V(0, 0, 0), yaw: 0, pitch: 0, roll: 0, jolt: 0, tear: 0, rest: 0, from: V(0, 0, 0), to: V(0, 0, 0), spots: [], dropped: 0, u: 0, long: 1, pulses: 0, images: 0, streak: 0, part: 0, layers,
       tail: points(), tips: [points(), points()], head: 0, filled: 0, sampled: 0 };
     f.target.struck = (power, _point, from) => struck(f, power, from);
     return f;
@@ -247,15 +288,34 @@ export async function flyers(town: Town): Promise<System> {
     Object.assign(m.look, f.look, { gone: 0, glitch: 0.8, fade: 0.8 }); m.mesh.position.copy(f.group.position); m.mesh.rotation.copy(f.group.rotation); m.mesh.scale.copy(f.group.scale); m.mesh.visible = true; m.age = 0; m.life = life; m.live = true;
   };
 
-  const drops: Drop[] = Array.from({ length: DROPS }, () => ({ on: false, from: V(0, 0, 0), at: V(0, 0, 0), t: 0, warn: 1 }));
+  const drops: Drop[] = Array.from({ length: DROPS }, () => ({ on: false, from: V(0, 0, 0), at: V(0, 0, 0), t: 0, warn: 1, turn: 0, seed: 0 }));
   const arcs: Arc[] = Array.from({ length: ARCS }, () => ({ pts: Array.from({ length: 7 }, () => V(0, 0, 0)), age: 1, life: 0, w: 0 }));
-  const rings: Ring[] = Array.from({ length: RINGS }, () => ({ on: false, at: V(0, 0, 0), age: 0, life: 1, from: 0, to: 1, flat: true, r: 0, g: 0, b: 0, a: 0 }));
-  const bits: Dot[] = Array.from({ length: DOTS - 120 }, () => ({ p: V(0, 0, 0), v: V(0, 0, 0), age: 1, life: 0, size: 0, fall: 0, r: 0, g: 0, b: 0, streak: false }));
+  const strikes: Strike[] = Array.from({ length: DROPS }, () => ({ from: V(0, 0, 0), to: V(0, 0, 0), age: 1, life: 0, tick: -1, pts: Array.from({ length: 15 }, () => V(0, 0, 0)), forks: Array.from({ length: 4 }, () => Array.from({ length: 5 }, () => V(0, 0, 0))) }));
+  const scorches: Mark[] = Array.from({ length: DROPS }, () => ({ at: V(0, 0, 0), age: 1, life: 0, seed: 0 }));
+  const blasts: Blast[] = Array.from({ length: 8 }, () => ({ on: false, at: V(0, 0, 0), dir: V(0, 0, 1), side: V(1, 0, 0), up: V(0, 1, 0), age: 0, seed: 0 }));
+  const slivers: Sliver[] = Array.from({ length: SHARDS }, () => ({ p: V(0, 0, 0), v: V(0, 0, 0), axis: V(0, 1, 0), spin: V(1, 0, 0), rate: 0, age: 1, life: 0, len: 1, w: 0.1, fall: 0, r: 0, g: 0, b: 0 }));
+  const fans: Beams[] = Array.from({ length: 5 }, () => ({ at: V(0, 0, 0), dirs: Array.from({ length: 24 }, () => V(0, 1, 0)), long: Array.from({ length: 24 }, () => 0), n: 0, age: 1, life: 0 }));
+  const bits: Dot[] = Array.from({ length: DOTS - 260 }, () => ({ p: V(0, 0, 0), v: V(0, 0, 0), age: 1, life: 0, size: 0, fall: 0, r: 0, g: 0, b: 0, streak: false }));
   const shreds: Shred[] = Array.from({ length: SHREDS }, () => ({ on: false, pts: Array.from({ length: 7 }, () => V(0, 0, 0)), v: V(0, 0, 0), side: V(1, 0, 0), age: 0, life: 1, phase: 0, hue: 0, width: 0.1, sampled: 0, ground: 0 }));
-  let nextArc = 0, nextRing = 0, nextBit = 0, nextShred = 0;
+  let nextArc = 0, nextStrike = 0, nextScorch = 0, nextBlast = 0, nextSliver = 0, nextFan = 0, nextBit = 0, nextShred = 0, crackle = 0;
 
-  const ring = (at: THREE.Vector3, from: number, to: number, life: number, flat: boolean, r: number, g: number, b: number, a = 1) => {
-    const k = rings[nextRing]; nextRing = (nextRing + 1) % RINGS; k.on = true; k.at.copy(at); k.age = 0; k.life = life; k.from = from; k.to = to; k.flat = flat; k.r = r; k.g = g; k.b = b; k.a = a;
+  /** `n` slivers of light bursting from `at`. */
+  const shatter = (at: THREE.Vector3, n: number, speed: number, len: number, life: number, fall = 3) => {
+    for (let i = 0; i < n; i++) {
+      const s = slivers[nextSliver]; nextSliver = (nextSliver + 1) % SHARDS; const c = Math.random() < 0.45 ? [0.3, 2, 3] : Math.random() < 0.6 ? [2.8, 0.2, 1.8] : [3, 3.3, 3.8];
+      s.v.set(rand(-1, 1), rand(-0.6, 0.9), rand(-1, 1)).normalize(); s.axis.copy(s.v); s.spin.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(); s.p.copy(at).addScaledVector(s.v, rand(0.2, 1.2));
+      s.v.multiplyScalar(speed * rand(0.35, 1)); s.rate = rand(-7, 7); s.age = 0; s.life = life * rand(0.5, 1.3); s.len = len * rand(0.35, 1.4); s.w = len * rand(0.05, 0.16); s.fall = fall; s.r = c[0]; s.g = c[1]; s.b = c[2];
+    }
+  };
+  /** `n` beams out of `at` (or of `of`, followed): all ways, or up and down only. */
+  const beams = (at: THREE.Vector3, n: number, long: number, life: number, upright: boolean, of?: THREE.Vector3) => {
+    const B = fans[nextFan]; nextFan = (nextFan + 1) % fans.length; B.at.copy(at); B.of = of; B.age = 0; B.life = life; B.n = Math.min(B.dirs.length, Math.round(n));
+    for (let i = 0; i < B.n; i++) { if (upright) B.dirs[i].set(rand(-0.1, 0.1), Math.random() < 0.6 ? 1 : -1, rand(-0.1, 0.1)).normalize(); else B.dirs[i].set(rand(-1, 1), rand(-0.7, 0.9), rand(-1, 1)).normalize(); B.long[i] = long * rand(0.35, 1.25); }
+  };
+  /** Water flung off the whole of its wings. */
+  const waterOff = (f: Flyer, n: number) => {
+    f.group.updateMatrixWorld(true);
+    for (let i = 0; i < n; i++) { const u = rand(-0.95, 0.95); surface(u, rand(0.3, 1), f.look, p_).applyMatrix4(f.group.matrixWorld); spray(p_, 1, 0.25, 8, -rand(1, 6), 0.075, 14, true, 1.1, Math.random() < 0.7 ? [0.9, 1.7, 2.4] : [2.2, 2.6, 3.2]); }
   };
   /** A jagged arc from `a` to `b`, gone in a moment. */
   const arc = (a: THREE.Vector3, b: THREE.Vector3, w: number, life = 0.16, rough = 0.18) => {
@@ -331,7 +391,7 @@ export async function flyers(town: Town): Promise<System> {
   const alive = () => list.filter(f => f.busy && f.state !== "dying").length;
   const become = (f: Flyer, state: State, wait = 0) => { f.state = state; f.t = 0; f.wait = wait; };
   const untarget = (f: Flyer) => { const i = TARGETS.indexOf(f.target); if (i >= 0) TARGETS.splice(i, 1); f.target.alive = false; };
-  const remove = (f: Flyer) => { untarget(f); f.busy = false; f.group.visible = false; };
+  const remove = (f: Flyer) => { untarget(f); f.busy = false; f.group.visible = false; f.part = f.streak = 0; for (const l of f.layers) l.mesh.visible = false; };
 
   /** Brings one in: at a place if said, else from high up at the edge of the arena. */
   function spawn(x?: number, y?: number, z?: number): Flyer | undefined {
@@ -347,7 +407,7 @@ export async function flyers(town: Town): Promise<System> {
     f.vel.set(camera.position.x - f.at.x, 0, camera.position.z - f.at.z).normalize().multiplyScalar(FLYER.body.speed); f.yaw = Math.atan2(f.vel.x, f.vel.z);
     Object.assign(f.look, look0(), { phase: rand(0, 6) }); become(f, "arrive"); wander(f);
     f.group.position.copy(f.at); f.group.visible = true; f.target.at.copy(f.at); f.target.alive = true; TARGETS.push(f.target);
-    ring(f.at, 1, 9, 0.8, false, 0.3, 1.4, 2.2, 0.8); spray(f.at, 60, 2, 6, 0, 0.07, 3, true, 1.2); sound("arrive", f.at); return f;
+    beams(f.at, 14, 14, 0.9, true); shatter(f.at, 24, 9, 1.1, 0.8, 0); spray(f.at, 60, 2, 6, 0, 0.07, 3, true, 1.2); sound("arrive", f.at); return f;
   }
 
   function struck(f: Flyer, power: number, from: THREE.Vector3) {
@@ -356,7 +416,7 @@ export async function flyers(town: Town): Promise<System> {
     f.hp -= harm; f.harm += harm; f.look.flash = 1; f.tear = 1.4; f.jolt = Math.min(1.5, f.jolt + 0.5 + p); tally.hits++;
     // Knocked a little away from the eye.
     p_.subVectors(f.at, from).normalize(); f.vel.addScaledVector(p_, 2 + 4 * p);
-    spray(f.at, 18 + Math.round(34 * p), 0.8, 8, 1, 0.06, 7); shed(f, 3 + Math.round(5 * p), 0.6); ring(f.at, 0.5, 3 + 3 * p, 0.3, false, 1.6, 2, 2.4, 0.7); sound("struck", f.at);
+    spray(f.at, 18 + Math.round(34 * p), 0.8, 8, 1, 0.06, 7); shed(f, 3 + Math.round(5 * p), 0.6); shatter(f.at, 7 + Math.round(16 * p), 9 + 6 * p, 0.6 + 0.6 * p, 0.35); beams(f.at, 3 + 3 * p, 3 + 3 * p, 0.18, false); sound("struck", f.at);
     if (f.hp <= 0) { die(f); return; }
     if (f.state !== "climb" && (p >= FLYER.climb.power || f.harm >= FLYER.climb.harm)) climb(f);
   }
@@ -377,10 +437,10 @@ export async function flyers(town: Town): Promise<System> {
 
   function die(f: Flyer) {
     become(f, "dying"); untarget(f); tally.killed++;
-    // A flash, rings, a rain of light; the wings go to ribbons.
+    // Shards and beams through the tearing wings, a rain of light; the wings go to ribbons, and lightning jumps among them.
+    const X = FLYER.death;
     shed(f, 90, 1); spray(f.at, 150, 1.6, 12, 2, 0.08, 6, true, 1.6); spray(f.at, 40, 2.5, 3, 0, 0.14, 1.5, false, 2.2);
-    ring(f.at, 1, 14, 0.55, false, 2, 2.4, 3, 1); ring(f.at, 0.5, 8, 0.8, false, 2.4, 0.3, 1.8, 0.8);
-    ring(f.at, 0.2, 5.5, 0.22, false, 5, 6, 7, 1);
+    shatter(f.at, Math.round(X.shards), 19, 2.6, 1.2); beams(f.at, X.beams, 22, 1.2, false, f.at); crackle = X.crackle;
     for (let i = 0; i < 8; i++) arc(f.at, p_.set(f.at.x + rand(-6, 6), f.at.y + rand(-4, 4), f.at.z + rand(-6, 6)), 0.09, 0.3);
     const seen = f.at.clone().project(camera); if (seen.z < 1 && Math.abs(seen.x) < 1 && Math.abs(seen.y) < 1) impact(3, new THREE.Vector2((seen.x + 1) / 2, (1 - seen.y) / 2), 0.9);
     hit(camera.position, f.at, 0.45, 0.06, 40); FX.busy = Math.max(FX.busy, 3); sound("die", f.at);
@@ -420,41 +480,47 @@ export async function flyers(town: Town): Promise<System> {
       if (u < where - D.speed * D.warn * 0.75 / f.long) break;
       letFall(f, s); f.dropped++;
     }
-    if (u >= 1) { become(f, "rise"); wander(f); f.rest = FLYER.brain.rest * rand(0.7, 1.4); }
+    if (u >= 1) { become(f, "rise"); waterOff(f, Math.round(FLYER.climb.spray * 0.4)); wander(f); f.rest = FLYER.brain.rest * rand(0.7, 1.4); }
   }
   function letFall(f: Flyer, at: THREE.Vector3) {
     const d = drops.find(d => !d.on); if (!d) return;
-    d.on = true; d.at.copy(at); d.from.copy(f.at); d.from.y -= 0.4; d.t = 0; d.warn = Math.max(0.15, FLYER.dive.warn); sound("drop", at);
+    d.on = true; d.at.copy(at); d.from.copy(f.at); d.from.y -= 0.4; d.t = 0; d.warn = Math.max(0.15, FLYER.dive.warn); d.seed = rand(1, 90);
+    // The lock lies cornerwise to the run.
+    d.turn = Math.atan2(f.to.z - f.from.z, f.to.x - f.from.x) + rand(-0.15, 0.15); sound("drop", at);
   }
   /** A charged drop meets the street. */
   function burst(d: Drop) {
     const D = FLYER.dive, eye = camera.position; d.on = false;
     const at = d.at.clone(); at.y += 0.08;
-    ring(at, 0.2, D.radius * 1.9, 0.4, true, 0.5, 2, 3, 1); ring(at, 0.1, D.radius * 1.2, 0.28, true, 2.6, 0.3, 1.8, 1);
-    spray(at, 34, 0.3, 6, 4, 0.045, 14, true, 0.55); spray(at, 10, 0.5, 2, 2.5, 0.025, 4, false, 1);
-    for (let i = 0; i < 4; i++) { const a = rand(0, 6.3), r = rand(0.8, 1.6) * D.radius; arc(p_.copy(at), V(at.x + Math.cos(a) * r, at.y + rand(0, 0.3), at.z + Math.sin(a) * r), 0.05, rand(0.14, 0.26), 0.25); }
-    arc(at, V(at.x + rand(-0.6, 0.6), at.y + rand(2.5, 4), at.z + rand(-0.6, 0.6)), 0.08, 0.2, 0.12);
+    const k = strikes[nextStrike]; nextStrike = (nextStrike + 1) % strikes.length; k.from.copy(d.from); k.to.copy(at); k.age = 0; k.life = 0.34; k.tick = -1;
+    const m = scorches[nextScorch]; nextScorch = (nextScorch + 1) % scorches.length; m.at.copy(at); m.age = 0; m.life = Math.max(0.8, D.scorch); m.seed = d.seed;
+    spray(at, 30, 0.3, 6, 4, 0.045, 14, true, 0.55, [0.9, 1.7, 2.4]); spray(at, 12, 0.3, 9, 5, 0.035, 16, true, 0.6); shatter(at, 7, 10, 0.7, 0.28, 8);
+    arc(at, V(at.x + rand(-1.2, 1.2), at.y + rand(2, 4), at.z + rand(-1.2, 1.2)), 0.06, 0.22, 0.2);
     hit(eye, at, 0.16, 0, 8); sound("burst", at); FX.busy = Math.max(FX.busy, 1.5);
     if (Math.hypot(eye.x - at.x, eye.z - at.z) < D.radius && eye.y - at.y < 3.5 && !(FX.dash.active > 0)) { hurt(at, D.hurt); tally.dropsHit++; }
   }
 
-  /** It stops, opens up and calls: rings close on it while it gathers, then pulses run out. */
+  const mouth = (f: Flyer, out: THREE.Vector3) => out.set(0, -0.1, 1.3).applyMatrix4(f.group.matrixWorld);
+
+  /** It stops, rears up and calls: static is drawn into it while it gathers, then wedges of torn signal run at the player. */
   function scream(f: Flyer) { become(f, "scream"); f.pulses = 0; tally.screams++; sound("charge", f.at); }
   function screaming(f: Flyer, dt: number) {
     const S = FLYER.scream, eye = camera.position, gather = f.t < S.charge;
     f.vel.multiplyScalar(Math.exp(-dt * 3)); f.vel.y += Math.sin(f.t * 3) * dt * 0.5;
     f.at.addScaledVector(f.vel, dt);
     f.look.charge = gather ? f.t / S.charge : Math.max(0.3, f.look.charge - dt * 1.2);
-    // The telegraph: rings closing in, faster and faster.
-    if (gather) { const every = 0.34 - 0.2 * f.t / S.charge; if (Math.floor(f.t / every) !== Math.floor((f.t - dt) / every)) ring(f.at, 8, 1.5, 0.4, false, 0.3, 1.3, 2.2, 0.3); if (Math.random() < dt * 30) { const q = V(f.at.x + rand(-5, 5), f.at.y + rand(-3, 3), f.at.z + rand(-5, 5)); arc(q, f.at, 0.035, 0.1); } return; }
+    // The telegraph: short arcs about it (the static drawn in, and its parting light, are drawn each frame).
+    if (gather) { if (Math.random() < dt * 30) { const q = V(f.at.x + rand(-5, 5), f.at.y + rand(-3, 3), f.at.z + rand(-5, 5)); arc(q, f.at, 0.035, 0.1); } return; }
     const n = Math.min(Math.round(S.pulses), 1 + Math.floor((f.t - S.charge) / S.gap));
     while (f.pulses < n) {
       f.pulses++; sound("scream", f.at); f.look.flash = 0.25;
-      ring(f.at, 1, S.ring, 0.9, false, 0.5, 1.8, 2.8, 0.5); ring(f.at, 1, S.ring * 0.93, 0.9, false, 2.4, 0.15, 1.4, 0.3); ring(f.at, 0.5, S.ring * 0.5, 0.6, false, 1.6, 2, 2.4, 0.22);
+      const k = blasts[nextBlast]; nextBlast = (nextBlast + 1) % blasts.length; k.on = true; k.age = 0; k.seed = rand(1, 90);
+      mouth(f, k.at); k.dir.set(eye.x, eye.y - 0.5, eye.z).sub(k.at).normalize(); k.side.set(-k.dir.z, 0, k.dir.x).normalize(); k.up.crossVectors(k.side, k.dir).normalize();
+      shatter(k.at, 10, 12, 0.9, 0.3, 0);
       // Felt by one who looks at it, or is near.
       const to = V(0, 0, 0).subVectors(f.at, eye), far = to.length(), seen = camera.getWorldDirection(V(0, 0, 0)).dot(to.divideScalar(far || 1));
       if (far < S.near || (far < S.far && seen > S.look)) {
-        SIGNAL.glitch = Math.max(SIGNAL.glitch, S.glitch); SIGNAL.warp = 1; SIGNAL.age = 0;
+        SIGNAL.glitch = Math.max(SIGNAL.glitch, S.glitch); if (S.ripple > 0) { SIGNAL.warp = S.ripple; SIGNAL.age = 0; }
         if (f.pulses === 1) { afflict("slow", S.slow); tally.screamsFelt++; }
         FX.shake = Math.min(1, FX.shake + 0.18);
       }
@@ -470,7 +536,7 @@ export async function flyers(town: Town): Promise<System> {
     const away = V(f.at.x - eye.x, 0, f.at.z - eye.z).normalize();
     f.goal.set(f.at.x + away.x * 8, floorAt(f.at.x, f.at.z) + C.height, f.at.z + away.z * 8);
     if (!airy(f.goal, 4)) f.goal.set(f.at.x, f.goal.y, f.at.z);
-    leaveImage(f, 0.9); sound("climb", f.at);
+    leaveImage(f, 0.9); waterOff(f, Math.round(C.spray)); shed(f, 14, 0.45); f.streak = 1; sound("climb", f.at);
   }
 
   // ---------------------------------------------------------------- moving
@@ -517,12 +583,14 @@ export async function flyers(town: Town): Promise<System> {
       amp = 0.28; raise = gather ? 0.8 * Math.min(1, f.t / FLYER.scream.charge) : 0.55 + 0.35 * Math.sin((f.t - FLYER.scream.charge) / FLYER.scream.gap * Math.PI * 2); flap = gather ? B.flap * 3.5 : B.flap * 5;
     } else if (f.state === "climb") {
       fly(f, dt, FLYER.climb.speed, 4); amp = 1.15; fold = 0.35; flap = B.flap * 2.4;
-      if (f.t < 1.1 && Math.floor(f.t / 0.09) > f.images) { f.images = Math.floor(f.t / 0.09); leaveImage(f, 0.7); }
+      if (f.t < 1.1 && Math.floor(f.t / 0.09) > f.images) { f.images = Math.floor(f.t / 0.09); leaveImage(f, 0.7); shed(f, 3, 0.2); waterOff(f, 8); }
       if (f.t >= f.wait || f.at.distanceTo(f.goal) < 3) { become(f, "glide"); wander(f); f.rest = Math.min(f.rest, rand(2, 4)); }
     } else {
       // Coming apart: it slows, sags, and goes out strip by strip.
       const k = Math.min(1, f.t / DYING); f.vel.multiplyScalar(Math.exp(-dt * 2)); f.vel.y -= dt * 3; f.at.addScaledVector(f.vel, dt);
       amp = 1.3; raise = 0.5 * k; flap = B.flap * 3; L.gone = Math.pow(k, 0.8); L.fade = 1 - k * k * k; L.flash = Math.max(0, 1 - f.t * 2.5); f.tear = 1.5;
+      // The wings give way twice more, light breaking out of the tears.
+      for (const when of [0.5, 0.95]) if (f.t >= when && f.t - dt < when) { p_.set(rand(-3, 3), rand(-0.5, 0.5), rand(-1, 1)).applyQuaternion(f.group.quaternion).add(f.at); beams(p_, FLYER.death.beams * 0.6, 12, 0.45, false); shatter(p_, Math.round(FLYER.death.shards * 0.3), 13, 1.8, 0.8); }
       if (Math.random() < dt * 40) shed(f, 1, 0.5);
       if (Math.random() < dt * 12) arc(f.at, p_.set(f.at.x + rand(-4, 4), f.at.y + rand(-2.5, 2), f.at.z + rand(-4, 4)), 0.05);
       if (k >= 1) { remove(f); return; }
@@ -547,6 +615,10 @@ export async function flyers(town: Town): Promise<System> {
       L.fade = Math.min(1, L.fade + dt / APPEAR) ; if (f.state === "arrive" && f.t < APPEAR && Math.random() < 0.18) L.fade *= 0.4;
       if (f.tear < 0.1 && Math.random() < dt * 0.5) f.tear = rand(0.4, 0.9);
     }
+    const calling = f.state === "scream";
+    f.part += ((calling ? (f.t < FLYER.scream.charge ? (f.t / FLYER.scream.charge) ** 1.5 : 1) : 0) - f.part) * (1 - Math.exp(-dt * (calling ? 9 : 5)));
+    if (calling) f.tear = Math.max(f.tear, 0.25 + 0.3 * f.part);
+    f.streak = f.state === "climb" ? 1 : Math.max(0, f.streak - dt * 0.7);
     L.glitch = Math.min(1.5, Math.max(f.tear, f.state === "arrive" ? 1 - f.t / APPEAR : 0));
 
     const s = B.size / SPAN;
@@ -554,6 +626,13 @@ export async function flyers(town: Town): Promise<System> {
     if (f.jolt > 0.6) { f.group.position.x += rand(-0.15, 0.15); f.group.position.y += rand(-0.15, 0.15); f.group.position.z += rand(-0.15, 0.15); }
     f.group.rotation.set(-f.pitch, f.yaw, f.roll + (f.jolt > 0 ? Math.sin(f.t * 30) * f.jolt * 0.08 : 0));
     f.group.updateMatrixWorld(true);
+    // The parted layers: red one way, blue the other, jumping a little.
+    for (const l of f.layers) {
+      const show = f.part > 0.04 && f.state !== "dying"; l.mesh.visible = show; if (!show) continue;
+      const jump = Math.sin(Math.floor(clock * 17) * 12.7 + l.side * 3), far = FLYER.scream.split * f.part * (1 + 0.5 * jump + (L.flash > 0.05 ? 0.8 : 0));
+      right.setFromMatrixColumn(camera.matrixWorld, 0); l.mesh.position.copy(f.group.position).addScaledVector(right, l.side * far); l.mesh.position.y += l.side * far * 0.18 * jump;
+      l.mesh.rotation.copy(f.group.rotation); l.mesh.scale.copy(f.group.scale); Object.assign(l.look, L, { glitch: 0.6, fade: 0.6 * f.part * L.fade, charge: 0 });
+    }
     f.target.at.copy(f.group.position); f.target.reach = B.reach * s; f.target.vel!.copy(f.state === "scream" ? p_.set(0, 0, 0) : f.vel);
 
     // Where its tail and wing tips have been.
@@ -574,14 +653,23 @@ export async function flyers(town: Town): Promise<System> {
     seg.subVectors(q, p); toEye.subVectors(camera.position, p); side.crossVectors(seg, toEye).normalize();
     ribbons.quad(A.copy(p).addScaledVector(side, -w0), Bq.copy(q).addScaledVector(side, -w1), C.copy(q).addScaledVector(side, w1), D_.copy(p).addScaledVector(side, w0), r, g, b, a);
   };
-  const face = (p: THREE.Vector3, s: number, r: number, g: number, b: number, a: number, Q = dots) => {
-    Q.quad(A.copy(p).addScaledVector(right, -s).addScaledVector(up, -s), Bq.copy(p).addScaledVector(right, s).addScaledVector(up, -s), C.copy(p).addScaledVector(right, s).addScaledVector(up, s), D_.copy(p).addScaledVector(right, -s).addScaledVector(up, s), r, g, b, a);
+  /** Turned to the eye, `sx` half wide and `sy` half high. */
+  const face = (p: THREE.Vector3, sx: number, sy: number, r: number, g: number, b: number, a: number, Q = glows) => {
+    Q.quad(A.copy(p).addScaledVector(right, -sx).addScaledVector(up, -sy), Bq.copy(p).addScaledVector(right, sx).addScaledVector(up, -sy), C.copy(p).addScaledVector(right, sx).addScaledVector(up, sy), D_.copy(p).addScaledVector(right, -sx).addScaledVector(up, sy), r, g, b, a);
   };
-  /** Flat on the street, `sx` by `sz`, turned by `turn`. */
-  const lay = (p: THREE.Vector3, sx: number, sz: number, turn: number, r: number, g: number, b: number, a: number, Q = dots) => {
-    const c = Math.cos(turn), s = Math.sin(turn);
-    Q.quad(A.set(p.x - c * sx + s * sz, p.y, p.z - s * sx - c * sz), Bq.set(p.x + c * sx + s * sz, p.y, p.z + s * sx - c * sz), C.set(p.x + c * sx - s * sz, p.y, p.z + s * sx + c * sz), D_.set(p.x - c * sx - s * sz, p.y, p.z - s * sx + c * sz), r, g, b, a);
+  /** A sharp sliver centred on `p` along `axis` (unit), `len` half long. */
+  const q0 = V(0, 0, 0), q1 = V(0, 0, 0);
+  const sliver = (p: THREE.Vector3, axis: THREE.Vector3, len: number, w: number, r: number, g: number, b: number, a: number) => {
+    q0.copy(p).addScaledVector(axis, -len); q1.copy(p).addScaledVector(axis, len); seg.subVectors(q1, q0); toEye.subVectors(camera.position, p); side.crossVectors(seg, toEye).normalize();
+    dots.quad(A.copy(q0).addScaledVector(side, -w), Bq.copy(q1).addScaledVector(side, -w), C.copy(q1).addScaledVector(side, w), D_.copy(q0).addScaledVector(side, w), r, g, b, a);
   };
+  /** A line lying on the street from `p` to `q`, `w` half wide. */
+  const flat = (p: THREE.Vector3, q: THREE.Vector3, w: number, r: number, g: number, b: number, a: number) => {
+    const dx = q.x - p.x, dz = q.z - p.z, l = Math.hypot(dx, dz) || 1, sx = -dz / l * w, sz = dx / l * w;
+    ribbons.quad(A.set(p.x - sx, p.y, p.z - sz), Bq.set(q.x - sx, q.y, q.z - sz), C.set(q.x + sx, q.y, q.z + sz), D_.set(p.x + sx, p.y, p.z + sz), r, g, b, a);
+  };
+  /** A number 0 to 1 that is always the same for the same two. */
+  const rnd = (i: number, seed: number) => { const x = Math.sin(i * 127.1 + seed * 311.7) * 43758.5453; return x - Math.floor(x); };
 
   const trails = (f: Flyer) => {
     const L = f.look, B = FLYER.body, s = B.size / SPAN, k = L.fade * B.trail * B.glow; if (k <= 0.01) return;
@@ -598,10 +686,47 @@ export async function flyers(town: Town): Promise<System> {
       for (const off of [2.1, 4.2]) { tailAt(i, m0, off); tailAt(i + 1, m1, off); strip(m0, m1, 0.035 * s, 0.035 * s, off > 3 ? 2.2 : 0.2, off > 3 ? 0.15 : 1.6, off > 3 ? 1.6 : 2.4, a * 0.6); }
     }
     for (let t = 0; t < 2; t++) for (let i = 0; i < Math.min(n, 30) - 1; i++) { const a = (1 - i / 30) ** 1.6 * k * 0.8; strip(get(f.tips[t], i), get(f.tips[t], i + 1), 0.11 * s * (1 - i / 30), 0.11 * s * (1 - (i + 1) / 30), 2, 0.12, 1.4, a); }
-    // A glow about the whole of it, so that it reads against the night.
-    face(f.group.position, 4.8 * s, 0.07, 0.16, 0.36, 0.55 * L.fade * B.glow * Math.max(0, Math.min(1, (camera.position.distanceTo(f.group.position) - 8) / 14)));
-    face(p_.set(0, -0.1, 0.7).applyMatrix4(f.group.matrixWorld), (0.6 + 0.8 * L.charge) * s, 0.3 + 0.5 * L.charge, 1 + 0.6 * L.charge, 1.5 + 0.6 * L.charge, 0.4 * L.fade);
-    if (f.state === "dying" && f.t < 0.35) { const k = 1 - f.t / 0.35; face(f.group.position, 4 + 9 * (1 - k), 2.4, 2.8, 3.6, k * k); face(f.group.position, 1.5, 6, 6, 7, k); }
+    // Climbing: long ribbons torn from its tips and tail, breaking up behind it.
+    const torn = f.streak * FLYER.climb.ribbons * L.fade;
+    if (torn > 0.02) {
+      [f.tips[0], f.tips[1], f.tail].forEach((arr, j) => {
+        const drift = (i: number, out: THREE.Vector3) => { const q = i / TRAIL; out.copy(get(arr, i)); out.y -= q * q * 2.5 * s; return out.addScaledVector(right, (Math.sin(clock * 7 - i * 0.9 + j * 2.1) * 1.1 + (rnd(i, j + 5) - 0.5) * 1.6) * Math.min(1, q * 3) * s); };
+        for (let i = 0; i < n - 1; i++) {
+          const cell = rnd(Math.floor((i + Math.floor(clock * 30)) / 2), j + 1); if (cell < 0.4) continue;
+          const q = i / TRAIL, w = (0.3 * (1 - q) * (0.3 + cell) * Math.abs(Math.sin(i * 1.3 + clock * 9 + j)) + 0.02) * s, a = (1 - q) * torn * 0.9, hue = (j + (cell > 0.6 ? 1 : 0)) % 2;
+          drift(i, m0); drift(i + 1, m1);
+          // (Faded near the eye, where a piece of it would be a slab across the picture.)
+          const clear = Math.max(0, Math.min(1, (m0.distanceTo(camera.position) - 3) / 9));
+          strip(m0, m1, w, w * 0.25, hue ? 2.3 : 0.1, hue ? 0.15 : 1.5, hue ? 1.7 : 2.6, a * 0.8 * clear); strip(m0, m1, 0.02 * s, 0.02 * s, 2.4, 2.8, 3.6, a * clear);
+          // Flecks torn off it.
+          if (cell > 0.75) sliver(m0.addScaledVector(right, (cell - 0.87) * 9 * s), UP, (0.12 + 0.3 * (1 - q)) * s, 0.05 * s, hue ? 3 : 0.4, hue ? 0.3 : 2.2, hue ? 2 : 3.2, a);
+        }
+      });
+    }
+    // A wide streak of light across it, so that it reads against the night; a glint at its mouth.
+    const away = L.fade * B.glow * Math.max(0, Math.min(1, (camera.position.distanceTo(f.group.position) - 8) / 14));
+    face(f.group.position, 8 * s, 2.4 * s, 0.09, 0.22, 0.5, 0.75 * away);
+    p_.set(0, -0.1, 0.7).applyMatrix4(f.group.matrixWorld);
+    face(p_, (1.6 + 1.4 * L.charge) * s, (0.12 + 0.02 * L.charge) * s, 0.5 + 0.4 * L.charge, 1.4 + 0.4 * L.charge, 2.2 + 0.4 * L.charge, 0.7 * L.fade);
+    face(p_, (0.14 + 0.04 * L.charge) * s, (0.6 + 0.5 * L.charge) * s, 0.4 + 0.8 * L.charge, 1.2 + 0.8 * L.charge, 2 + 0.8 * L.charge, 0.5 * L.fade);
+    if (f.state === "scream" && f.t < FLYER.scream.charge) gathering(f);
+  };
+  /** Gathering to scream: lines of static drawn into its mouth, and two faint lines feeling out toward the player. */
+  const gathering = (f: Flyer) => {
+    const S = FLYER.scream, k = f.t / S.charge, at = mouth(f, V(0, 0, 0)), from = V(0, 0, 0), to = V(0, 0, 0);
+    for (let i = 0; i < 40; i++) {
+      const run = (f.t * (1.3 + rnd(i, 4)) + rnd(i, 1)) % 1, far = 1 + 8 * (1 - run * run), y = (rnd(i, 2) - 0.5) * 7 * (1 - run * run), a = rnd(i, 3) * Math.PI * 2, x = Math.cos(a) * far, l = (0.25 + 1.1 * rnd(i, 5)) * Math.sign(x || 1);
+      from.copy(at).addScaledVector(right, x); from.y += y; from.z += Math.sin(a) * far * 0.3; to.copy(from).addScaledVector(right, l * (1 - run * 0.6));
+      const hue = i % 3; strip(from, to, 0.028, 0.028, hue === 1 ? 2.6 : 0.4, hue === 1 ? 0.2 : 2, hue === 2 ? 3.6 : 2.2, k * Math.min(1, run * 3));
+    }
+    const eye = camera.position, tick = Math.floor(clock * 14), dist = at.distanceTo(eye), open = Math.tan(S.cone * Math.PI / 180) * dist;
+    for (const sx of [-1, 1]) {
+      from.copy(at);
+      for (let i = 1; i <= 10; i++) {
+        const q = i / 10 * k * 0.85; to.lerpVectors(at, eye, q); to.y -= 1.2 * q; to.addScaledVector(right, sx * open * q + (rnd(i, tick + sx) - 0.5) * 0.6);
+        if (rnd(i, tick * 3 + sx) > 0.25) strip(from, to, 0.02, 0.02, sx < 0 ? 2.4 : 0.3, sx < 0 ? 0.2 : 1.8, sx < 0 ? 1.6 : 2.8, 0.55 * k * (1 - q)); from.copy(to);
+      }
+    }
   };
   /** The light under it: a faint beam that swings slowly, and where it meets the wet street. */
   const beam = (f: Flyer) => {
@@ -613,37 +738,240 @@ export async function flyers(town: Town): Promise<System> {
     spot.y = floorAt(spot.x, spot.z) + 0.07;
     const R = 2.2 + h * 0.08, near = Math.min(1, camera.position.distanceTo(spot) / 16);
     strip(top, spot, 0.2, R * 0.9, 0.12, 0.5, 0.85, 0.11 * k * near); strip(top, spot, 0.06, R * 0.25, 0.5, 0.9, 1.4, 0.12 * k * near);
-    lay(spot, R * 1.7, R * 1.7, 0, 0.05, 0.3, 0.55, 0.4 * k); lay(spot, R * 0.7, R * 0.7, 0, 0.35, 0.8, 1.2, 0.25 * k);
-    // Lines of the signal crossing the patch of light.
-    for (let i = 0; i < 4; i++) { const z = ((i / 4 + clock * 0.35) % 1) * 2 - 1, w = R * Math.sqrt(Math.max(0, 1 - z * z)); if (w > 0.2) lay(A.set(spot.x, spot.y + 0.01, spot.z + z * R).clone(), w * 1.2, 0.07, 0, i % 2 ? 1.2 : 0.1, i % 2 ? 0.05 : 0.9, i % 2 ? 0.8 : 1.4, 0.45 * k); }
+    // Lines of the signal where it meets the street, of uneven lengths, running across.
+    const tick = Math.floor(clock * 7);
+    for (let i = 0; i < 9; i++) {
+      const z = ((i / 9 + clock * 0.22) % 1) * 2 - 1, w = R * (0.35 + 1.1 * rnd(i, tick)) * (1 - 0.6 * Math.abs(z)), x = spot.x + (rnd(i, tick + 50) - 0.5) * R * 0.8, a = (1 - z * z) * k;
+      m0.set(x - w, spot.y, spot.z + z * R); m1.set(x + w, spot.y, spot.z + z * R);
+      flat(m0, m1, 0.22, 0.05, 0.3, 0.55, 0.45 * a); flat(m0, m1, 0.04, i % 3 ? 0.2 : 1.6, i % 3 ? 1 : 0.1, i % 3 ? 1.6 : 1, 0.7 * a);
+    }
+  };
+
+  /** Where a bolt will strike: cross lines and corner brackets closing on the spot, scan lines falling down the way to it, a
+   *  count of ticks above it, and at last the faint first feeler of the lightning. */
+  const lock = (d: Drop) => {
+    const D = FLYER.dive, k = d.t / d.warn, R = D.radius * D.lock, snap = Math.min(1, k / 0.55), ease = 1 - (1 - snap) ** 3, hot = k * k;
+    const r = 0.15 + 2.8 * hot, g = 2 - 1.75 * hot, b = 2.9 - 1.4 * hot, blink = k < 0.55 ? 0.9 : Math.floor(d.t * (10 + 26 * k)) % 2 ? 1 : 0.5;
+    const turn = d.turn + Math.PI / 4 + (1 - ease) * 1.1, ux = Math.cos(turn), uz = Math.sin(turn), y = d.at.y + 0.07;
+    const at = (out: THREE.Vector3, a: number, c: number) => out.set(d.at.x + ux * a - uz * c, y, d.at.z + uz * a + ux * c);
+    // Corner brackets: they come in turning, and snap shut a little past their place.
+    const h = R * (2.2 - 1.35 * ease) * (k > 0.55 && k < 0.68 ? 0.86 : 1), leg = h * 0.55, pop = k > 0.55 && k < 0.66 ? 2 : 1;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      at(m0, sx * h, sz * h);
+      for (const [a, c] of [[sx * (h - leg), sz * h], [sx * h, sz * (h - leg)]]) { at(m1, a, c); flat(m0, m1, 0.055 * pop, r, g, b, blink); flat(m0, m1, 0.22 * pop, r * 0.5, g * 0.5, b * 0.5, 0.35 * blink); }
+    }
+    // The cross: thin lines from well outside, reaching in to the middle.
+    const out = R * (3 - 1.6 * ease), inn = R * (1.5 - 1.35 * ease);
+    for (const [a, c] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { at(m0, a * out, c * out); at(m1, a * inn, c * inn); flat(m0, m1, 0.022, r, g, b, blink); flat(m0, m1, 0.1, r * 0.4, g * 0.4, b * 0.6, 0.3 * blink); }
+    // Its heart: a small cross of light that swells as the time runs out.
+    at(m0, -R * 0.35 * k, 0); at(m1, R * 0.35 * k, 0); flat(m0, m1, 0.07, 3, 3, 3.6, hot); at(m0, 0, -R * 0.35 * k); at(m1, 0, R * 0.35 * k); flat(m0, m1, 0.07, 3, 3, 3.6, hot);
+    // The column: scan lines falling from the ray to the spot, between two faint rails.
+    const c = D.column * Math.min(1, k * 4);
+    // (Faded right before the eye, where a line of it would cross the whole picture.)
+    const clear = (p: THREE.Vector3) => Math.max(0, Math.min(1, (p.distanceTo(camera.position) - 2.5) / 7));
+    if (c > 0.01) {
+      for (let i = 0; i < 18; i++) {
+        const q = (i / 18 + d.t * 1.5) % 1, w = R * (0.12 + 0.45 * q) * (0.6 + 0.8 * rnd(i, d.seed)), slip = rnd(i, Math.floor(d.t * 16) + d.seed) > 0.85 ? (rnd(i, d.seed + 3) - 0.5) * 0.8 : 0;
+        m0.lerpVectors(d.from, d.at, q); m0.addScaledVector(right, -w + slip); m1.copy(m0).addScaledVector(right, w * 2);
+        strip(m0, m1, 0.018, 0.018, r, g, b, c * blink * Math.min(1, q * 3) * 0.7 * clear(m0.lerp(m1, 0)));
+      }
+      for (const s of [-1, 1]) { m0.copy(d.from).addScaledVector(right, s * R * 0.2); m1.copy(d.at).addScaledVector(right, s * R * 0.55); strip(m0, m1, 0.008, 0.01, r, g, b, 0.2 * c * blink * clear(m1)); }
+    }
+    // The count: ticks above the spot, going out one by one.
+    const lit = Math.ceil(5 * (1 - k));
+    for (let i = 0; i < 5; i++) {
+      m0.set(d.at.x, d.at.y + 1.25, d.at.z).addScaledVector(right, (i - 2) * 0.17); m1.copy(m0); m1.y += i < lit ? 0.34 : 0.1;
+      strip(m0, m1, 0.045, 0.045, i < lit ? r : 0.3, i < lit ? g : 0.4, i < lit ? b : 0.6, i < lit ? blink : 0.35);
+    }
+    // The first feeler of the bolt, stepping down.
+    if (k > 0.55) {
+      const reach = (k - 0.55) / 0.45, tick = Math.floor(d.t * 30); m0.copy(d.from);
+      for (let i = 1; i <= 10; i++) { m1.lerpVectors(d.from, d.at, i / 10 * reach); m1.x += (rnd(i, tick) - 0.5) * 1.1; m1.z += (rnd(i, tick + 9) - 0.5) * 1.1; strip(m0, m1, 0.025, 0.025, 1.4, 2.4, 3.4, 0.35 + 0.5 * reach); m0.copy(m1); }
+    }
+  };
+  const bolts = (dt: number) => {
+    const wide = FLYER.dive.bolt;
+    for (const k of strikes) {
+      if (k.age >= k.life) continue;
+      k.age += dt; if (k.age >= k.life) continue;
+      const u = k.age / k.life, tick = Math.floor(k.age / 0.045), a = (1 - u) ** 0.5 * (tick % 2 && u > 0.4 ? 0.35 : 1) * Math.max(0.4, Math.min(1, Math.hypot(camera.position.x - k.to.x, camera.position.z - k.to.z) / 7));
+      if (tick !== k.tick) {
+        k.tick = tick; const n = k.pts.length - 1;
+        k.pts.forEach((p, i) => { p.lerpVectors(k.from, k.to, i / n); if (i && i < n) { const j = i % 2 ? 0.95 : 0.5; p.x += rand(-j, j); p.y += rand(-0.3, 0.3); p.z += rand(-j, j); } });
+        k.forks.forEach(fork => { const root = k.pts[2 + Math.floor(Math.random() * (n - 3))], dx = rand(-1, 1), dz = rand(-1, 1); fork[0].copy(root); for (let i = 1; i < fork.length; i++) fork[i].set(fork[i - 1].x + dx * rand(0.3, 0.9), fork[i - 1].y - rand(0.1, 0.8), fork[i - 1].z + dz * rand(0.3, 0.9)); });
+      }
+      for (let i = 0; i < k.pts.length - 1; i++) {
+        strip(k.pts[i], k.pts[i + 1], 0.11 * wide, 0.11 * wide, 3.4, 4, 5, a); strip(k.pts[i], k.pts[i + 1], 0.5 * wide, 0.5 * wide, 0.3, 1.5, 3, 0.55 * a);
+        m0.copy(k.pts[i]).addScaledVector(right, 0.14 * wide); m1.copy(k.pts[i + 1]).addScaledVector(right, 0.14 * wide); strip(m0, m1, 0.13 * wide, 0.13 * wide, 2.6, 0.1, 1.6, 0.7 * a);
+      }
+      for (const fork of k.forks) for (let i = 0; i < fork.length - 1; i++) { const w = 0.055 * wide * (1 - i / fork.length); strip(fork[i], fork[i + 1], w, w * 0.8, 1.4, 2.6, 4, a); strip(fork[i], fork[i + 1], w * 4, w * 3, 1.4, 0.1, 1.6, 0.35 * a); }
+      // The lance of it, and its foot: a flat blaze across and a spike up.
+      if (u < 0.3) strip(k.from, k.to, 0.15 * wide, 0.6 * wide, 0.5, 1.2, 2.4, 0.35 * a * (1 - u / 0.3));
+      m0.copy(k.to); m0.y += 0.25; face(m0, (2 + 3 * u) * wide, 0.28 * (1 - u), 2.2, 3, 4.2, a); sliver(m1.set(k.to.x, k.to.y + 1.4 * (1 - u), k.to.z), UP, 1.6 * (1 - u * 0.5), 0.3 * (1 - u) * wide, 3, 3.6, 5, a);
+    }
+  };
+  const UP = V(0, 1, 0), c0 = V(0, 0, 0), prev = V(0, 0, 0), tip = V(0, 0, 0);
+  /** What the bolts leave: a crown of water and arcs crawling the wet street, a dark scorch with glowing cracks, and steam. */
+  const aftermath = (dt: number) => {
+    const D = FLYER.dive, R = D.radius;
+    for (const m of scorches) {
+      if (m.age >= m.life) continue;
+      m.age += dt; if (m.age >= m.life) continue;
+      const k = 1 - m.age / m.life, seed = m.seed, near = Math.min(1, camera.position.distanceTo(m.at) / 6);
+      c0.copy(m.at); c0.y -= 0.03;
+      // The scorch: a torn patch, spiked, never round.
+      for (let i = 0; i < 16; i++) {
+        const edge = (j: number, out: THREE.Vector3) => { const a = (j % 16) / 16 * Math.PI * 2 + rnd(j % 16, seed) * 0.3, rr = R * (j % 2 ? 0.2 + 0.3 * rnd(j % 16, seed + 1) : 0.45 + 0.9 * rnd(j % 16, seed + 1) ** 2); return out.set(c0.x + Math.cos(a) * rr, c0.y, c0.z + Math.sin(a) * rr); };
+        edge(i, m0); edge(i + 1, m1); marks.quad(c0, m0, m1, c0, 0.004, 0.005, 0.012, 0.7 * Math.min(1, k * 2.5));
+      }
+      // Cracks still glowing in it, white going to magenta.
+      for (let j = 0; j < 7; j++) {
+        const a = j / 7 * Math.PI * 2 + rnd(j, seed + 2) * 0.8, len = R * (0.5 + 0.8 * rnd(j, seed + 3)), flick = 0.7 + 0.3 * Math.sin(clock * 30 + j * 5);
+        prev.set(c0.x, c0.y + 0.02, c0.z);
+        for (let i = 1; i <= 4; i++) {
+          const q = i / 4, off = (rnd(i * 9 + j, seed) - 0.5) * 0.45;
+          tip.set(c0.x + Math.cos(a) * len * q - Math.sin(a) * off, c0.y + 0.02, c0.z + Math.sin(a) * len * q + Math.cos(a) * off);
+          flat(prev, tip, 0.045 * (1 - q * 0.7), 1.1 + 2.4 * k * k, 0.15 + 1.6 * k * k * k, 0.9 + 1.2 * k * k, k ** 1.3 * flick); prev.copy(tip);
+        }
+      }
+      // Arcs crawling out over the wet ground, branching, jumping.
+      if (m.age < 0.8) {
+        const grow = Math.min(1, m.age / 0.4), a0 = 1 - m.age / 0.8, tick = Math.floor(m.age * 18);
+        for (let j = 0; j < 6; j++) {
+          const a = j / 6 * Math.PI * 2 + rnd(j, seed + 4) * 1.1, len = R * (1.1 + 1.6 * rnd(j, seed + 5)) * grow;
+          prev.copy(m.at);
+          for (let i = 1; i <= 7; i++) {
+            const q = i / 7, off = (rnd(i + j * 11, tick + seed) - 0.5) * 0.75, x = m.at.x + Math.cos(a) * len * q - Math.sin(a) * off, z = m.at.z + Math.sin(a) * len * q + Math.cos(a) * off;
+            tip.set(x, floorAt(x, z) + 0.09, z); strip(prev, tip, 0.02, 0.02, 1.8, 3, 4, a0); strip(prev, tip, 0.09, 0.09, 1.3, 0.1, 1.7, 0.3 * a0);
+            if (i === 3 || i === 5) { const b = a + (rnd(i, j + tick) > 0.5 ? 1 : -1) * 0.9, l = len * 0.28; m0.set(x + Math.cos(b) * l * 0.5 + (rnd(i, tick) - 0.5) * 0.3, tip.y, z + Math.sin(b) * l * 0.5); m1.set(x + Math.cos(b) * l, tip.y, z + Math.sin(b) * l); strip(tip, m0, 0.018, 0.018, 1.4, 2.6, 3.8, a0); strip(m0, m1, 0.012, 0.012, 1.4, 2.6, 3.8, a0 * 0.7); }
+            prev.copy(tip);
+          }
+        }
+      }
+      // The crown of water: jets of uneven height and reach.
+      if (m.age < 0.75) {
+        const u = m.age / 0.75, head = Math.min(1, u * 1.35), tail = Math.max(0, u * 1.35 - 0.5);
+        for (let j = 0; j < 22; j++) {
+          const a = j / 22 * Math.PI * 2 + (rnd(j, seed + 6) - 0.5) * 0.9, reach = R * (0.35 + 1.3 * rnd(j, seed + 7)), high = (0.3 + 2 * rnd(j, seed + 8) ** 2) * D.splash, cx = Math.cos(a), cz = Math.sin(a);
+          const on = (s: number, out: THREE.Vector3) => out.set(m.at.x + cx * reach * (0.2 + 0.8 * s), m.at.y + high * 4 * s * (1 - s), m.at.z + cz * reach * (0.2 + 0.8 * s));
+          for (let i = 0; i < 7; i++) {
+            // The higher part of a jet breaks into drops.
+            if (i > 1 && rnd(i + j * 7, seed) < 0.15 + u * 0.6) continue;
+            const s0 = tail + (head - tail) * i / 7, s1 = tail + (head - tail) * (i + 0.85) / 7, w = 0.05 * (1 - u) + 0.008, jag = (rnd(i + j * 5, seed + 2) - 0.5) * 0.14;
+            on(s0, m0); on(s1, m1); m1.x += jag; m1.y += jag; strip(m0, m1, w * 0.5, w * (0.7 + i * 0.12), 0.8, 1.7, 2.5, 0.85 * (1 - u * u) * near);
+          }
+          on(head, m0); sliver(m0, UP, 0.14 * (1 - u) + 0.03, 0.045 * (1 - u) + 0.01, 1.8, 2.6, 3.4, (1 - u) * near);
+        }
+      }
+      // Steam, rising in thin crooked wisps.
+      const rise = Math.min(1, m.age * 2.5) * k;
+      for (let j = 0; j < 7; j++) {
+        const a = rnd(j, seed + 9) * Math.PI * 2, rr = R * 0.8 * rnd(j, seed + 10), base = m.age * (0.35 + 0.5 * rnd(j, seed + 11));
+        prev.set(m.at.x + Math.cos(a) * rr, m.at.y + base * 0.3, m.at.z + Math.sin(a) * rr);
+        for (let i = 1; i <= 4; i++) {
+          tip.set(prev.x + Math.sin(clock * 3 + i * 1.7 + j) * 0.14, prev.y + 0.2 + base * 0.25, prev.z + Math.cos(clock * 2.3 + i + j * 2) * 0.14);
+          strip(prev, tip, 0.07 + i * 0.07, 0.14 + i * 0.07, 0.3, 0.4, 0.55, 0.3 * rise * near * (1 - i / 5)); prev.copy(tip);
+        }
+      }
+    }
+  };
+  /** The scream's wedges: fragments of picture and scan lines running at the player, bars of light left standing, static. */
+  const wedges = (dt: number) => {
+    const S = FLYER.scream, eye = camera.position, open = Math.tan(S.cone * Math.PI / 180), at = V(0, 0, 0), to = V(0, 0, 0);
+    for (const k of blasts) {
+      if (!k.on) continue;
+      k.age += dt; const life = S.far / S.wave + 0.45; if (k.age >= life) { k.on = false; continue; }
+      const front = Math.min(S.far, k.age * S.wave), fade = Math.min(1, (life - k.age) / 0.45), seed = k.seed, tick = Math.floor(clock * 18);
+      /** A place in the wedge: `d` out, `x` and `y` across it (-1 to 1): wider than it is high. */
+      const place = (out: THREE.Vector3, d: number, x: number, y: number) => out.copy(k.at).addScaledVector(k.dir, d).addScaledVector(k.side, x * (d * open * 1.35 + 0.8)).addScaledVector(k.up, y * (d * open * 0.75 + 0.6));
+      // Faded right before the eye, so that it sweeps past without blinding.
+      const clear = (p: THREE.Vector3) => Math.max(0, Math.min(1, (p.distanceTo(eye) - 2.5) / 8));
+      for (let i = 0; i < 26; i++) {
+        const d = front * (1 - 0.5 * rnd(i, seed)); if (d < 1) continue;
+        place(at, d, rnd(i, seed + 1) * 2 - 1, rnd(i, seed + 2) * 2 - 1);
+        const w = (0.45 + 1.5 * rnd(i, seed + 3)) * (0.45 + d * 0.045), h = (0.1 + 0.4 * rnd(i, seed + 4) ** 2) * (0.5 + d * 0.03), hue = rnd(i, seed + 5);
+        if (rnd(i, tick + seed) > 0.14) face(at, w, h, hue < 0.45 ? 0.15 : hue < 0.8 ? 1.9 : 1.6, hue < 0.45 ? 1.4 : hue < 0.8 ? 0.15 : 1.9, hue < 0.45 ? 2.2 : hue < 0.8 ? 1.3 : 2.3, 0.9 * fade * clear(at), frags);
+      }
+      // The front of it: scan lines in lengths, broken, their red and blue apart.
+      for (let row = 0; row < 7; row++) {
+        const y = row / 3 - 1, d = front - rnd(row, seed) * 2.2; if (d < 1) continue;
+        for (let i = 0; i < 8; i++) {
+          if (rnd(i + row * 9, tick * 0.5 + seed) < 0.3) continue;
+          const jump = (rnd(row * 13 + i, tick) - 0.5) * 0.22, x = i / 4 - 1;
+          place(at, d, x, y + jump); place(to, d, x + 0.23, y + jump); const a = fade * clear(at) * (row % 3 ? 0.65 : 1), w = 0.025 + d * 0.0016;
+          strip(at, to, w, w, 1.6, 2.6, 3.4, a);
+          m0.copy(at).addScaledVector(k.up, 0.16); m1.copy(to).addScaledVector(k.up, 0.16); strip(m0, m1, w * 1.8, w * 1.8, 2.6, 0.05, 0.4, a * 0.6);
+          m0.copy(at).addScaledVector(k.up, -0.16); m1.copy(to).addScaledVector(k.up, -0.16); strip(m0, m1, w * 1.8, w * 1.8, 0.05, 0.5, 2.8, a * 0.6);
+        }
+      }
+      // The edges of the wedge, torn.
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+        at.copy(k.at);
+        for (let i = 1; i <= 8; i++) {
+          place(to, front * i / 8, sx * (1 + (rnd(i, tick + sx) - 0.5) * 0.3), sy * (1 + (rnd(i, tick + sy * 3) - 0.5) * 0.3));
+          if (rnd(i * 3 + sx + sy * 2, tick) > 0.3) strip(at, to, 0.03, 0.03, sx < 0 ? 2.2 : 0.2, sx < 0 ? 0.15 : 1.7, sx < 0 ? 1.6 : 2.8, 0.45 * fade * clear(to)); at.copy(to);
+        }
+      }
+      // Static filling it.
+      for (let i = 0; i < 44; i++) {
+        const d = front * Math.sqrt(rnd(i, tick + seed + 7)); place(at, d, rnd(i, tick + 1) * 2 - 1, rnd(i, tick + 2) * 2 - 1); to.copy(at).addScaledVector(k.side, 0.25 + 1.4 * rnd(i, tick + 3));
+        strip(at, to, 0.02, 0.02, 1.8, 2.4, 3.2, 0.7 * fade * clear(at));
+      }
+      // Bars of light standing in the air where it has passed, flickering out.
+      for (let i = 0; i < Math.round(S.bars); i++) {
+        const d = 3 + (S.far * 0.75 - 3) * ((i + rnd(i, seed + 8)) / Math.max(1, Math.round(S.bars))), since = k.age - d / S.wave; if (since < 0 || since > 0.45) continue;
+        place(at, d, rnd(i, seed + 9) * 2.2 - 1.1, (rnd(i, seed + 10) - 0.5) * 0.8);
+        const h = (1.2 + 3.2 * rnd(i, seed + 11)) * (1 - since), a = (1 - since / 0.45) * clear(at) * (rnd(i, tick) > 0.2 ? 1 : 0.25), hue = i % 3;
+        m0.copy(at); m0.y -= h; m1.copy(at); m1.y += h;
+        strip(m0, m1, 0.05, 0.05, 2.6, 3.2, 4, a); strip(m0, m1, 0.35, 0.35, hue === 1 ? 2.4 : 0.1, hue === 1 ? 0.1 : 1.4, hue === 2 ? 3 : 1.8, 0.5 * a);
+      }
+    }
+  };
+  /** Slivers flying, and beams out of a ray. */
+  const shards = (dt: number) => {
+    for (const s of slivers) {
+      if (s.age >= s.life) continue;
+      s.age += dt; if (s.age >= s.life) continue;
+      s.v.multiplyScalar(Math.exp(-dt * 2.4)); s.v.y -= s.fall * dt; s.p.addScaledVector(s.v, dt); s.axis.applyAxisAngle(s.spin, s.rate * dt);
+      const k = 1 - s.age / s.life, a = Math.min(1, k * 2) * (Math.random() < 0.1 ? 0.3 : 1);
+      sliver(s.p, s.axis, s.len * (0.4 + 0.6 * k), s.w * k + 0.01, s.r, s.g, s.b, a);
+      strip(m0.copy(s.p).addScaledVector(s.axis, -s.len * k), m1.copy(s.p).addScaledVector(s.axis, s.len * k), 0.012, 0.012, 3, 3.4, 4, a);
+    }
+    for (const B of fans) {
+      if (B.age >= B.life) continue;
+      B.age += dt; if (B.age >= B.life) continue;
+      if (B.of) B.at.copy(B.of);
+      const u = B.age / B.life, grow = Math.min(1, B.age / 0.09), a = (1 - u) ** 1.4, tick = Math.floor(clock * 20);
+      for (let i = 0; i < B.n; i++) {
+        const l = B.long[i] * grow, flick = rnd(i, tick) > 0.18 ? 1 : 0.3, w = (0.25 + 0.6 * rnd(i, 3)) * (1 - u), hue = i % 3;
+        m0.copy(B.at).addScaledVector(B.dirs[i], l * u * 0.35); m1.copy(B.at).addScaledVector(B.dirs[i], l);
+        strip(m0, m1, w, 0.01, hue === 1 ? 2.8 : 0.5, hue === 1 ? 0.3 : 2.2, hue === 2 ? 4 : 2.6, 0.8 * a * flick); strip(m0, m1, w * 0.2, 0.004, 4, 4.5, 5.5, a * flick);
+      }
+      if (B.life > 0.8) { face(B.at, 7 + 9 * u, 0.3 * (1 - u), 2, 3, 4.5, a); face(B.at, 0.25 * (1 - u), 4 + 3 * u, 3, 2, 4, a * 0.7); }
+    }
+    // Lightning jumping between the falling pieces.
+    if (crackle > 0) {
+      crackle -= dt;
+      if (Math.random() < dt * 26) {
+        const live = shreds.filter(s => s.on); if (live.length > 1) {
+          const s = live[Math.floor(Math.random() * live.length)];
+          for (let n = 0; n < 16; n++) { const o = live[Math.floor(Math.random() * live.length)], d = s.pts[0].distanceTo(o.pts[0]); if (d > 1.2 && d < 7) { arc(s.pts[0], o.pts[Math.floor(Math.random() * 3)], 0.035, 0.11, 0.16); break; } }
+        }
+      }
+    }
   };
 
   const draw = (dt: number) => {
     right.setFromMatrixColumn(camera.matrixWorld, 0); up.setFromMatrixColumn(camera.matrixWorld, 1);
-    ribbons.begin(); dots.begin(); hoops.begin();
+    for (const q of layersOf) q.begin();
     for (const f of list) if (f.busy) { trails(f); beam(f); }
-    // Falling drops, and the rings that say where they land.
+    // Where the bolts will strike, then the bolts and what they leave.
     for (const d of drops) {
       if (!d.on) continue;
       d.t += dt; if (d.t >= d.warn) { burst(d); continue; }
-      const k = d.t / d.warn, R = FLYER.dive.radius, beat = 0.75 + 0.25 * Math.sin(d.t * (18 + 30 * k));
-      const g = m0.copy(d.at); g.y += 0.06;
-      lay(g, R * 1.1, R * 1.1, 0, 0.3 + 2 * k, 1.6 - 0.9 * k, 2.4 - 0.8 * k, beat, hoops);
-      lay(g, R * (2.1 - 1 * k), R * (2.1 - 1 * k), 0, 0.3, 1.4, 2.2, 0.5 * (1 - k), hoops);
-      lay(g, R * k, R * k, 0, 1.6, 0.15, 1.1, 0.75 * beat); lay(g, R * 1.3, R * 1.3, 0, 0.1, 0.5, 0.9, 0.5);
-      // The drop: it starts where it was let go and falls onto its ring, faster and faster.
-      const q = k * k * 0.75 + k * 0.25, back = Math.max(0, q - 0.12);
-      const head = m1.set(d.from.x + (d.at.x - d.from.x) * Math.min(1, k * 1.6), d.from.y + (d.at.y - d.from.y) * q, d.from.z + (d.at.z - d.from.z) * Math.min(1, k * 1.6));
-      const tail = V(d.from.x + (d.at.x - d.from.x) * Math.min(1, Math.max(0, k - 0.12) * 1.6), d.from.y + (d.at.y - d.from.y) * back, d.from.z + (d.at.z - d.from.z) * Math.min(1, Math.max(0, k - 0.12) * 1.6));
-      strip(tail, head, 0.02, 0.2, 0.4, 1.8, 3, 0.9); face(head, 0.45, 0.5, 1.8, 3, 1); face(head, 0.14, 4, 5, 6, 1);
-      if (Math.random() < dt * 25) arc(head, V(head.x + rand(-0.6, 0.6), head.y + rand(-0.6, 0.9), head.z + rand(-0.6, 0.6)), 0.025, 0.07, 0.3);
+      lock(d);
     }
-    for (const k of rings) {
-      if (!k.on) continue;
-      k.age += dt; const u = k.age / k.life; if (u >= 1) { k.on = false; continue; }
-      const size = k.from + (k.to - k.from) * (1 - (1 - u) ** 2), a = k.a * (k.from > k.to ? u : (1 - u) ** 1.3);
-      if (k.flat) lay(k.at, size, size, 0, k.r, k.g, k.b, a, hoops); else face(k.at, size, k.r, k.g, k.b, a, hoops);
-    }
+    bolts(dt); aftermath(dt); wedges(dt); shards(dt);
     for (const a of arcs) {
       if (a.age >= a.life) continue;
       a.age += dt; const k = Math.max(0, 1 - a.age / a.life), flick = Math.random() < 0.3 ? 0.35 : 1;
@@ -656,7 +984,7 @@ export async function flyers(town: Town): Promise<System> {
       const ground = net.height(s.p.x, s.p.z) + 0.02; if (s.p.y < ground) { s.p.y = ground; s.v.y *= -0.3; s.v.x *= 0.5; s.v.z *= 0.5; }
       const k = 1 - s.age / s.life;
       if (s.streak) { const l = Math.min(0.6, s.v.length() * 0.04) + s.size; m0.copy(s.p).addScaledVector(p_.copy(s.v).normalize(), -l); strip(m0, s.p, s.size * 0.08, s.size * 0.35, s.r, s.g, s.b, Math.min(1, k * 2)); }
-      else face(s.p, s.size, s.r, s.g, s.b, Math.min(1, k * 2));
+      else sliver(s.p, UP, s.size * 1.7, s.size * 0.45, s.r, s.g, s.b, Math.min(1, k * 2));
     }
     // Torn strips: they flutter down, swaying, and lie a moment on the street as they go out.
     for (const s of shreds) {
@@ -684,23 +1012,23 @@ export async function flyers(town: Town): Promise<System> {
       }
     }
     // A blank quad in each for the first moments, so that no shader waits for the first of them.
-    if (warm > 0) { const p = m0.copy(camera.position).addScaledVector(camera.getWorldDirection(m1), 2); for (const q of [ribbons, dots, hoops]) q.quad(p, p, p, p, 0, 0, 0, 0); }
-    ribbons.end(); dots.end(); hoops.end();
+    if (warm > 0) { const p = m0.copy(camera.position).addScaledVector(camera.getWorldDirection(m1), 2); for (const q of layersOf) q.quad(p, p, p, p, 0, 0, 0, 0); }
+    for (const q of layersOf) q.end();
   };
 
   // For the first pictures everything stands before the eye, too small to see, so that its shaders are made before the first ray.
   let warm = 24;
   const warming = () => {
     const a = camera.getWorldDirection(V(0, 0, 0)).multiplyScalar(3).add(camera.position), showing = warm > 1;
-    for (const f of list) if (!f.busy) { f.group.position.copy(a); f.group.scale.setScalar(1e-4); f.group.visible = showing; }
+    for (const f of list) if (!f.busy) { f.group.position.copy(a); f.group.scale.setScalar(1e-4); f.group.visible = showing; for (const l of f.layers) { l.mesh.position.copy(a); l.mesh.scale.setScalar(1e-4); l.mesh.visible = showing; } }
     for (const m of images) if (!m.live) { m.mesh.position.copy(a); m.mesh.scale.setScalar(1e-4); m.mesh.visible = showing; }
     warm--;
   };
 
   const effectsGone = () => {
     for (const m of images) { m.live = false; m.mesh.visible = false; }
-    for (const d of drops) d.on = false; for (const a of arcs) a.life = 0; for (const r of rings) r.on = false; for (const b of bits) b.life = 0; for (const s of shreds) s.on = false;
-    for (const q of [ribbons, dots, hoops]) { q.begin(); q.end(); }
+    for (const d of drops) d.on = false; for (const a of arcs) a.life = 0; for (const k of strikes) k.life = 0; for (const m of scorches) m.life = 0; for (const k of blasts) k.on = false; for (const s of slivers) s.life = 0; for (const B of fans) B.life = 0; crackle = 0; for (const b of bits) b.life = 0; for (const s of shreds) s.on = false;
+    for (const q of layersOf) { q.begin(); q.end(); }
   };
   function clear() { for (const f of list) remove(f); effectsGone(); SIGNAL.glitch = SIGNAL.warp = 0; on = false; }
 
@@ -720,7 +1048,7 @@ export async function flyers(town: Town): Promise<System> {
     /** The drops, sparks, strips and copies; the rays themselves stay, and drop what they were doing. */
     clear() {
       effectsGone(); SIGNAL.glitch = SIGNAL.warp = 0;
-      for (const f of list) if (f.busy) { if (f.state === "dying") remove(f); else { f.head = f.filled = 0; f.look.charge = 0; if (f.state !== "glide") { become(f, "glide"); wander(f); } f.rest = Math.max(f.rest, 3); } }
+      for (const f of list) if (f.busy) { if (f.state === "dying") remove(f); else { f.head = f.filled = 0; f.look.charge = f.part = f.streak = 0; for (const l of f.layers) l.mesh.visible = false; if (f.state !== "glide") { become(f, "glide"); wander(f); } f.rest = Math.max(f.rest, 3); } }
     },
     update(dt: number, _game: Game) {
       bright.value = FLYER.body.glow;
