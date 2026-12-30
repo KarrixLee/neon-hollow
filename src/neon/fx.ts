@@ -79,8 +79,9 @@ export type Target = {
   at: THREE.Vector3;
   /** How far from `at` a spell still counts as on it, metres. */
   reach: number;
-  /** A spell landed on it: `power` 0 (a tap) to 1 (a full charge), at `point`, from the eye at `from`. */
-  struck(power: number, point: THREE.Vector3, from: THREE.Vector3): void;
+  /** A spell landed on it: `power` 0 (a tap) to 1 (a full charge), at `point`, from the eye at `from`. `how`: a cut of the
+   *  blade itself, something that flew, or a wave or burst of cuts (left out: a shot). Most take no notice. */
+  struck(power: number, point: THREE.Vector3, from: THREE.Vector3, how?: "melee" | "shot" | "blast"): void;
   /** Holds it fast for `seconds` (of the world's time): it cannot move, dash, cast or strike, and strains; what it was doing is broken off.
    *  Call it just before `struck`: if that blow would fell it, it falls only when it is let go. `from`: the eye. */
   bind?(seconds: number, from: THREE.Vector3): void;
