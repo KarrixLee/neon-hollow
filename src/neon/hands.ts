@@ -131,7 +131,7 @@ export const RIGHT = { along: new THREE.Vector3(), palm: new THREE.Vector3(), si
 export const TINT = { a: new THREE.Color(), b: new THREE.Color(), amount: 0 };
 /** Sakura Cards (the grip between two fingers is CARD_GRAB, in cards.ts): the hand while a fan is gathered, the release of the flick (CARD_THROW) with its wind-up and follow-through, the chest sweep's set and end, and the flourish's four keys. */
 /** The fan, held close as one holds a hand of cards: palm to the eye, the fingers standing behind the cards, the thumb pressing the corner they turn about. */
-export const CARD_FANNED: CardPose = { at: v(0.05, -0.17, -0.32), F: v(-0.3, 0.93, -0.1), P: v(-0.35, 0.05, 0.93), curl: [0.35, 0.4, 0.5, 0.6], spread: 0.06, thumb: 0.55, across: 1, rot: v(0, 0, 0),
+export const CARD_FANNED: CardPose = { at: v(0.19, -0.17, -0.32), F: v(-0.3, 0.93, -0.1), P: v(-0.35, 0.05, 0.93), curl: [0.39, 0.4, 0.5, 0.6], spread: 0.06, thumb: 0.55, across: 1, rot: v(-5, -39, 0),
   /* Index and middle stand straighter behind the cards, ring and pinky follow them in, the thumb comes onto the corner. */ joints: [[-0.2, 0.3, 0.3], [-0.12, -0.12, 0], [-0.14, -0.15, 0], [-0.16, -0.24, -0.12], [-0.2, -0.32, -0.18]], splay: [-0.1, 0.24, 0.34, 0.45, 0.52], swing: 0 };
 export const CARD_THROW = { at: v(0.07, -0.11, -0.36), F: v(-0.15, 0.3, -0.95), P: v(-0.35, -0.92, -0.15), curl: [-0.06, -0.04, 1.1, 1.2], spread: 0.08, thumb: 0.4, across: 0.3, rot: v(0, 0, 0), hold: 0.3 };
 /** The flick, cocked: drawn up and back by the right cheek, the wrist curled, the card behind. */
