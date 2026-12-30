@@ -11,10 +11,16 @@ export const DETAIL = [["Extreme (finest)", 0.7], ["Ultra", 1], ["High", 1.3], [
 export const CAPS = [["Off", 0], ["30 fps", 30], ["60 fps", 60]] as const;
 /** How far out the city keeps its full shapes before it draws blocks and districts in simpler ones. */
 export const DISTANCE = [["Near (fastest)", 0.6], ["Normal", 1], ["Far", 1.5]] as const;
+/** Street lamps: how many nearest are real lights, and whether all the others are baked (lampbake.ts). Each real light costs at every pixel. */
+export const LAMPS = [
+  ["Full bake (weak PC, fastest)", { street: 0, baked: true }],
+  ["Dynamic bake (nearest 20 real)", { street: 20, shadowed: 12, baked: true }],
+  ["No bake (strong PC, nearest 40 real)", { street: 40, baked: false }],
+] as const;
 export const SETTINGS = {
   /** Share of the screen's pixels along each edge that is drawn; the rest is filled in from the frames before. */ res: 1,
   detail: 1, /** Steps resolution and detail down by itself when frames are slow. */ auto: false,
-  far: 1, /** Volumes, 0 to 1 (sound.ts). */ master: 1, music: 1, effects: 1, ambience: 1, reflections: true, motionBlur: true, fov: 72, hud: true, fps: false, /** Index into CAPS. */ cap: 0,
+  far: 1, /** Volumes, 0 to 1 (sound.ts). */ master: 1, music: 1, effects: 1, ambience: 1, reflections: true, motionBlur: true, fov: 72, hud: true, fps: false, /** Index into CAPS. */ cap: 0, /** Index into LAMPS. */ lamps: 1,
   ...(() => { try { const s = JSON.parse(localStorage.getItem(KEY) ?? "{}"); /* Saved before "Extreme" came first: the same detail, one further down. */ if (s.v !== 2 && typeof s.detail === "number") s.detail++; return { ...s, v: 2 }; } catch { return {}; } })(),
 };
 useVolumes(SETTINGS);
@@ -63,6 +69,8 @@ export function settings(h: SettingsHooks) {
   note(perf, "A limit of 30 gives each frame twice the time: turn resolution and detail up and it stays steady.");
   choose(perf, "City detail", DETAIL.map(d => d[0]), () => SETTINGS.detail, i => { SETTINGS.detail = i; save(); if (!SETTINGS.auto) h.quality(SETTINGS.res, i); });
   choose(perf, "View distance (far buildings simpler; reload)", DISTANCE.map(d => d[0]), () => SETTINGS.far, i => { SETTINGS.far = i; later(); });
+  choose(perf, "Street lamps (reload)", LAMPS.map(l => l[0]), () => SETTINGS.lamps, i => { SETTINGS.lamps = i; later(); });
+  note(perf, "Street lamps: baked light is nearly free; every real lamp costs a little at every pixel. With no bake, lamps past the nearest 40 only glow.");
   note(perf, "City detail and view distance decide how many polygons distant buildings keep: lower is faster.");
   const auto = check(perf, "Lower quality by itself when frames are slow (reload)", () => SETTINGS.auto, on => { SETTINGS.auto = on; res.disabled = on; later(); }); res.disabled = auto.checked;
   check(perf, "Reflections on wet ground (reload)", () => SETTINGS.reflections, on => { SETTINGS.reflections = on; later(); });

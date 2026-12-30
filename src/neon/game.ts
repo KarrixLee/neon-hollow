@@ -2,7 +2,7 @@
 // player through the arena, pauses, and keeps the frame rate. Spells, ghosts and effects plug in through `systems`.
 import * as THREE from "three/webgpu";
 import { Pace } from "../pace.ts";
-import { CAPS, DETAIL, DISTANCE, SETTINGS, settings } from "./settings.ts";
+import { CAPS, DETAIL, DISTANCE, LAMPS, SETTINGS, settings } from "./settings.ts";
 import { Town } from "../town.ts";
 import { Walls } from "../walls.ts";
 import { ARENA } from "./arena.ts";
@@ -47,7 +47,7 @@ const options = {
   picture: { local: 0.24, contrast: 1.95, black: 0.03, saturation: 1.28, faint: 1.7, warm: -0.13, tint: 0.05, glow: 0.07,
     /* Less sharpening and grain: on distant windows they turn shimmer into sparkles. */ crisp: 0.55, grain: 0.25, blots: 0.3, reflections: SETTINGS.reflections, motionBlur: SETTINGS.motionBlur },
   hour: ARENA.hour, ...ARENA.weather, wet: 1,
-  /* The nearest street lamps are lights, all others are baked. Each light is paid for in every pixel: 28 cost a tenth of the frames. */ lamps: { street: 20, shadowed: 12, baked: true },
+  /* The nearest street lamps are lights, all others are baked. Each light is paid for in every pixel: 28 cost a tenth of the frames. */ /* ?lamps=0, 1 or 2 tries a mode without saving it. */ lamps: { ...(LAMPS[Number(new URLSearchParams(location.search).get("lamps") ?? SETTINGS.lamps)] ?? LAMPS[1])[1] },
   hybrid: { renderScale: innerWidth * innerHeight * devicePixelRatio ** 2 / 4 > 1600 * 900 * 1.02 ? 1 / 3 : innerWidth * devicePixelRatio > 1400 ? 0.5 : 0.5833, upscaler: "auto" },
 };
 
