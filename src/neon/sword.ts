@@ -40,9 +40,9 @@ export const SWORD_IDLE = { pose: key([0.133, -0.028, -0.16], [16, -76, -90]), f
 export const SWORD_READY = { walk: key([-0.06, -0.1, -0.27], [22, 84, 50]), run: key([-0.05, -0.095, -0.28], [18, 90, 50]) };
 /** The three cuts: from, to, and how much further forward the blade leans halfway (degrees). */
 export const SWORD_CUTS = [
-  { from: key([0.164, -0.031, -0.28], [-18, 48, 0]), to: key([-0.039, -0.37, -0.312], [52, -118, 0]), bow: -2 },
-  { from: key([-0.039, -0.187, -0.296], [30, -115, 0]), to: key([0.156, -0.26, -0.305], [14, 52, 0]), bow: 20 },
-  { from: key([0.187, -0.101, -0.28], [2, 100, 0]), to: key([-0.078, -0.315, -0.312], [12, -102, 0]), bow: 39 },
+  { from: key([0.164, -0.031, -0.28], [-18, 48, 0]), to: key([-0.039, -0.37, -0.312], [52, -118, 0]), bow: -2, twist: 0, sweep: 0 },
+  { from: key([-0.039, -0.187, -0.296], [30, -115, 0]), to: key([0.156, -0.26, -0.305], [14, 52, 0]), bow: 20, twist: 25, sweep: 0 },
+  { from: key([0.187, -0.101, -0.28], [2, 100, 0]), to: key([-0.078, -0.315, -0.312], [12, -102, 0]), bow: 39, twist: -25, sweep: 0 },
 ];
 /** Gathering: drawn back up to the right (between hasso and waki-gamae, so that the blade stays in sight); and where the release ends. */
 export const SWORD_CHARGE = { pose: key([0.135, -0.14, -0.19], [22, 48, 0]), end: key([-0.135, -0.19, -0.255], [44, -106, 0]), bow: 12 };
@@ -71,12 +71,12 @@ function square(f: Frame) { f.b.normalize(); f.e.addScaledVector(f.b, -f.e.dot(f
 function blend(a: Frame, b: Frame, t: number, out: Frame) { out.at.lerpVectors(a.at, b.at, t); out.b.lerpVectors(a.b, b.b, t).normalize(); out.e.lerpVectors(a.e, b.e, t); return square(out); }
 const copy = (a: Frame, out: Frame) => { out.at.copy(a.at); out.b.copy(a.b); out.e.copy(a.e); return out; };
 const swingA = frame(), swingB = frame(), flickF = frame();
-type Cut = { from: BladeKey; to: BladeKey; bow: number };
+type Cut = { from: BladeKey; to: BladeKey; bow: number; /** Degrees added halfway: the edge turned, and the blade swept right. */ twist?: number; sweep?: number };
 const RELEASE: Cut = { get from() { return SWORD_CHARGE.pose; }, get to() { return SWORD_CHARGE.end; }, get bow() { return SWORD_CHARGE.bow; } };
 const cutOf = (index: number) => (index === 3 ? RELEASE : SWORD_CUTS[index]);
 /** The blade `x` (0 to 1) of the way through a swing; its edge leads the way it goes. */
 function swung(K: Cut, x: number, out: Frame) {
-  const put = (s: number, f: Frame) => { const a = K.from.rot, b = K.to.rot, lift = Math.sin(Math.PI * clamp01(s)); aim(a.x + (b.x - a.x) * s + K.bow * lift, a.y + (b.y - a.y) * s, a.z + (b.z - a.z) * s, f); f.at.lerpVectors(K.from.at, K.to.at, s); f.at.z -= 0.08 * lift; };
+  const put = (s: number, f: Frame) => { const a = K.from.rot, b = K.to.rot, lift = Math.sin(Math.PI * clamp01(s)); aim(a.x + (b.x - a.x) * s + K.bow * lift, a.y + (b.y - a.y) * s + (K.sweep ?? 0) * lift, a.z + (b.z - a.z) * s + (K.twist ?? 0) * lift, f); f.at.lerpVectors(K.from.at, K.to.at, s); f.at.z -= 0.08 * lift; };
   put(x, out); put(x - 0.06, swingA); put(x + 0.06, swingB); out.e.copy(swingB.b).sub(swingA.b); return square(out);
 }
 
@@ -110,7 +110,7 @@ const cooled = (a: Act) => swingEnd(a.index) + (a.index === 3 ? SWORD_TIMING.rel
 function cut() {
   SWORD.frozen = false; inspecting = 0;
   if (act && act.t < cooled(act)) { act.queued = true; return; }
-  if (act && act.index < 3) combo = (act.index + 1) % 3; else if (sinceCut > SWORD_TIMING.combo) combo = 0;
+  /* The next in the combo: after a cut still going, or one just settled within the combo window; after a pause, the first again. */ if (act && act.index < 3) combo = (act.index + 1) % 3; else if (sinceCut > SWORD_TIMING.combo || (act && act.index === 3)) combo = 0; else if (!act) combo = (combo + 1) % 3;
   act = start(combo);
 }
 function release(power: number) { SWORD.frozen = false; inspecting = 0; act = start(3, power); combo = 0; sinceCut = 9; }

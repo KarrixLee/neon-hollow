@@ -8,7 +8,7 @@ import { BLUR, GRADE, REFLECT } from "../picture.ts";
 import { world } from "../material.ts";
 import { STUDIO, BRACE, CARD_BACK, CARD_CATCH, CARD_CHEST, CARD_COCK, CARD_FOLLOW, CARD_SWEEP, CARD_FANNED, CARD_THROW, CARD_TOSS, CARD_TWIRL, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, fingerLayer, type Fingers } from "./hands.ts";
 import type { Idle } from "./idle.ts";
-import { ARROW_DRAW, ARROW_DRAW_FLAT, ARROW_FIT, ARROW_NOCK, ARROW_NOCK_FLAT, BOW, BOW_CARRY, BOW_GRIP, BOW_HOLD, BOW_HOLD_FLAT, BOW_RELEASE, BOW_RELEASE_FLAT, BOW_STATE } from "./bow.ts";
+import { ARROW_DRAW, ARROW_DRAW_FLAT, ARROW_FIT, ARROW_NOCK, ARROW_NOCK_FLAT, BOW, BOW_CARRY, BOW_GRIP, BOW_HOLD, BOW_HOLD_FLAT, BOW_RELEASE, BOW_RELEASE_FLAT, BOW_STATE, BOW_TURN } from "./bow.ts";
 import { BURST, CARD, CARD_FAN, CARD_GRAB, CARD_KEYS, CARD_MOTION, FLOURISH, flourishMarks, throwRelease, throwSeconds } from "./cards.ts";
 import { SPELL } from "./fx.ts";
 import { SWORD, SWORD_CHARGE, SWORD_CUTS, SWORD_FEEL, SWORD_GLASS, SWORD_GRIP, SWORD_IDLE, SWORD_READY, SWORD_TIMING } from "./sword.ts";
@@ -64,6 +64,9 @@ export const POSES: [name: string, title: string, pose: Pose, fields: Field[]][]
     ROT, ["at", "Right wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.1, 0.005], [-0.6, 0, 0.005]], XYZ],
     ["ball", "Where the shaft sits in the hand", [[0, 1, 0.01], [0, 1, 0.01], [-0.02, 0.08, 0.005]], ["Wrist→palm", "→Fingertips", "Off palm"]],
     ...FINGERS, ["knead", "Fingers moving: amount", [0, 3, 0.01]], ["kneadSpeed", "Fingers moving: speed", [0, 3, 0.01]], ...DIRECTION]],
+  ["bowTurn", "Rain bow: turn the bow (start here)", BOW_TURN as unknown as Pose, [
+    ["cant", "Aiming: top of the bow to the right (degrees)", [-90, 90, 1]], ["turn", "Aiming: turn its face to you or away (degrees)", [-90, 90, 1]], ["lean", "Aiming: top toward you or away (degrees)", [-45, 45, 1]],
+    ["flatRoll", "Flat quick shot: lay it over (degrees, minus = clockwise)", [-110, 110, 1]], ["carryCant", "Carried, walking: lean (degrees)", [-110, 90, 1]], ["runCant", "Carried, running: lean (degrees; -80 flat across)", [-110, 90, 1]]]],
   ["bowShape", "Rain bow: shape and timing", BOW as unknown as Pose, [
     ["form", "Bow forms and hands come up (s)", [0.05, 0.8, 0.01]], ["quick", "A tap's short draw (s)", [0.05, 0.6, 0.01]], ["tapDraw", "A tap draws this far", [0, 1, 0.01]], ["stay", "Stays up after loosing (s)", [0, 1.5, 0.01]], ["dissolve", "Goes back into rain (s)", [0.05, 1, 0.01]],
     ["length", "Bow length (m)", [0.3, 1, 0.01]], ["thickness", "Bow thickness", [0.4, 2.5, 0.05]], ["turn", "Turned to show its curve (degrees)", [0, 80, 1]], ["lean", "Leans to the mark (degrees)", [-30, 30, 1]],
@@ -112,7 +115,7 @@ POSES.push(
   sword("swordGrip", "Spirit Blade: grip and blade", SWORD_GRIP, [["reverse", "Reverse grip (1 yes, 0 no)", [0, 1, 1]], ["angle", "Blade's angle in the fist (degrees)", [-180, 180, 1], ["Tilt", "Turn", "Roll"]], ["palm", "Handle in the hand", [[0, 1.3, 0.01], [-0.1, 0.1, 0.002], [0, 1, 0.01]], ["Wrist→palm", "Off palm", "(unused)"]], ["hold", "Right fist below the guard (m)", [0.03, 0.2, 0.002]], ["gap", "Left fist below the right (m)", [0.06, 0.2, 0.005]], ["length", "Blade length (m)", [0.4, 1, 0.01]], ["width", "Blade width", [0.5, 2, 0.05]], ["hue", "Colour (hue)", [0, 60, 1]], ...FINGERS]),
   sword("swordIdle", "Spirit Blade: idle and the left hand", SWORD_IDLE, [...BLADE("pose", "Standing"), ["from", "Glide from (share of blade)", [0, 1, 0.01]], ["to", "Glide to", [0, 1, 0.01]], ["off", "Fingers off the flat (m)", [0, 0.08, 0.002]], ["out", "Glide out (s)", [0.5, 8, 0.1]], ["back", "Way back (s)", [0.3, 5, 0.1]], ["rest", "On the grip (s)", [0, 5, 0.1]], ["turn", "Wrist turn (degrees)", [-180, 180, 1]], ...BLADE("flick", "Chiburi flick to"), ["flickFor", "Chiburi (s)", [0.4, 3, 0.05]], ["curl", "Gliding hand: fingers", CURL, ["Index", "Middle", "Ring", "Pinky"]], ["thumb", "Gliding hand: thumb", [0, 1.4, 0.01]]]),
   sword("swordReady", "Spirit Blade: ready (walking, running)", SWORD_READY, [...BLADE("walk", "Walking"), ...BLADE("run", "Running")]),
-  ...SWORD_CUTS.map((c, i) => sword(`swordCut${i + 1}`, `Spirit Blade: cut ${i + 1} (${["kesa-giri", "kiri-age", "yoko-giri"][i]})`, c, [...BLADE("from", "Start"), ...BLADE("to", "End"), ["bow", "Leans forward halfway (degrees)", [-90, 120, 1]]])),
+  ...SWORD_CUTS.map((c, i) => sword(`swordCut${i + 1}`, `Spirit Blade: cut ${i + 1} (${["kesa-giri", "kiri-age", "yoko-giri"][i]})`, c, [...BLADE("from", "Start"), ...BLADE("to", "End"), ["bow", "Leans forward halfway (degrees)", [-90, 120, 1]], ["twist", "Edge turned halfway (degrees)", [-120, 120, 1]], ["sweep", "Swept right halfway (degrees)", [-120, 120, 1]]])),
   sword("swordCharge", "Spirit Blade: charge stance and release", SWORD_CHARGE, [...BLADE("pose", "Charge"), ...BLADE("end", "Release ends"), ["bow", "Release leans forward halfway (degrees)", [-90, 120, 1]]]),
   sword("swordTiming", "Spirit Blade: timing", SWORD_TIMING, [["swing", "Swing speed: seconds a swing takes", [0.03, 0.2, 0.005]], ["cooldown", "Cooldown between cuts (s)", [0.1, 0.8, 0.01]], ["windup", "Wind-up (s)", [0.01, 0.3, 0.005]], ["beat", "Beat held before the swing (s)", [0, 0.2, 0.005]], ["follow", "Recoil (s)", [0.02, 0.6, 0.01]], ["settle", "Way back (s)", [0.05, 1, 0.01]], ["combo", "Combo waits (s)", [0.2, 2, 0.05]], ["release", "Release swing (s)", [0.03, 0.2, 0.005]], ["releaseHold", "Release hold (s)", [0, 1, 0.01]], ["trail", "Smear fades (s)", [0.03, 0.6, 0.01]], ["lunge", "Lunge on a hit (m)", [0, 3, 0.1]]]),
   sword("swordFeel", "Spirit Blade: impact", SWORD_FEEL, [["hitStop", "Hit-stop (s)", [0, 0.2, 0.005]], ["nudge", "Camera nudge (degrees)", [0, 8, 0.1]], ["smear", "Smear width", [0.2, 1.4, 0.05]], ["warp", "Warped air", [0, 3, 0.05]], ["air", "Warped air lasts (s)", [0.05, 2, 0.01]]]),
@@ -122,7 +125,7 @@ POSES.push(
 const posed = (key: string, what: string): Field[] => [[key + ".at", what + ": wrist (m)", [[-0.4, 0.4, 0.005], [-0.4, 0.15, 0.005], [-0.7, 0, 0.005]], XYZ], [key + ".F", what + ": fingers point", UNIT, XYZ], [key + ".P", what + ": palm faces", UNIT, XYZ], [key + ".curl", what + ": fingers", CURL, ["Index curl", "Middle curl", "Ring curl", "Pinky curl"]]];
 POSES.push(
   ["spearTwirl", "Rain bow: twirl (F)", TWIRL as unknown as Pose, [
-    ["spins", "Turns in the right hand", [0, 6, 1]], ["rev", "Seconds a turn", [0.15, 1.2, 0.01]], ["left", "Pass to the left hand (0 no, 1 yes)", [0, 1, 1]], ["plane", "Wheel turned to face the eye (degrees)", [0, 90, 1]], ["lean", "Wheel leans (degrees)", [-60, 60, 1]], ["bow", "Bow length in the twirl (m)", [0.2, 0.9, 0.01]], ["close", "Bow closer to the eye (m)", [-0.15, 0.3, 0.005]],
+    ["spins", "Turns in the right hand", [0, 6, 1]], ["rev", "Seconds a turn", [0.15, 1.2, 0.01]], ["left", "Pass to the left hand (0 no, 1 yes)", [0, 1, 1]], ["plane", "Wheel turned to face the eye (degrees)", [0, 90, 1]], ["lean", "Wheel leans (degrees)", [-60, 60, 1]], ["bow", "Bow length in the twirl (m)", [0.2, 0.9, 0.01]], ["close", "Bow closer to the eye (m)", [-0.15, 0.3, 0.005]], ["show", "Bow turned from facing you (degrees)", [-90, 90, 1]],
     ["form", "Rise and form (s)", [0.05, 1, 0.01]], ["settle", "Stop, flick and hold (s)", [0.05, 1.5, 0.01]], ["out", "Let go (s)", [0.05, 1, 0.01]], ["flick", "Tip flick (degrees)", [0, 60, 1]], ["wrist", "Wrist rolling", [0, 2, 0.05]], ["fingers", "Fingers opening and passing it", [0, 2, 0.05]],
     ["drops", "Drops flung off", [0, 3, 0.05]], ["trail", "Ribbon trail", [0, 3, 0.05]], ["min", "Seconds between, by itself: least", [1, 30, 0.5]], ["max", "Seconds between: most", [1, 60, 0.5]],
     ...posed("spin", "Right hand spinning"), ...posed("pass", "Right hand at the pass"), ...posed("catch", "Left hand")]],
@@ -246,8 +249,8 @@ export function tune(town: Town) {
     const idle = IDLES[pname], bowed = pname.startsWith("bow") || pname.startsWith("arrow");
     if (bowed) {
       // The bow held at a moment of the draw.
-      for (const [label, draw, after] of [["Off", -1, -1], ["Nock", 0, -1], ["Half draw", 0.5, -1], ["Full draw", 1, -1], ["Release", -1, 0.06]] as const) {
-        const state = label === "Off" ? "" : "hold", b = button(label, () => { if (state) SPELL.current = 1; CARD.scrub = CARD.moment = -1; hold(state, b); BOW_STATE.freeze = draw; BOW_STATE.freezeLoose = after; /* A flat section shows the flat shot. */ BOW_STATE.flat = BOW_STATE.flatWant = state && pname.endsWith("Flat") ? 1 : 0; if (!state) { BOW_STATE.up = 0; BOW_STATE.loose = 9; } });
+      for (const [label, draw, after] of [["Off", -1, -1], ["Nock", 0, -1], ["Half draw", 0.5, -1], ["Full draw", 1, -1], ["Release", -1, 0.06], ["Flat full draw", 1, -1]] as const) {
+        const state = label === "Off" ? "" : "hold", b = button(label, () => { if (state) SPELL.current = 1; CARD.scrub = CARD.moment = -1; hold(state, b); BOW_STATE.freeze = draw; BOW_STATE.freezeLoose = after; /* A flat section shows the flat shot. */ BOW_STATE.flat = BOW_STATE.flatWant = state && (pname.endsWith("Flat") || label.startsWith("Flat")) ? 1 : 0; if (!state) { BOW_STATE.up = 0; BOW_STATE.loose = 9; } });
         b.dataset.state = state; holds.push(b); row.append(b);
       }
     } else if (idle) {

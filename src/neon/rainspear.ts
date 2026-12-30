@@ -668,10 +668,11 @@ export async function rainSpear(town: Town): Promise<System> {
       // In the twirl the limbs sweep round in the wheel's plane, so that the bow's curve is seen as it goes.
       camInv.copy(camQ).invert();
       stand.y.copy(twirl.axis).applyQuaternion(camInv); normal.crossVectors(twirl.ahead, twirl.rise).applyQuaternion(camInv);
-      /* The string on the side toward the eye all the way round, turned three quarters to it so the curve still shows. */
-      stand.z.crossVectors(normal, stand.y).normalize(); local.copy(twirl.grip).applyMatrix4(camera.matrixWorldInverse).negate().normalize();
-      if (stand.z.dot(local) < 0) stand.z.negate(); stand.z.addScaledVector(local, 1.2); stand.z.addScaledVector(stand.y, -stand.z.dot(stand.y)).normalize(); stand.x.crossVectors(stand.y, stand.z).normalize();
+      /* The string toward the eye all the way round (never flipping), turned a little about the limbs so the curve still shows. */
+      local.copy(twirl.grip).applyMatrix4(camera.matrixWorldInverse).negate().normalize(); stand.z.copy(local).addScaledVector(stand.y, -local.dot(stand.y));
+      if (stand.z.lengthSq() < 1e-4) stand.z.crossVectors(normal, stand.y); stand.z.normalize().applyAxisAngle(stand.y, TWIRL.show * Math.PI / 180); stand.x.crossVectors(stand.y, stand.z).normalize();
       inTwirl.setFromRotationMatrix(basis.makeBasis(stand.x, stand.y, stand.z));
+      /* Before the wheel turns and once it has stopped, the bow is held as it is carried: no turn back at the end. */ inTwirl.slerp(inFist, 1 - twirl.wheel);
       stand.origin.lerp(local.copy(twirl.grip).applyMatrix4(camera.matrixWorldInverse), w); inFist.slerp(inTwirl, w); size += (twirl.length / BOW.length - 1) * w;
     }
     stand.x.set(1, 0, 0).applyQuaternion(inFist); stand.y.set(0, 1, 0).applyQuaternion(inFist); stand.z.set(0, 0, 1).applyQuaternion(inFist);

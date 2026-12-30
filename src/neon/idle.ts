@@ -14,7 +14,7 @@ const pose = (at: THREE.Vector3, F: THREE.Vector3, P: THREE.Vector3, curl: numbe
  *  the pass, the left hand taking it. What is twirled is the rain bow: `bow` its length there (m), `close` how far toward the eye
  *  the spinning, passing and catching hands are brought from their places (m). */
 export const TWIRL = {
-  form: 0.24, rev: 0.4, spins: 2, left: 1, settle: 0.5, out: 0.3, plane: 56, lean: 6, bow: 0.42, close: 0.14, flick: 22, wrist: 1, fingers: 1, drops: 1, trail: 1, min: 6, max: 10,
+  form: 0.24, rev: 0.4, spins: 2, left: 1, settle: 0.5, out: 0.3, plane: 56, lean: 6, bow: 0.42, close: 0.14, /** Degrees the twirling bow is turned about its limbs from facing the eye, so its curve shows. */ show: 35, flick: 22, wrist: 1, fingers: 1, drops: 1, trail: 1, min: 6, max: 10,
   spin: pose(v(0.18, -0.11, -0.6), v(-0.3, 0.55, -0.78), v(-0.95, 0.05, 0.3), [0.55, 0.65, 0.8, 0.95], 0.12, 0.35, 0.4),
   pass: pose(v(0.075, -0.125, -0.59), v(-0.75, 0.4, -0.55), v(-0.35, 0.2, 0.9), [0.3, 0.4, 0.55, 0.7], 0.06, 0.25, 0.25),
   catch: pose(v(-0.07, -0.14, -0.57), v(0.4, 0.55, -0.73), v(0.92, 0.05, 0.4), [0.65, 0.75, 0.9, 1.05], 0.08, 0.4, 0.4),

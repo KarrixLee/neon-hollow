@@ -16,9 +16,18 @@ export const BOW = {
   length: 0.45, thickness: 1, brace: 0.12, bend: 0.8, turn: 28, lean: 0, rest: 0.048,
   arrow: 0.44, arrowThick: 0.55, tremble: 1,
   twang: 1, twangTime: 0.15, snap: 0.05, kick: 0.035, /** The jolt of a quick shot (degrees, shake), just a little; and of a fully charged release. */ recoil: 1.2, shake: 0.12, recoilFull: 4, shakeFull: 0.45, /** The flat quick shot kicks this much harder than the others. */ flatKick: 1.6, drips: 1,
-  /** Carried while the spell is in hand: the bow's lean (degrees, top to the right) and how fast it comes up to aim and goes down again (s). */ /** The left hand pushes the bow out, away from the eye, as the string is drawn (m at the full): just a little. */ push: 0.025, carryCant: 34, /** Running, it is carried flat across (degrees, top to the left). */ runCant: -78, raise: 0.12, lower: 0.35,
+  /** Carried while the spell is in hand: the bow's lean (degrees, top to the right) and how fast it comes up to aim and goes down again (s). */ /** The left hand pushes the bow out, away from the eye, as the string is drawn (m at the full): just a little. */ push: 0.025, carryCant: 34, /** Running, it is carried flat across (degrees, top to the left). */ runCant: 90, raise: 0.12, lower: 0.35,
   /** Every third shot is loosed with the bow laid flat: how far it turns (degrees; minus is clockwise, top to the right), how much closer the hands come (share of their distance), and how fast it turns (s). */ flatRoll: -80, flatNear: 0.8, flatTurn: 0.1,
   /** Seconds after a shot before the next may be drawn or loosed. */ gap: 0.5, /** And after the flat quick shot, a longer one. */ flatGap: 1.6, /** A press shorter than this (s) is a quick shot: those go upright, upright, flat; a charged shot is always upright. */ tap: 0.3,
+};
+/** The bow's angles in one place, for the tuning panel: each reads and writes the value where it lives. */
+export const BOW_TURN = {
+  get cant() { return BOW_GRIP.cant; }, set cant(x: number) { BOW_GRIP.cant = x; },
+  get turn() { return BOW.turn; }, set turn(x: number) { BOW.turn = x; },
+  get lean() { return BOW.lean; }, set lean(x: number) { BOW.lean = x; },
+  get flatRoll() { return BOW.flatRoll; }, set flatRoll(x: number) { BOW.flatRoll = x; },
+  get carryCant() { return BOW.carryCant; }, set carryCant(x: number) { BOW.carryCant = x; },
+  get runCant() { return BOW.runCant; }, set runCant(x: number) { BOW.runCant = x; },
 };
 /** Where the left fist carries the bow when not drawing (camera space, m). */
 export const BOW_CARRY = { at: v(-0.17, -0.2, -0.34), /** Running: held across, flat, like the blade. */ run: v(-0.1, -0.21, -0.3), /** Walking: how far it swings up and down with the stride (m). */ swing: 0.03 };
@@ -68,12 +77,13 @@ const gapNow = () => (BOW_STATE.lastFlat ? Math.max(BOW.gap, BOW.flatGap) : BOW.
  *  is kept and loosed after it, with a draw and a release of its own; never two at once, never one unseen. */
 export function bowCast(power: number) {
   const S = BOW_STATE;
+  /* After the flat shot the arm rests its full gap: presses then are let go, so the next burst starts clean. */ if (S.lastFlat && S.since < BOW.flatGap) return;
   if (S.pending) { S.queued = Math.max(S.queued, power); return; }
   begin(power, S.held);
 }
 function begin(power: number, held: number) {
   const S = BOW_STATE, quick = held < BOW.tap;
-  /* A burst of quick shots counts from its start: after a pause it begins upright again. */ if (S.since > 1.4) S.taps = 0;
+  /* A burst of quick shots counts from its start: after a pause it begins upright again. */ if (S.since > 1.4 || S.lastFlat) S.taps = 0;
   /* Quick shots: upright, upright, flat. A charged one is upright. */ if (quick) { S.flatWant = S.taps % 3 === 2 ? 1 : 0; S.taps++; } else S.flatWant = 0;
   S.pending = { wait: Math.max(BOW.quick - held, gapNow() - S.since, 0.06), power }; S.power = power;
 }
@@ -93,7 +103,7 @@ export function stepBow(dt: number, charge: number, mine: boolean, preview: stri
     /* Once the last release has been seen, the hand comes back to the string. */ if (S.loose > BOW.snap * 3) S.loose = 9;
     if (S.loose >= 9) S.draw += (Math.max(BOW.tapDraw, Math.pow(S.pending.power, 0.85)) - S.draw) * (1 - Math.exp(-dt * 25));
     S.pending.wait -= dt; if (S.pending.wait > 0 || S.loose < 9) return false;
-    S.pending = undefined; S.loose = 0; S.held = 0; S.shots++; S.lastFlat = S.flatWant > 0.5; S.since = 0;
+    S.pending = undefined; S.loose = 0; S.held = 0; S.shots++; S.lastFlat = S.flatWant > 0.5; S.since = 0; if (S.lastFlat) { S.queued = -1; S.taps = 0; }
     return true;
   }
   // 2. One kept from while the last waited: drawn and loosed after its gap.

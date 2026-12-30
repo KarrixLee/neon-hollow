@@ -265,8 +265,9 @@ export async function hands(scene: THREE.Scene): Promise<System> {
   let game: Game | undefined, cast = -9, clock = 0, holding = false, charge = 0, held = 0, fov0: number | undefined; const cup = new THREE.Vector3(), m3v = new THREE.Vector3(), rightAt = new THREE.Vector3(); let lastPower = 0, previewAt = 0, castSpell = 0;
   /** The flourish as the hands have it: how far through, and how much of it shows (it lets go over a moment when cut short). */ let flourishAt = 0, flourishing = 0;
   // Casting time: holding gathers the spell (full in CHARGE seconds); letting go casts it, as strong as it was gathered.
-  const press = () => { if (game && !game.paused && clock - cast > (SPELL.current === 3 ? 0.03 : 0.3)) holding = true; };
-  const release = () => { if (!holding) return; holding = false; const power = charge; lastPower = power; castSpell = SPELL.current; held = 0; charge = 0; FX.charge = 0; cast = clock; for (const f of FX.casts) f(power); };
+  /* A click that comes too soon after the last cast is kept, not lost: it starts the moment the hands are ready (and if already let go, casts as a tap). */ let early = false, earlyUp = false; const rested = () => clock - cast > (SPELL.current === 3 ? 0.03 : 0.3);
+  const press = () => { if (!game || game.paused) return; if (rested()) holding = true; else { early = true; earlyUp = false; } };
+  const release = () => { if (early && !holding) { earlyUp = true; return; } if (!holding) return; holding = false; const power = charge; lastPower = power; castSpell = SPELL.current; held = 0; charge = 0; FX.charge = 0; cast = clock; for (const f of FX.casts) f(power); };
   const fire = (power = 0) => { press(); if (holding) { charge = power; release(); } };
   /* For testing. */ (globalThis as any).NEON_CAST = fire; (globalThis as any).NEON_HOLD = (on: boolean) => on ? press() : release(); (globalThis as any).NEON_HANDS = { get clock() { return clock; }, get cast() { return cast; }, warp: WARP, GRAB, BRACE, PUSH, SPEAR_GRAB, CARD_GRAB, CARD_FANNED, CARD_THROW, CARD_COCK, CARD_FOLLOW, CARD_CHEST, CARD_SWEEP, CARD_TOSS, CARD_BACK, CARD_CATCH, CARD_TWIRL, PREVIEW, SPELL };
   addEventListener("mousedown", e => { if (e.button === 0 && document.pointerLockElement) press(); });
@@ -302,7 +303,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
     },
     update(dt: number, g: Game) {
       if (PREVIEW.state) { const now = performance.now() / 1000; dt = Math.min(0.05, now - (previewAt || now)); previewAt = now; if (PREVIEW.state === "charge") { charge = 1; cast = -9; } else if (PREVIEW.state === "push") { charge = 0; cast = clock + dt - 0.2; lastPower = 1; } else { charge = 0; cast = -9; } } else if (previewAt) { previewAt = 0; charge = 0; cast = -9; }
-      game = g; clock += dt; const t = clock; g.camera.updateMatrixWorld();
+      game = g; clock += dt; const t = clock; if (early && rested() && !g.paused) { early = false; holding = true; if (earlyUp) { earlyUp = false; release(); } } g.camera.updateMatrixWorld();
       const pad = navigator.getGamepads?.().find(p => p?.mapping === "standard"), rt = (pad?.buttons[7]?.value ?? 0) > 0.5; if (rt && !trigger) press(); if (!rt && trigger) release(); trigger = rt; const bump = (pad?.buttons[5]?.pressed ? 1 : 0) - (pad?.buttons[4]?.pressed ? 1 : 0); if (bump && !bumpers) choose(SPELL.current + bump); bumpers = bump; if (g.paused && holding) { holding = false; charge = 0; FX.charge = 0; }
       if (holding) { charge = Math.min(1, charge + dt / CHARGE); FX.charge = charge; }
       // While previewing, the hands need their own (unpaused) clock; pressing is not involved.
@@ -415,7 +416,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
           if (side < 0) {
             /* Carried at the side: swung up and down with the stride when walking, held flat across when running; then raised to aim. */
             if (side < 0) BOW_STATE.running = running;
-            const swung = BOW_CARRY.swing * walking * Math.sin(phase), roll = -(BOW.carryCant + (BOW.runCant - BOW.carryCant) * running - 11);
+            const swung = BOW_CARRY.swing * walking * Math.sin(phase), roll = -Math.max(-40, Math.min(30, BOW.carryCant + (BOW.runCant - BOW.carryCant) * running - 11)) /* the wrist turns only a little; the bow lies over in the fist */;
             toward({ ...BOW_HOLD, at: BOW_CARRY.at.clone().lerp(BOW_CARRY.run, running).add(gait).add(v(0, swung, 0)), rot: v(BOW_HOLD.rot.x + swung * 300, BOW_HOLD.rot.y, BOW_HOLD.rot.z + roll) }, bowUp);
             both(BOW_HOLD, BOW_HOLD_FLAT, bowUp * aim); /* The bow arm pushes out against the draw. */ at.z -= BOW.push * smooth(bowDraw) * bowUp * aim; const u = loose < 9 ? loose / 0.045 : 0; at.z -= BOW.kick * (u > 0 ? u * Math.exp(1 - u) : 0) * bowUp;
           } else {
