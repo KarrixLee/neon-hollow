@@ -826,7 +826,7 @@ export async function sakuraCards(town: Town): Promise<System> {
     },
     update(dt: number, g: Game) {
       // Real time for what is in the hand; `dt` is the world's.
-      const now = performance.now(), passed = Math.min(0.1, (now - before) / 1000); before = now;
+      const now = performance.now(), passed = Math.min(0.1, (now - before) / 1000) * FX.speed; before = now;
       const rd = g.paused && !PREVIEW.state && CARD.scrub < 0 ? 0 : passed; real += rd; since += rd; CARD.thrown = since;
       camera.updateMatrixWorld(); camera.getWorldQuaternion(camQ);
       const preview = PREVIEW.state === "charge" && SPELL.current === ME;

@@ -269,6 +269,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
   const press = () => { if (!game || game.paused) return; if (rested()) holding = true; else { early = true; earlyUp = false; } };
   const release = () => { if (early && !holding) { earlyUp = true; return; } if (!holding) return; holding = false; const power = charge; lastPower = power; castSpell = SPELL.current; held = 0; charge = 0; FX.charge = 0; cast = clock; for (const f of FX.casts) f(power); };
   const fire = (power = 0) => { press(); if (holding) { charge = power; release(); } };
+  /* The studio's loop, stopped: a charge it holds is dropped, not cast. */ (globalThis as any).NEON_DROP = () => { holding = early = false; charge = 0; FX.charge = 0; };
   /* For testing. */ (globalThis as any).NEON_CAST = fire; (globalThis as any).NEON_HOLD = (on: boolean) => on ? press() : release(); (globalThis as any).NEON_HANDS = { get clock() { return clock; }, get cast() { return cast; }, warp: WARP, GRAB, BRACE, PUSH, SPEAR_GRAB, CARD_GRAB, CARD_FANNED, CARD_THROW, CARD_COCK, CARD_FOLLOW, CARD_CHEST, CARD_SWEEP, CARD_TOSS, CARD_BACK, CARD_CATCH, CARD_TWIRL, PREVIEW, SPELL };
   addEventListener("mousedown", e => { if (e.button === 0 && document.pointerLockElement) press(); });
   addEventListener("mouseup", e => { if (e.button === 0) release(); });
@@ -302,7 +303,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       orb.visible = sparks.visible = false;
     },
     update(dt: number, g: Game) {
-      if (PREVIEW.state) { const now = performance.now() / 1000; dt = Math.min(0.05, now - (previewAt || now)); previewAt = now; if (PREVIEW.state === "charge") { charge = 1; cast = -9; } else if (PREVIEW.state === "push") { charge = 0; cast = clock + dt - 0.2; lastPower = 1; } else { charge = 0; cast = -9; } } else if (previewAt) { previewAt = 0; charge = 0; cast = -9; }
+      if (PREVIEW.state) { const now = performance.now() / 1000; dt = Math.min(0.05, now - (previewAt || now)) * FX.speed; previewAt = now; if (PREVIEW.state === "charge") { charge = 1; cast = -9; } else if (PREVIEW.state === "push") { charge = 0; cast = clock + dt - 0.2; lastPower = 1; } else { charge = 0; cast = -9; } } else if (previewAt) { previewAt = 0; charge = 0; cast = -9; }
       game = g; clock += dt; const t = clock; if (early && rested() && !g.paused) { early = false; holding = true; if (earlyUp) { earlyUp = false; release(); } } g.camera.updateMatrixWorld();
       const pad = navigator.getGamepads?.().find(p => p?.mapping === "standard"), rt = (pad?.buttons[7]?.value ?? 0) > 0.5; if (rt && !trigger) press(); if (!rt && trigger) release(); trigger = rt; const bump = (pad?.buttons[5]?.pressed ? 1 : 0) - (pad?.buttons[4]?.pressed ? 1 : 0); if (bump && !bumpers) choose(SPELL.current + bump); bumpers = bump; if (g.paused && holding) { holding = false; charge = 0; FX.charge = 0; }
       if (holding) { charge = Math.min(1, charge + dt / CHARGE); FX.charge = charge; }

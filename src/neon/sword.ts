@@ -115,6 +115,9 @@ function cut() {
 }
 function release(power: number) { SWORD.frozen = false; inspecting = 0; act = start(3, power); combo = 0; sinceCut = 9; }
 
+/** For the studio's loop: cut `index` (0 to 2) alone, from wherever the blade is; gives the seconds till it is back at rest. */
+export function swordPlay(index: number) { SWORD.preview = ""; SWORD.frozen = false; inspecting = 0; act = start(index); combo = index; sinceCut = 0; return cooled(act) + SWORD_TIMING.settle; }
+
 /** Moves the blade on by `dt` real seconds. `moving`, `running`: the gait, 0 to 1. */
 export function swordStep(dt: number, gait: { moving: number; running: number; swing: number; bounce: number }, charge: number) {
   const T = SWORD_TIMING, P = SWORD.preview, I = SWORD_IDLE, wipe = I.out + I.back + I.rest, cycle = wipe + I.flickFor;
@@ -808,7 +811,7 @@ export async function sword(town: Town): Promise<System> {
       glass.t = -1; glass.fell = false; glass.slowing = false; uFlash.value = 0; uCharge.value = 0; flash = 0; light.intensity = 0; full = false; tint = 0; heat.on = false;
     },
     update(dt: number, g: Game) {
-      const now = performance.now(), passed = Math.min(0.05, (now - before) / 1000); before = now;
+      const now = performance.now(), passed = Math.min(0.05, (now - before) / 1000) * FX.speed; before = now;
       const real = g.paused && !PREVIEW.state ? 0 : passed, mine = SPELL.current === ME; if (!mine) SWORD.shown = 0; const shown = SWORD.shown;
       camera.updateMatrixWorld(); palette(SWORD_GRIP.hue); light.color.copy(GLOW);
       const charge = mine ? SWORD.charge : 0, stance = mine ? SWORD.stance : 0, much = stance * charge;
