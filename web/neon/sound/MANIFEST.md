@@ -27,5 +27,54 @@ Which file is which, where it came from, and its licence. ElevenLabs files: made
 | Wall blast | wall-blast.ogg | ElevenLabs, generated for this game; generation `XeRBQqawJ0SoYpCp9qex` | ElevenLabs output, paid plan |
 | Combat music | music-combat.ogg | ElevenLabs, generated for this game; generation `SDblzoDeOJx22PdESrkg` | ElevenLabs output, paid plan |
 | Calm music | music-calm.ogg | ElevenLabs, generated for this game; generation `xL3nTZtqEr6w3fdHmnAO` | ElevenLabs output, paid plan |
+| Neon sign buzz (loop) | neon-buzz-loop.ogg | ElevenLabs, generated for this game; generation `ROcEnHQ2Ald87eGGRnLu` | ElevenLabs output, paid plan |
+| Distant thunder, short | thunder-1.ogg | ElevenLabs, generated for this game; generation `rVy03R3aMERNcm0N0ttN` | ElevenLabs output, paid plan |
+| Distant thunder, medium | thunder-2.ogg | ElevenLabs, generated for this game; generation `tmTNEn2iMAGvaHj7COlu` | ElevenLabs output, paid plan |
+| Distant thunder, long | thunder-3.ogg | ElevenLabs, generated for this game; generation `Wp9DN4A3WELzoaGvGwzk` | ElevenLabs output, paid plan |
+| Ghost appears | ghost-appear.ogg | ElevenLabs, generated for this game; generation `GO2HFikflPo3QW5MngrL` | ElevenLabs output, paid plan |
+| Ghost throws | ghost-cast.ogg | ElevenLabs, generated for this game; generation `5iU94Yh8WXQh7chKgvl2` | ElevenLabs output, paid plan |
+| Ghost's bolt strikes the player | ghost-hit.ogg | ElevenLabs, generated for this game; generation `GvmOrvPOGzqT167HwD1i` | ElevenLabs output, paid plan |
+| Ghost dissolves | ghost-die.ogg | ElevenLabs, generated for this game; generation `rP46upYeSO5fi7y13WqJ` | ElevenLabs output, paid plan |
+| Brute arrives | brute-appear.ogg | ElevenLabs, generated for this game; generation `SvhwOeSswY8agkD4XZMr` | ElevenLabs output, paid plan |
+| Brute's pole swing | brute-swing.ogg | ElevenLabs, generated for this game; generation `eppeC6Tebt2nt3SrYFzt` | ElevenLabs output, paid plan |
+| Brute's ground slam | brute-slam.ogg | ElevenLabs, generated for this game; generation `uDI8tWghsMPLyGr1ZC8s` | ElevenLabs output, paid plan |
+| Brute struck | brute-hit.ogg | ElevenLabs, generated for this game; generation `qaqwPde4z7xkPopPQOma` | ElevenLabs output, paid plan |
+| Brute collapses | brute-die.ogg | ElevenLabs, generated for this game; generation `5keQHTVLnICLQU2Ilw5G` | ElevenLabs output, paid plan |
+| Lightning gathering (loop) | arc-charge-loop.ogg | ElevenLabs, generated for this game; generation `cocrY5Aw96FgPi4WHqMH` | ElevenLabs output, paid plan |
+| Lightning discharge | arc-discharge.ogg | ElevenLabs, generated for this game; generation `ouvUVmiYGQAdiPsnj1ED` | ElevenLabs output, paid plan |
+| Lingering crackle | arc-crackle.ogg | ElevenLabs, generated for this game; generation `6b9OutdbcPNtQMkgVRVU` | ElevenLabs output, paid plan |
+| Rain bow drawn | bow-draw.ogg | ElevenLabs, generated for this game; generation `sVMvjN0p1qqdmcOa9lTf` | ElevenLabs output, paid plan |
+| Rain bow loosed | bow-release.ogg | ElevenLabs, generated for this game; generation `KXdcvmpZAiu0AwJNtABV` | ElevenLabs output, paid plan |
+| Rain spear lands | spear-impact.ogg | ElevenLabs, generated for this game; generation `p4dfeoTlkFAoeD4KhUKG` | ElevenLabs output, paid plan |
+| Water chains bind | spear-chains.ogg | ElevenLabs, generated for this game; generation `nxWqQcqQ7PWGwDOWZkgg` | ElevenLabs output, paid plan |
+| Cards fan open | card-fan.ogg | ElevenLabs, generated for this game; generation `1ye9a9VOTWxZ1P9v8szV` | ElevenLabs output, paid plan |
+| Card throw 1 | card-throw-1.ogg | ElevenLabs, generated for this game; generation `nKya07iqfP6GyunrVhSc` | ElevenLabs output, paid plan |
+| Card throw 2 | card-throw-2.ogg | ElevenLabs, generated for this game; generation `T6TRnGS1lwsRSSb2Oy3m` | ElevenLabs output, paid plan |
+| Card bursts | card-burst.ogg | ElevenLabs, generated for this game; generation `UBFCLB1kwgkmTsfSSCAY` | ElevenLabs output, paid plan |
+| Blade readied | blade-draw.ogg | ElevenLabs, generated for this game; generation `FcQPsZ5ICKdbWmrORLIS` | ElevenLabs output, paid plan |
+| Charged wave released | blade-wave.ogg | ElevenLabs, generated for this game; generation `PrkY5qXlh8SPRmCVQGOl` | ElevenLabs output, paid plan |
+| Footstep 1 | step-1.ogg | ElevenLabs, generated for this game; generation `3ukxOgbbQdFj6rvr06oD` | ElevenLabs output, paid plan |
+| Footstep 2 | step-2.ogg | ElevenLabs, generated for this game; generation `QkYVXDfpaQMk1uPCZsZG` | ElevenLabs output, paid plan |
+| Footstep 3 | step-3.ogg | ElevenLabs, generated for this game; generation `Eonh7kWX0kQx8dtkZ6op` | ElevenLabs output, paid plan |
+| Footstep 4 | step-4.ogg | ElevenLabs, generated for this game; generation `yx9upKebCzxOnNUpCVEY` | ElevenLabs output, paid plan |
+| Footstep 5 | step-5.ogg | ElevenLabs, generated for this game; generation `l5smgQeNQrgnE8jJRhdd` | ElevenLabs output, paid plan |
+| Footstep 6 | step-6.ogg | ElevenLabs, generated for this game; generation `YRhrdofkRSsIw28dRaCe` | ElevenLabs output, paid plan |
+| Landing 1 | land-1.ogg | ElevenLabs, generated for this game; generation `umABcBaRdhIixul25OKh` | ElevenLabs output, paid plan |
+| Landing 2 | land-2.ogg | ElevenLabs, generated for this game; generation `rNiVXB2Ke0UnV3RrUmsJ` | ElevenLabs output, paid plan |
+| Dash 1 | dash-1.ogg | ElevenLabs, generated for this game; generation `pV7hXxbvGgXcCRIyixBG` | ElevenLabs output, paid plan |
+| Dash 2 | dash-2.ogg | ElevenLabs, generated for this game; generation `VLDocRiQHAtTkn3O8wzF` | ElevenLabs output, paid plan |
+| Shop pane breaks | glass-shop.ogg | ElevenLabs, generated for this game; generation `9Wm6wkD5da5GXIMZH5fp` | ElevenLabs output, paid plan |
+| Small window breaks | glass-window.ogg | ElevenLabs, generated for this game; generation `y3TkRiwbTgtCHpcgTUg4` | ElevenLabs output, paid plan |
+| Lamp post crashes | lamp-crash.ogg | ElevenLabs, generated for this game; generation `2oKCAikoMMkQkFTgzRU7` | ElevenLabs output, paid plan |
+| Electric box bursts | box-burst.ogg | ElevenLabs, generated for this game; generation `ZM6NIfBwDJUf694xOICo` | ElevenLabs output, paid plan |
+| Wall blast, second | wall-blast-2.ogg | ElevenLabs, generated for this game; generation `4TGTDrdhO8weNKnWIkbM` | ElevenLabs output, paid plan |
+| Menu click | ui-click.ogg | ElevenLabs, generated for this game; generation `uLp51lQ8i75THLBOfAIZ` | ElevenLabs output, paid plan |
+| Menu hover | ui-hover.ogg | ElevenLabs, generated for this game; generation `xzmDMlnK6eDK6C2Ld8UX` | ElevenLabs output, paid plan |
+| Pause opens | ui-pause.ogg | ElevenLabs, generated for this game; generation `j1GYEvoabehuNFUGGbED` | ElevenLabs output, paid plan |
+| Enemy purged cue | ui-purged.ogg | ElevenLabs, generated for this game; generation `rq560KwzES56PlQ1eJFY` | ElevenLabs output, paid plan |
+| Heartbeat (loop) | heartbeat-loop.ogg | ElevenLabs, generated for this game; generation `GgFwhXrD1fwEhh46gxqr` | ElevenLabs output, paid plan |
+| Pause menu music | music-menu.ogg | ElevenLabs, generated for this game; generation `sVsxnbnfK1qCpvOLQfXu` | ElevenLabs output, paid plan |
+| Hulk entrance sting | sting-hulk.ogg | ElevenLabs, generated for this game; generation `4dS2ukoDhlnrbPSXbeeE` | ElevenLabs output, paid plan |
+| Wave cleared sting | sting-cleared.ogg | ElevenLabs, generated for this game; generation `0Lm2hFLyQ08Xaj4XYAbE` | ElevenLabs output, paid plan |
 | Explosion, low (cars) | explosion-low.ogg | Kenney, sci-fi-sounds, by way of patch (`kenney:sci-fi-sounds`); see CREDITS.md | CC0 1.0 |
 | Explosion, crunch (cars) | explosion-crunch.ogg | Kenney, sci-fi-sounds, by way of patch (`kenney:sci-fi-sounds`); see CREDITS.md | CC0 1.0 |

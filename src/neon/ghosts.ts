@@ -14,7 +14,7 @@ import { abs, attribute, dot, float, floor, fract, hash as hash0, mix, normalVie
 import type { Town } from "../town.ts";
 import { Effects, rand } from "./effects.ts";
 import { FX, TARGETS, afflict, hurt, type Target } from "./fx.ts";
-import { mixer } from "./sound.ts";
+import { mixer, play } from "./sound.ts";
 import { noise } from "./effects.ts";
 import { ARENA } from "./arena.ts";
 import { WARP } from "../picture.ts";
@@ -330,6 +330,9 @@ export async function ghosts(town: Town): Promise<System> {
   const sound = (kind: "appear" | "cast" | "throw" | "hit" | "die" | "dash" | "fizz" | "graze" | "splat" | "lob" | "fade", at: THREE.Vector3) => {
     if (!ready() || !audio) return;
     const a = audio, now = a.currentTime, near = 1 / (1 + at.distanceTo(camera.position) / 9);
+    // The big moments are recordings; the rest, and these till they are loaded, are made here.
+    const rec = ({ appear: ["ghost-appear", 0.5], throw: ["ghost-cast", 0.45], hit: ["ghost-hit", 0.65], die: ["ghost-die", 0.6] } as Partial<Record<typeof kind, [string, number]>>)[kind];
+    if (rec && play(rec[0], { gain: rec[1] * Math.min(1, 0.15 + near) })) return;
     const [len, from, to, vol, noisy] = ({ appear: [0.5, 2400, 500, 0.12, 1], cast: [WINDUP, 110, 1300, 0.16, 0], throw: [0.22, 1900, 120, 0.26, 0], dash: [0.2, 6500, 450, 0.34, 1], fizz: [0.18, 4200, 1500, 0.16, 1], graze: [0.3, 700, 5200, 0.22, 1], splat: [0.6, 900, 110, 0.4, 1], lob: [0.5, 220, 70, 0.14, 0], fade: [0.5, 300, 2600, 0.14, 1], hit: [0.6, 130, 40, 0.5, 0], die: [0.7, 3200, 180, 0.3, 1] } as const)[kind];
     const gain = a.createGain(), filter = a.createBiquadFilter(); gain.connect(mixer()!.sfx); filter.connect(gain);
     gain.gain.setValueAtTime(0.001, now); gain.gain.exponentialRampToValueAtTime(vol * near, now + (kind === "cast" ? len * 0.9 : 0.02)); gain.gain.exponentialRampToValueAtTime(0.001, now + len);

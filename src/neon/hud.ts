@@ -5,6 +5,7 @@ import * as THREE from "three/webgpu";
 import type { Town } from "../town.ts";
 import { AFFLICT, FX, HURT, SPELL, TARGETS, type Target } from "./fx.ts";
 import type { System } from "./game.ts";
+import { purged as purgedSound } from "./sound.ts";
 
 // One entry a spell, in SPELL.current's order: a new spell needs only a line here (its colour, and a 24x24 line icon).
 const SPELLS = [
@@ -162,7 +163,7 @@ export async function hud(town: Town): Promise<System> {
       }
       for (const t of seen) if (!t.alive) {
         seen.delete(t);
-        if (now - (hitAt.get(t) ?? -1e9) < 1500) { purged++; dead.animate([{ transform: "scale(1.9)", opacity: 0.2 }, { transform: "scale(1)", opacity: 1 }], { duration: 320, easing: "steps(5, jump-none)" }); }
+        if (now - (hitAt.get(t) ?? -1e9) < 1500) { purged++; purgedSound(); dead.animate([{ transform: "scale(1.9)", opacity: 0.2 }, { transform: "scale(1)", opacity: 1 }], { duration: 320, easing: "steps(5, jump-none)" }); }
       }
       write(alive, two(living)); write(dead, two(purged));
       if (was.get(threat) !== String(living > 0)) { was.set(threat, String(living > 0)); threat.classList.toggle("h-danger", living > 0); write(state, living ? "敵性反応 · HOSTILES" : "反応なし · CLEAR"); }

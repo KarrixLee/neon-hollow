@@ -10,7 +10,7 @@ import type { Town } from "../town.ts";
 import { rand } from "./effects.ts";
 import { FX, KNOCK, SOLIDS, SPELL, TARGETS, hit, hurt, impact, quake, type Target } from "./fx.ts";
 import { ARENA } from "./arena.ts";
-import { mixer, play, swordClank } from "./sound.ts";
+import { mixer, play, swordClank, hulkSting } from "./sound.ts";
 import { SWORD_FEEL, SWORD_HIT } from "./sword.ts";
 import type { Game, System } from "./game.ts";
 
@@ -559,6 +559,7 @@ export async function tanks(town: Town): Promise<System> {
       if (type === "noise") { const s = au.createBufferSource(); s.buffer = hiss; f.frequency.setValueAtTime(f0, start); f.frequency.exponentialRampToValueAtTime(f1, start + len); s.connect(f); s.start(start, Math.random()); s.stop(start + len); }
       else { const o = au.createOscillator(); o.type = type; f.frequency.value = 2600; o.frequency.setValueAtTime(f0, start); o.frequency.exponentialRampToValueAtTime(f1, start + len); o.connect(f); o.start(start); o.stop(start + len); }
     };
+    if (kind === "appear") hulkSting();
     const rec = RECORDED[kind];
     if (rec && play(rec[0], { gain: rec[1] * Math.min(1, 0.12 + near), pan: out.pan.value, solo: kind === "scrape" })) {
       // Under the heaviest, the low blow that was made for it.

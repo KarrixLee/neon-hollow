@@ -13,7 +13,7 @@ import { rand } from "./effects.ts";
 import { FX, INSPECT, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, TINT, type Fingers } from "./hands.ts";
-import { swordClank, swordGlass, swordHit, swordHum, swordSwish, ready as chime } from "./sound.ts";
+import { swordClank, swordGlass, swordHit, swordHum, swordSwish, ready as chime, play } from "./sound.ts";
 
 type N = any;
 const ME = 3; SPELL.count = Math.max(SPELL.count, 4);
@@ -514,6 +514,7 @@ export async function sword(town: Town): Promise<System> {
     FX.kick.yaw = way[0] * n * 0.6; FX.kick.pitch = way[1] * n * 0.6; FX.kick.age = 0; FX.tip.roll = way[2] * n; FX.tip.age = 0;
     FX.punch.fov = index === 3 ? 7 : 2.6; FX.punch.age = 0;
   };
+  let taken = false;
   events.flick = () => { if (SPELL.current === ME && !SWORD.preview) swordSwish(1); };
 
   events.strike = index => {
@@ -819,7 +820,9 @@ export async function sword(town: Town): Promise<System> {
     },
     update(dt: number, g: Game) {
       const now = performance.now(), passed = Math.min(0.05, (now - before) / 1000) * FX.speed; before = now;
-      const real = g.paused && !PREVIEW.state ? 0 : passed, mine = SPELL.current === ME; if (!mine) SWORD.shown = 0; const shown = SWORD.shown;
+      const real = g.paused && !PREVIEW.state ? 0 : passed, mine = SPELL.current === ME; if (!mine) SWORD.shown = 0;
+      // Taken up: the blade is heard leaving its sheath of light.
+      if (mine && !taken && !g.paused) play("blade-draw", { gain: 0.45 }); taken = mine; const shown = SWORD.shown;
       camera.updateMatrixWorld(); palette(SWORD_GRIP.hue); light.color.copy(GLOW);
       const charge = mine ? SWORD.charge : 0, stance = mine ? SWORD.stance : 0, much = stance * charge;
       uCharge.value = much; uFlash.value = (uFlash.value as number) > 0.002 ? (uFlash.value as number) * Math.exp(-real * 9) : 0;

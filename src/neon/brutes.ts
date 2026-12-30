@@ -11,7 +11,7 @@ import { abs, attribute, dot, float, floor, fract, hash as hash0, mix, normalVie
 import type { Town } from "../town.ts";
 import { rand } from "./effects.ts";
 import { FX, KNOCK, SOLIDS, TARGETS, hit, hurt, impact, type Target } from "./fx.ts";
-import { mixer } from "./sound.ts";
+import { mixer, play } from "./sound.ts";
 import { ARENA } from "./arena.ts";
 import type { Game, System } from "./game.ts";
 
@@ -260,6 +260,9 @@ export async function brutes(town: Town): Promise<System> {
       if (type === "noise") { const s = au.createBufferSource(); s.buffer = hiss; f.frequency.setValueAtTime(f0, start); f.frequency.exponentialRampToValueAtTime(f1, start + len); s.connect(f); s.start(start, Math.random()); s.stop(start + len); }
       else { const o = au.createOscillator(); o.type = type; f.frequency.value = 2200; o.frequency.setValueAtTime(f0, start); o.frequency.exponentialRampToValueAtTime(f1, start + len); o.connect(f); o.start(start); o.stop(start + len); }
     };
+    // The heavy moments are recordings; the rest, and these till they are loaded, are made here.
+    const rec = ({ appear: ["brute-appear", 0.65], whoosh: ["brute-swing", 0.65], ground: ["brute-slam", 0.85], struck: ["brute-hit", 0.7], die: ["brute-die", 0.75] } as Partial<Record<Kind, [string, number]>>)[kind];
+    if (rec && play(rec[0], { gain: rec[1] * Math.min(1, 0.15 + near), pan: out.pan.value })) return;
     if (kind === "step") { voice("sine", 85, 34, 0.22, 0.45); voice("noise", 500, 120, 0.1, 0.18); }
     else if (kind === "dash") { voice("sine", 120, 30, 0.3, 0.7); voice("noise", 5200, 300, 0.22, 0.35, 0.01, 0, "bandpass"); voice("square", 180, 45, 0.12, 0.12); }
     else if (kind === "appear") { voice("noise", 300, 3400, 0.6, 0.2, 0.4, 0, "bandpass"); voice("sawtooth", 40, 75, 0.7, 0.2, 0.35); }

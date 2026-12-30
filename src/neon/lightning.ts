@@ -13,7 +13,7 @@ import { Effects, noise, rand } from "./effects.ts";
 import { FX, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { APPEAR, BACK, BURST, IDLE_AT, KNUCKLE, ROLL, SNAP, SPARK_IDLE, TURN, sparkAt } from "./idle.ts";
-import { boom, crackle, hum, ready, swordGlass, wallBlast, warm, zap } from "./sound.ts";
+import { boom, boxBurst, crackle, hum, lampCrash, ready, swordGlass, wallBlast, warm, zap } from "./sound.ts";
 
 type N = any;
 const hash = hash0 as (x: N) => N;
@@ -154,7 +154,7 @@ export async function lightning(town: Town): Promise<System> {
       o.burn.value = 0.7; o.heat.value = 0.6;
     } else if (o.style === "electric") {
       // A short: a blue flash, a crack, lightning over it and sparks everywhere; then it burns a little.
-      flash(centre); hit(eye, centre, 0.6, 0.08, 22); void boom(eye.distanceTo(centre) + 20); zap(eye.distanceTo(centre), 1); fx.flash.position.copy(centre); fx.flash.intensity = 2600; fx.blast.position.copy(centre); fx.blast.intensity = 300;
+      flash(centre); hit(eye, centre, 0.6, 0.08, 22); boxBurst(eye.distanceTo(centre)); void boom(eye.distanceTo(centre) + 20, 0.45); zap(eye.distanceTo(centre), 1); fx.flash.position.copy(centre); fx.flash.intensity = 2600; fx.blast.position.copy(centre); fx.blast.intensity = 300;
       fx.spray(centre, 1, "core", 0); fx.spray(centre, 110, "spark", 11, 3); fx.spray(centre, 60, "neon", 9, 2.5); fx.spray(centre, 30, "shard", 6, 2); fx.spray(centre, 4, "fireball", 2, 1); fx.glitchAt(centre, 0.6); fx.blastFrom(centre);
       for (let k = 0; k < 8; k++) { const a = centre.clone().add(new THREE.Vector3(rand(-1.5, 1.5), rand(-0.6, 1.5), rand(-1.5, 1.5))); fx.bolt(centre, a, { width: 0.03, branches: 2, life: 0.12, delay: k * 0.06 }); }
       for (let k = 1; k <= 10; k++) soon.push({ at: clock + k * 0.25, f: () => { fx.spray(centre, 8, "spark", 3, 1); if (k % 3 === 0) { crackle(eye.distanceTo(centre)); fx.bolt(centre, centre.clone().add(new THREE.Vector3(rand(-0.6, 0.6), rand(-0.4, 0.6), rand(-0.6, 0.6))), { width: 0.02, branches: 1, life: 0.08 }); } } });
@@ -214,7 +214,7 @@ export async function lightning(town: Town): Promise<System> {
   function landed(o: Thing) {
     const eye = camera.position, along = new THREE.Vector3(o.tip.z, 0, -o.tip.x).multiplyScalar(-1), foot = o.at.clone().add(o.shove), ground = net.height(foot.x, foot.z);
     const head = foot.clone().addScaledVector(along, o.tall * 0.9).setY(ground + 0.2), big = Math.min(1, o.tall / 7);
-    hit(eye, head, 0.3 + 0.4 * big, 0.04, 18); void boom(eye.distanceTo(head) + 30 - 15 * big);
+    hit(eye, head, 0.3 + 0.4 * big, 0.04, 18); lampCrash(eye.distanceTo(head)); void boom(eye.distanceTo(head) + 30 - 15 * big, 0.45);
     for (let k = 1; k <= 4; k++) fx.dust(foot.clone().addScaledVector(along, o.tall * k / 4).setY(ground), 5, 2 + 2 * big);
     fx.spray(head, 50, "spark", 7, 2); fx.spray(head, 20, "glass", 5, 1.5); fx.spray(head, 16, "shard", 5, 1.5); fx.glitchAt(head, 0.2 + 0.2 * big);
     breakAround(head, 1.6, 0.5 + 0.3 * big, o); boards.near(head, 1.2, 0.6);

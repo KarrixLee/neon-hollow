@@ -13,6 +13,7 @@ import { rand } from "./effects.ts";
 import { FX, INSPECT, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, RIGHT, TINT } from "./hands.ts";
+import { mixer, play } from "./sound.ts";
 import { SLICES, WARP } from "../picture.ts";
 
 type N = any;
@@ -255,14 +256,13 @@ function pool(geometry: THREE.BufferGeometry, most: number, material: (data: N) 
 // ---------------------------------------------------------------- sound
 
 let ctx: AudioContext | undefined, out: GainNode | undefined, hiss: AudioBuffer | undefined;
+/** Its own loudness into the game's shared effects (sound.ts), so that the volumes and the ceiling hold for the cards too. */
 function audio(): AudioContext | undefined {
-  if (!ctx) {
-    try { ctx = new AudioContext(); } catch { return undefined; }
-    out = ctx.createGain(); out.gain.value = 0.55;
-    const squash = ctx.createDynamicsCompressor(); squash.threshold.value = -16; squash.ratio.value = 5; out.connect(squash).connect(ctx.destination);
+  const shared = mixer(); if (!shared) return undefined;
+  if (ctx !== shared.ctx) {
+    ctx = shared.ctx; out = ctx.createGain(); out.gain.value = 0.45; out.connect(shared.sfx);
     hiss = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
-  if (ctx.state === "suspended") void ctx.resume();
   return ctx;
 }
 function note(at: number, freq: number, peak: number, long: number, type: OscillatorType = "sine", to = freq) {
@@ -277,12 +277,13 @@ function air(at: number, from: number, to: number, peak: number, long: number, q
 /** Far things are quieter. */ const near = (d: number) => 1 / (1 + d / 14);
 /** Each new card of the fan: a soft bell, a step higher. */
 function chime(n: number) { if (!audio()) return; const t = ctx!.currentTime, f = [784, 880, 1047, 1175, 1319][n - 1] ?? 1319; note(t, f, 0.16, 0.5); note(t + 0.005, f * 2.01, 0.06, 0.35); note(t, f * 3.02, 0.02, 0.2); air(t, 3000, 5000, 0.08, 0.06, 3); }
-function fwip(power: number, count: number) { if (!audio()) return; const t = ctx!.currentTime; /* The blade's shk: very short, very high. */ air(t, 11000, 5500, 0.9, 0.045, 1.1); air(t + 0.012, 8000, 2400, 0.6, 0.07, 2); note(t, 2900, 0.09, 0.05, "square", 900); for (let i = 0; i < Math.min(3, count); i++) air(t + i * 0.025, 1800, 7500, 0.55 + 0.3 * power, 0.13); air(t + 0.03, 5200, 900, 0.3, 0.3, 2.5); note(t, 210, 0.2 + 0.2 * power, 0.12, "triangle", 70); }
+function fwip(power: number, count: number) { if (!audio()) return; const t = ctx!.currentTime; const card = turns++ % 2 ? "card-throw-2" : "card-throw-1"; /* The recording is the flick of paper; under it, the body of the throw. */ if (play(card, { gain: 0.55 + 0.2 * power })) { note(t, 210, 0.2 + 0.2 * power, 0.12, "triangle", 70); air(t + 0.03, 5200, 900, 0.25, 0.3, 2.5); return; } /* The blade's shk: very short, very high. */ air(t, 11000, 5500, 0.9, 0.045, 1.1); air(t + 0.012, 8000, 2400, 0.6, 0.07, 2); note(t, 2900, 0.09, 0.05, "square", 900); for (let i = 0; i < Math.min(3, count); i++) air(t + i * 0.025, 1800, 7500, 0.55 + 0.3 * power, 0.13); air(t + 0.03, 5200, 900, 0.3, 0.3, 2.5); note(t, 210, 0.2 + 0.2 * power, 0.12, "triangle", 70); }
 function tick(distance: number) { if (!audio()) return; const t = ctx!.currentTime; air(t, 4200, 2500, 0.5 * near(distance), 0.05, 2); note(t, 1568, 0.09 * near(distance), 0.18); }
+let turns = 0;
 /** The burst: a sharp breath, then a slow scatter of high bells. */
 function bloom(distance: number, power: number) {
   if (!audio()) return; const t = ctx!.currentTime + Math.min(0.15, distance / 340), k = near(distance);
-  air(t, 7000, 700, (0.5 + 0.4 * power) * k, 0.25, 0.8); note(t, 130, (0.3 + 0.4 * power) * k, 0.3, "sine", 40);
+  if (!play("card-burst", { gain: (0.45 + 0.3 * power) * (0.3 + 0.7 * k), delay: Math.min(0.15, distance / 340) })) air(t, 7000, 700, (0.5 + 0.4 * power) * k, 0.25, 0.8); note(t, 130, (0.3 + 0.4 * power) * k, 0.3, "sine", 40);
   [1047, 1319, 1568, 2093, 1760, 2637, 2349, 3136].forEach((f, i) => note(t + 0.04 + i * 0.085 + Math.random() * 0.03, f, (0.085 - i * 0.007) * k, 0.9));
 }
 
@@ -761,7 +762,7 @@ export async function sakuraCards(town: Town): Promise<System> {
     const drawAt = throwRelease(0, style) + times(0, style).follow + times(0, style).hold, gone = scrubbed ? !winding && CARD.moment < drawAt : !winding && since < drawAt;
     const n = !mine || gone ? 0 : winding ? fanCount(power) : charge > 0 ? fanCount(charge) : 1;
     CARD.fan = n;
-    if (charge > 0 && !preview && (n > shownFan || shownFan === 0) && n > 0) { chime(n); FX.shake = Math.min(1, FX.shake + 0.03); }
+    if (charge > 0 && !preview && (n > shownFan || shownFan === 0) && n > 0) { chime(n); if (n === 2) play("card-fan", { gain: 0.5 }); FX.shake = Math.min(1, FX.shake + 0.03); }
     if (!n) { for (const h of held) h.scale.setScalar(1e-4); shownFan = 0; popped = false; return; }
     /* A fan in a throw stays in its pinch until it leaves. */ grip(winding ? Math.min(1, power * 1.4) : charge > 0 ? Math.min(1, charge * 1.4) : 0);
     if (n > shownFan && shownFan > 0) for (let i = shownFan; i < n; i++) { spread[i] = spread[i - 1]; flower(held[i - 1].position, 0.07, 0.25, 0.7); }

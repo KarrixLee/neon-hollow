@@ -8,7 +8,8 @@ import { Walls } from "../walls.ts";
 import { ARENA } from "./arena.ts";
 import { AFFLICT, FX, HURT, IMPACT, INSPECT, KNOCK, SIGNAL, SOLIDS, afflict, hurt } from "./fx.ts";
 import { CUT_SPHERES, CUT_TEARS, GLASS_WARP, SLICES, SWORD_SLICES, WARP } from "../picture.ts";
-import { STUDIO, hands } from "./hands.ts";
+import { GAIT, STUDIO, hands } from "./hands.ts";
+import { dashWhoosh, footstep, landing, setPaused } from "./sound.ts";
 import { lightning } from "./lightning.ts";
 import { ghosts } from "./ghosts.ts";
 import { rainSpear } from "./rainspear.ts";
@@ -85,17 +86,6 @@ let slow = 0;
 const DASH = { far: 11, time: 0.3, /** Dashes held in store, each coming back over the cooldown, one after the other. */ charges: 2, cooldown: 1.2, fov: 9, /** The slide it ends in, m/s, which walking then takes back. */ slide: 6, /** Petals a second it sheds. */ petals: 260 };
 const petalAt = new THREE.Vector3(), petalDir = new THREE.Vector3();
 const dash = { wanted: false, pad: false, left: 0, age: 9, stock: 2, air: 0, x: 0, z: 0 };
-let noise: AudioContext | undefined;
-/** A short rush of air. */
-function whoosh() {
-  try {
-    const a = noise ??= new AudioContext(); void a.resume(); const t = a.currentTime, buffer = a.createBuffer(1, a.sampleRate * 0.35, a.sampleRate), d = buffer.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    const src = a.createBufferSource(), band = a.createBiquadFilter(), gain = a.createGain(); src.buffer = buffer; band.type = "bandpass"; band.Q.value = 1.2;
-    band.frequency.setValueAtTime(350, t); band.frequency.exponentialRampToValueAtTime(2600, t + 0.09); band.frequency.exponentialRampToValueAtTime(300, t + 0.32);
-    gain.gain.setValueAtTime(0.001, t); gain.gain.exponentialRampToValueAtTime(0.35, t + 0.05); gain.gain.exponentialRampToValueAtTime(0.001, t + 0.33);
-    src.connect(band).connect(gain).connect(a.destination); src.start(t);
-  } catch { /* no sound */ }
-}
 /** Starts a dash if one is wanted and may be had, and carries one on, in short steps so that no wall is passed through. True while it has the feet. */
 function dashing(dt: number, x: number, z: number, stands: boolean) {
   if (stands) dash.air = 0;
@@ -103,7 +93,7 @@ function dashing(dt: number, x: number, z: number, stands: boolean) {
   /* Two in a row: the second may start as the first drags to its stop; off the ground, as many as are in store. */
   if (dash.wanted && dt > 0 && dash.stock >= 1 && dash.left < DASH.time * 0.35 && (stands || dash.air < DASH.charges)) {
     const n = Math.hypot(x, z); dash.x = n > 0.2 ? x / n : Math.cos(heading); dash.z = n > 0.2 ? z / n : Math.sin(heading);
-    dash.left = DASH.time; dash.age = 0; dash.stock -= 1; if (!stands) dash.air++; whoosh();
+    dash.left = DASH.time; dash.age = 0; dash.stock -= 1; if (!stands) dash.air++; dashWhoosh();
   }
   if (dt > 0) dash.wanted = false;
   FX.dash.ready = Math.min(1, dash.stock); FX.dash.stock = dash.stock; FX.dash.charges = DASH.charges;
@@ -134,6 +124,8 @@ function shoved(dt: number) {
   if (speed > 0.05) { const n = Math.max(1, Math.ceil(speed * dt / 0.2)); for (let i = 0; i < n; i++) { at.x += KNOCK.x * dt / n; at.z += KNOCK.z * dt / n; walls.push(at); } const keep = Math.exp(-dt * 6); KNOCK.x *= keep; KNOCK.z *= keep; } else KNOCK.x = KNOCK.z = 0;
   shove.speed = Math.hypot(KNOCK.x, KNOCK.z);
 }
+/** How far through a footfall one is (0 to 1), and seconds off the ground, for the sounds of the feet. */
+let feet = 0, aloft = 0;
 /** Walks: along the ground, round what stands in the way, over kerbs; and never out of the arena. */
 function walk(dt: number, x: number, z: number, run: boolean, jump: boolean) {
   const v = (run ? 6.5 : 3.2) * (1 - Math.min(0.75, 0.6 * slow + 0.55 * curse.slow)), k = 1 - Math.exp(-dt * 10), stands = at.y < floor(at.x, at.z) + 1.67;
@@ -146,7 +138,12 @@ function walk(dt: number, x: number, z: number, run: boolean, jump: boolean) {
   if (d > ARENA.radius) { const back = (d - ARENA.radius) / d; at.x -= dx * back; at.z -= dz * back; }
   /* 1.4 m up (was 0.9), with the same quick fall. */ if (jump && stands) vel.y = 5.2; vel.y = fly && !stands ? 0 : vel.y - 9.8 * dt; at.y += vel.y * dt;
   const y = floor(at.x, at.z) + 1.64; if (at.y < y) { at.y += (y - at.y) * (1 - Math.exp(-dt * 14)); if (y - at.y > 0.3) at.y = y - 0.3; vel.y = Math.max(0, vel.y); }
-  const speed = Math.hypot(vel.x, vel.z); step += speed * dt * 1.9; /* No head bob: the camera stays level while walking. */ return 0;
+  const speed = Math.hypot(vel.x, vel.z), before = step; step += speed * dt * 1.9; /* No head bob: the camera stays level while walking. */
+  /* The feet are heard off the walk's step counter, as often as the hands' stride goes (GAIT): not in the air, nor in a dash. */
+  const running = Math.max(0, Math.min(1, (speed - 3.8) / 2));
+  if (stands && !fly && speed > 0.8) { feet += (step - before) / (speed * 1.9) * (GAIT.walkSteps + (GAIT.runSteps - GAIT.walkSteps) * running); if (feet >= 1) { feet %= 1; footstep(running); } } else if (speed <= 0.8) feet = 0.6;
+  if (!stands) aloft += dt; else { if (aloft > 0.25 && dt > 0) landing(); aloft = 0; }
+  return 0;
 }
 const dead = (v = 0) => { const a = Math.abs(v); return a < 0.15 ? 0 : Math.sign(v) * (a - 0.15) / 0.85; };
 function move(dt: number) {
@@ -202,7 +199,7 @@ function feel(dt: number) {
   HURT.amount = Math.max(0, HURT.amount - dt * (0.45 + HURT.amount * 0.4)); HURT.age += dt; WARP.hurt.value = HURT.amount; WARP.hurtAge.value = HURT.age;
   if (HURT.amount > 0) { seen.copy(HURT.from); camera.worldToLocal(seen); const x = seen.x, y = -seen.y, n = Math.hypot(x, y) || 1; (WARP.hurtDir.value as THREE.Vector2).set(x / n, y / n); }
 }
-function pause(on: boolean) { /* The studio never pauses: the hands are tried while the panel is open. */ if (studio && on) { down.clear(); return; } game.paused = on; menu?.toggleAttribute("hidden", !on); if (on) down.clear(); }
+function pause(on: boolean) { /* The studio never pauses: the hands are tried while the panel is open. */ if (studio && on) { down.clear(); return; } game.paused = on; setPaused(on); menu?.toggleAttribute("hidden", !on); if (on) down.clear(); }
 async function play() { try { await canvas.requestPointerLock(); pause(false); } catch { /* the browser said no; stay paused */ } }
 document.addEventListener("pointerlockchange", () => { if (document.pointerLockElement !== canvas && ready) pause(true); });
 addEventListener("blur", () => { if (ready) pause(true); });
