@@ -9,7 +9,7 @@ import { abs, attribute, dot, exp, float, floor as floorN, hash as hash0, mix, n
 import type { Town } from "../town.ts";
 import { WARP } from "../picture.ts";
 import { noise, rand } from "./effects.ts";
-import { FX, SPELL, TARGETS, hit, impact, quake, type Target } from "./fx.ts";
+import { FX, KNOCK, SPELL, TARGETS, hit, impact, quake, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, RIGHT, SPEAR_GRAB, TINT } from "./hands.ts";
 import { ARROW_DRAW, ARROW_FIT, ARROW_NOCK, BOW, BOW_GRIP, BOW_HOLD, BOW_RELEASE, BOW_STATE, arrowPlace, bowAxes, bowCast, bowMeshes, limb, stepBow, type Axes } from "./bow.ts";
@@ -362,7 +362,7 @@ type Flash = { p: THREE.Vector3; age: number; life: number; size: number };
 type Shot = { mesh: THREE.Mesh; on: boolean; head: THREE.Vector3; dir: THREE.Vector3; from: THREE.Vector3; power: number; gone: number; broke: number; left: number; struck: Set<Target>; /** Its trail: how much is left of it once the spear is gone. */ trail: number; ringAt: number };
 
 export async function rainSpear(town: Town): Promise<System> {
-  const { scene, camera, net } = town;
+  const { scene, camera, net } = town; const pushed = new THREE.Vector3();
   const floor = (x: number, z: number) => net.height(x, z) + (net.kind(x, z) === 1 ? 0.15 : 0);
   palette(SPEAR_GRAB.hue);
 
@@ -503,6 +503,7 @@ export async function rainSpear(town: Town): Promise<System> {
     if (power > 0.6) glint(a, 0.2 * power, 0.16);
     // The recoil, as it leaves (the aim is already taken): a small jerk of the eye and a short shake, the world held for a few frames.
     /* A quick shot jolts just a little; a charged release far more. */ const full = BOW_STATE.lastFlat || power < 0.45 ? 0 : (power - 0.45) / 0.55, flatKick = BOW_STATE.lastFlat ? BOW.flatKick : 1; FX.kick.pitch = (BOW.recoil * flatKick + (BOW.recoilFull - BOW.recoil) * full) * Math.PI / 180; FX.kick.yaw = 0; FX.kick.age = 0; FX.shake = Math.max(FX.shake, BOW.shake + (BOW.shakeFull - BOW.shake) * full); FX.stop = Math.max(FX.stop, 0.035 + 0.045 * power); FX.busy = Math.max(FX.busy, 2);
+    /* And the archer is pushed back along the ground (a shove dies away at 6 per second: so many metres is six times as fast). */ { camera.getWorldDirection(pushed); pushed.y = 0; if (pushed.lengthSq() > 1e-6) { pushed.normalize(); const m = BOW.pushBack * flatKick + (BOW.pushBackFull - BOW.pushBack) * full; KNOCK.addScaledVector(pushed, -6 * m); } }
   }
 
   /** The end of a flight, at `at`: a column of water, spikes out of the ground, a crown, rings and spray; in the air, only a burst. */

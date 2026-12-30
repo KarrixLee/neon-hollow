@@ -15,7 +15,7 @@ export const BOW = {
   form: 0.2, quick: 0.22, tapDraw: 0.38, stay: 0.28, dissolve: 0.42,
   length: 0.45, thickness: 1, brace: 0.12, bend: 0.8, turn: 28, lean: 0, rest: 0.048,
   arrow: 0.44, arrowThick: 0.55, tremble: 1,
-  twang: 1, twangTime: 0.15, snap: 0.05, kick: 0.035, /** The jolt of a quick shot (degrees, shake), just a little; and of a fully charged release. */ recoil: 1.2, shake: 0.12, recoilFull: 4, shakeFull: 0.45, /** The flat quick shot kicks this much harder than the others. */ flatKick: 1.6, drips: 1,
+  twang: 1, twangTime: 0.15, snap: 0.05, kick: 0.035, /** The jolt of a quick shot (degrees, shake), just a little; and of a fully charged release. */ /** The shot pushes the archer back (m): a quick shot, and a full charge. */ pushBack: 0.25, pushBackFull: 1.4, recoil: 1.2, shake: 0.12, recoilFull: 4, shakeFull: 0.45, /** The flat quick shot kicks this much harder than the others. */ flatKick: 1.6, drips: 1,
   /** Carried while the spell is in hand: the bow's lean (degrees, top to the right) and how fast it comes up to aim and goes down again (s). */ /** The left hand pushes the bow out, away from the eye, as the string is drawn (m at the full): just a little. */ push: 0.025, /** Upright shots: both hands moved right and up (m), for a quick shot and for a charged one (the flat shot has its own poses). */ quickShift: 0.22, quickLift: -0.05, chargeShift: 0.22, chargeLift: -0.055, carryCant: 34, /** Running, it is carried flat across (degrees, top to the left). */ runCant: 90, raise: 0.12, lower: 0.35,
   /** Every third shot is loosed with the bow laid flat: how far it turns (degrees; minus is clockwise, top to the right), how much closer the hands come (share of their distance), and how fast it turns (s). */ flatRoll: -80, flatNear: 0.8, flatTurn: 0.1,
   /** Seconds after a shot before the next may be drawn or loosed. */ gap: 0.5, /** And after the flat quick shot, a longer one. */ flatGap: 1.6, /** A press shorter than this (s) is a quick shot: those go upright, upright, flat; a charged shot is always upright. */ tap: 0.3,
@@ -43,7 +43,7 @@ export const ARROW_FIT = { nock: { pos: v(0, 0, 0), rot: v(0, 0, 0) }, full: { p
 /** The left hand round the bow's middle. `ball`: where the grip lies, from the wrist to the palm (x), on toward the fingertips (y), off the palm (z, m). */
 export const BOW_HOLD = { ball: v(0.72, 0.2, 0.026), at: v(-0.015, -0.035, -0.4), F: v(0.42, 0.08, -0.9), P: v(0.9, 0.02, 0.43), curl: [1.05, 1.15, 1.22, 1.3], spread: -0.02, thumb: 0.6, across: 0.6, rot: v(0, 0, -15) };
 /** The right hand pinching the arrow at the string before the draw. */
-export const ARROW_NOCK = { at: v(0.12, -0.04, -0.32), F: v(-0.72, 0.3, -0.62), P: v(-0.5, -0.55, 0.67), curl: [0.55, 1.15, 1.3, 1.4], spread: 0.02, thumb: 0.35, across: 0.5, rot: v(0, 0, 0) };
+export const ARROW_NOCK = { at: v(0.12, 0.3, -0.32), F: v(-0.72, 0.3, -0.62), P: v(-0.5, -0.55, 0.67), curl: [0.55, 1.15, 1.3, 1.4], spread: 0.02, thumb: 0.35, across: 0.5, rot: v(0, 0, 0) };
 /** At full draw, back by the jaw: the pinch is where this hand's fingertips come. */
 /** Halfway through the draw: the hand goes nock, half, full, each tuned on its own. */
 export const ARROW_HALF = { at: v(0.21, -0.125, -0.235), F: v(-0.77, 0.28, -0.56), P: v(-0.45, -0.52, 0.72), curl: [0.58, 1.22, 1.38, 1.48], spread: -0.005, thumb: 0.38, across: 0.52, rot: v(0, 0, 0) };
