@@ -37,7 +37,7 @@ export const SWORD_GRIP = { reverse: 1, angle: v3(-10, -3, 0), palm: v3(0.52, -0
  *  chiburi: `flick` where the blade is snapped to, and how long the flick and the way back take. */
 export const SWORD_IDLE = { pose: key([0.133, -0.028, -0.16], [16, -76, -90]), from: 0.08, to: 0.8, off: 0.022, out: 4.6, back: 2.3, rest: 1.4, turn: 70, flick: key([0.211, -0.156, -0.312], [78, 62, 90]), flickFor: 1.45, curl: [0.06, 0.04, 0.9, 1.05], thumb: 0.65, across: 0.45, spread: 0.02 };
 /** Ready (standing and walking): one hand, in reverse grip, low and left of the middle (where the left hand would be), the back of the hand up, the blade out by the little finger and across to the right; running, lower. */
-export const SWORD_READY = { walk: key([-0.06, -0.1, -0.27], [22, 84, 50]), run: key([-0.05, -0.095, -0.28], [18, 90, 50]) };
+export const SWORD_READY = { walk: key([-0.06, -0.1, -0.27], [22, 84, 50]), run: key([-0.05, -0.155, -0.28], [18, 90, 50]) };
 /** The three cuts: from, to, and how much further forward the blade leans halfway (degrees). */
 export const SWORD_CUTS = [
   { from: key([0.164, -0.031, -0.28], [-18, 48, 0]), to: key([-0.039, -0.37, -0.312], [52, -118, 0]), bow: -2, twist: 0, sweep: 0 },
