@@ -6,7 +6,7 @@
 // ahead is caught: a burst of cuts crosses each in a sphere of bent space, then the picture round them breaks, picture.ts). What is animated is the blade's frame (grip point, blade direction, edge direction, camera space); the hands
 // are placed on it (hands.ts asks `swordHand`). Everything is made at the start and kept in the scene.
 import * as THREE from "three/webgpu";
-import { abs, attribute, dot, exp, float, floor, fract, mix, normalView, normalize, positionView, pow, sin, smoothstep, step, time, uniform, uv, vec2 } from "three/tsl";
+import { abs, atan, attribute, dot, exp, float, floor, fract, mix, normalView, normalize, positionView, pow, sin, smoothstep, step, time, uniform, uv, vec2 } from "three/tsl";
 import type { Town } from "../town.ts";
 import { CUT_SPHERES, CUT_TEARS, GLASS_WARP, SWORD_SLICES, WARP } from "../picture.ts";
 import { rand } from "./effects.ts";
@@ -55,7 +55,7 @@ export const SWORD_FEEL = { hitStop: 0.07, nudge: 2.6, smear: 1, warp: 1, /** Ho
  *  cuts is and how far ahead one can be caught (m), the seconds between cuts and after the last before the picture breaks,
  *  how much the space is bent, how far the shards part, seconds they hang, the whole's strength, and how long the scar the
  *  waves leave on the street lasts (s). */
-export const SWORD_GLASS = { cuts: 7, clusters: 4, size: 7, far: 26, stagger: 0.022, linger: 0.9, distort: 1, split: 1, hold: 0.25, strength: 1, scar: 2.2 };
+export const SWORD_GLASS = { cuts: 7, clusters: 4, size: 7, far: 26, stagger: 0.055, linger: 1.4, distort: 1, split: 1, hold: 0.25, strength: 1, scar: 2.2, /** How long each burst's area stays marked on the street (s). */ ground: 6 };
 
 // ---------------------------------------------------------------- the blade's frame and its motion
 
@@ -422,6 +422,43 @@ function scar() {
   return { mesh: still_(new THREE.Mesh(g, m), 987), pos, long, age, life, seed, on: false, spark: 0, gone: 0, at: v3(), dir: v3() };
 }
 
+/** What a full release leaves on the street round each burst: a ring of the area, and a gouge under each knife,
+ *  lit as that knife lands, that stays a while and then goes out block by block. One draw for a burst. */
+const FIELD_CUTS = 7, FIELD_GRID = 28;
+function field() {
+  const g = new THREE.PlaneGeometry(2, 2, FIELD_GRID, FIELD_GRID).rotateX(-Math.PI / 2), pos = g.getAttribute("position") as THREE.BufferAttribute, flat = Float32Array.from(pos.array as Float32Array);
+  pos.setUsage(THREE.DynamicDrawUsage);
+  const age = uniform(9), life = uniform(6), wide = uniform(4), seed = uniform(0), m = basic(true, true);
+  const ends = Array.from({ length: FIELD_CUTS }, () => uniform(new THREE.Vector4(0, 0, 0, 0))), born = Array.from({ length: FIELD_CUTS }, () => uniform(99));
+  const p: N = uv().sub(0.5).mul(2).mul(vec2(1, -1)).mul(wide as N), r: N = p.length().div(wide as N), t: N = time, A: N = age;
+  const dice = (cell: N, k: number): N => fract(sin(cell.x.mul(127.1).add(cell.y.mul(311.7)).add((seed as N).mul(74.7)).add(k)).mul(43758.5453));
+  const cool: N = smoothstep(0.15, (life as N).mul(0.7), A);
+  // The gouges: each drawn along its length in 60 ms as its knife lands, white-hot, cooling to the blade's colour.
+  let core: N = float(0), molten: N = float(0), wake: N = float(0);
+  for (let k = 0; k < FIELD_CUTS; k++) {
+    const e: N = ends[k], a: N = vec2(e.x, e.y), ba: N = vec2(e.z, e.w).sub(a), since: N = A.sub(born[k] as N);
+    const h: N = p.sub(a).dot(ba).div(ba.dot(ba).max(1e-4)).clamp(0, 1), grown: N = step(h, since.div(0.06));
+    const jag: N = sin(h.mul(37).add(float(k * 1.7))).mul(0.025), d: N = p.sub(a).sub(ba.mul(h)).length().add(jag).abs();
+    const lit: N = step(0, since).mul(grown).mul(smoothstep(0, 0.12, h).mul(smoothstep(1, 0.88, h)).add(0.15).min(1));
+    core = core.add(smoothstep(0.07, 0.015, d).mul(lit)); molten = molten.add(exp(d.mul(-7)).mul(lit));
+    wake = wake.max(exp(since.mul(-5)).mul(step(0, since)).mul(exp(d.mul(-2.2))));
+  }
+  // The area: a dashed ring with ticks, a faint inner ring, and circuit traces between, a pulse running out from the middle.
+  const ang: N = atan(p.y, p.x).div(Math.PI * 2).add(0.5), on: N = step(0, A);
+  const rim: N = smoothstep(0.018, 0.004, r.sub(0.94).abs()).mul(step(0.35, fract(ang.mul(48).add(t.mul(0.4))))).add(smoothstep(0.012, 0.003, r.sub(0.985).abs()).mul(0.7));
+  const ticks: N = smoothstep(0.012, 0.004, fract(ang.mul(24)).sub(0.5).abs().mul(0.08)).mul(step(0.86, r)).mul(step(r, 0.92)), inner: N = smoothstep(0.01, 0.003, r.sub(0.58).abs()).mul(0.45);
+  const cell: N = floor(p.mul(2.4)), f: N = fract(p.mul(2.4)), kind: N = dice(cell, 11);
+  const traces: N = smoothstep(0.09, 0.03, f.y.sub(0.5).abs()).mul(step(kind, 0.22)).add(smoothstep(0.09, 0.03, f.x.sub(0.5).abs()).mul(step(0.22, kind)).mul(step(kind, 0.4))).mul(step(r, 0.9));
+  const pulse: N = exp(r.sub(A.mul(1.8).fract().mul(1.1)).mul(9).pow(2).negate()), grow: N = smoothstep(0, 0.25, A.sub(r.mul(0.25)));
+  // Glitching, then gone block by block.
+  const block: N = floor(p.mul(3)), gone: N = smoothstep((life as N).mul(0.6), life as N, A), stays: N = step(gone, dice(block, 29).mul(0.98).add(0.01));
+  const flick: N = step(0.94, dice(block.add(floor(t.mul(12))), 41)).mul(molten.add(rim)).mul(1.2);
+  const area: N = rim.add(ticks).add(inner).mul(grow), circuit: N = traces.mul(pulse.mul(1.4).add(0.18)).mul(grow);
+  m.colorNode = mix(hot.mul(3), deep.mul(1.5), cool).mul(core).add(mix(glow.mul(1.6), deep.mul(1.1), cool).mul(molten)).add(glow.mul(area.mul(1.3).add(circuit))).add(hot.mul(wake.mul(1.5))).add(glow.mul(flick));
+  m.opacityNode = core.add(molten.mul(0.8)).add(area.mul(0.85)).add(circuit.mul(0.6)).add(wake.mul(0.6)).add(flick).mul(stays).mul(on).mul(step(A, life as N)).mul(smoothstep(1, 0.97, r)).clamp(0, 1);
+  return { mesh: still_(new THREE.Mesh(g, m), 986), pos, flat, age, life, wide, seed, ends, born, on: false };
+}
+
 export async function sword(town: Town): Promise<System> {
   const scene = town.scene, camera = town.camera as THREE.PerspectiveCamera;
   const blade = still_(new THREE.Mesh(bladeShape(), bladeMaterial()), 996);
@@ -435,9 +472,9 @@ export async function sword(town: Town): Promise<System> {
   const flames = motes(150, 1000, false), embers = motes(420, 1001, true), bits = motes(240, 1001, true, true);
   const trails = [trail(), trail(), trail()], rings = [ring(), ring(), ring(), ring()];
   const shape = waveShape(), waves = [0, 1, 2, 3].map(() => wave(shape));
-  const looks = Array.from({ length: BURSTS * EACH }, slashMaterial), slashes = Array.from({ length: BURSTS * EACH }, (_, i) => slash(looks[i])), scars = Array.from({ length: 4 }, scar);
+  const looks = Array.from({ length: BURSTS * EACH }, slashMaterial), slashes = Array.from({ length: BURSTS * EACH }, (_, i) => slash(looks[i])), scars = Array.from({ length: 4 }, scar), fields = Array.from({ length: BURSTS }, field);
   let nextScar = 0;
-  for (const m of [...slashes.map(s => s.mesh), ...scars.map(s => s.mesh)]) { m.matrixAutoUpdate = false; m.matrix.makeScale(1e-4, 1e-4, 1e-4); scene.add(m); }
+  for (const m of [...slashes.map(s => s.mesh), ...scars.map(s => s.mesh), ...fields.map(F => F.mesh)]) { m.matrixAutoUpdate = false; m.matrix.makeScale(1e-4, 1e-4, 1e-4); scene.add(m); }
   const net = town.net, floorAt = (x: number, z: number) => net.height(x, z) + (net.kind(x, z) === 1 ? 0.15 : 0);
   for (const m of [...parts, flames.mesh, ...trails.map(t => t.mesh)]) { m.matrixAutoUpdate = false; m.matrix.makeScale(1e-4, 1e-4, 1e-4); scene.add(m); }
   for (const m of [...waves.map(w => w.mesh), ...rings.map(r => r.mesh)]) { m.scale.setScalar(1e-4); scene.add(m); }
@@ -567,6 +604,30 @@ export async function sword(town: Town): Promise<System> {
     }
     s.pos.needsUpdate = true; s.on = true; s.age.value = 0; s.long.value = 0; s.gone = 0; s.spark = 0; s.seed.value = Math.random() * 60; s.life.value = Math.max(0.3, SWORD_GLASS.scar);
   }
+  /** Lays the field of the burst `c_` on the street under it: the ring of its area, and under each of its knives a gouge
+   *  as long as that knife, which lights when the knife lands. */
+  function lay(c_: number) {
+    const F = fields[c_], mid = glass.at[c_], cx = mid.x, cz = mid.z, cy = floorAt(cx, cz), R = SWORD_GLASS.size * 0.62;
+    for (let i = 0; i < F.pos.count; i++) { const x = F.flat[i * 3] * R, z = F.flat[i * 3 + 2] * R; F.pos.setXYZ(i, x, floorAt(cx + x, cz + z) + 0.045 - cy, z); }
+    F.pos.needsUpdate = true; F.mesh.matrix.makeTranslation(cx, cy, cz); F.mesh.matrixWorldNeedsUpdate = true;
+    F.wide.value = R; F.age.value = 0; F.life.value = Math.max(0.5, SWORD_GLASS.ground); F.seed.value = Math.random() * 60; F.on = true;
+    for (let j = 0; j < FIELD_CUTS; j++) {
+      const s = slashes[c_ * EACH + j], e = F.ends[j].value as THREE.Vector4;
+      if (j >= glass.cuts || !s.on) { e.set(0, 0, 0, 0); F.born[j].value = 99; continue; }
+      // The knife's line seen from above, as long as the knife, through the point under it.
+      let dx = s.to.x - s.from.x, dz = s.to.z - s.from.z; const flat = Math.hypot(dx, dz), long = s.from.distanceTo(s.to) * 0.9;
+      if (flat < 0.05) { dx = s.side.x; dz = s.side.z; } const n_ = Math.hypot(dx, dz) || 1; dx = dx / n_ * long / 2; dz = dz / n_ * long / 2;
+      const ox = s.at.x - cx, oz = s.at.z - cz;
+      e.set(ox - dx, oz - dz, ox + dx, oz + dz); F.born[j].value = bornAt(j, c_) - bornAt(0, c_);
+    }
+  }
+  function fielding(dt: number) {
+    for (const F of fields) {
+      if (!F.on) { park(F.mesh); continue; }
+      const age = (F.age.value as number) + dt; F.age.value = age;
+      if (age > (F.life.value as number)) { F.on = false; park(F.mesh); }
+    }
+  }
   /** Moves the scars on by `dt` of the world's time: each grows behind its wave, throws sparks and smoke where it is being
    *  cut, and sheds blocks of light. */
   function scarring(dt: number) {
@@ -597,7 +658,7 @@ export async function sword(town: Town): Promise<System> {
     for (let c_ = only; c_ <= only; c_++) {
       const s = slashes[c_ * EACH + j], way = v3().subVectors(s.to, s.from), long = way.length(); way.divideScalar(long || 1);
       flash = Math.max(flash, 130); light.position.copy(s.at);
-      if (j === 0) { burstRing(glass.at[c_]); FX.breakAt?.(glass.at[c_].clone(), SWORD_GLASS.size / 2, 0.4); }
+      if (j === 0) { burstRing(glass.at[c_]); FX.breakAt?.(glass.at[c_].clone(), SWORD_GLASS.size / 2, 0.4); lay(c_); }
       sparks(s.to, 6, 5);
       for (const k of TARGETS.slice()) {
         if (!k.alive) continue; b.subVectors(k.at, s.from); const on = Math.min(long, Math.max(0, b.dot(way))); b.addScaledVector(way, -on);
@@ -666,7 +727,7 @@ export async function sword(town: Town): Promise<System> {
   }
 
   FX.casts.push(power => { if (SPELL.current !== ME) return; if (power < 0.25) cut(); else release(power); });
-  /* For testing. */ (globalThis as any).NEON_SWORD = { SWORD, READY: SWORD_READY, IDLE: SWORD_IDLE, waves, glass: shatter, cut, release, GLASS: SWORD_GLASS, FEEL: SWORD_FEEL, TIMING: SWORD_TIMING,
+  /* For testing. */ (globalThis as any).NEON_SWORD = { SWORD, fields, READY: SWORD_READY, IDLE: SWORD_IDLE, waves, glass: shatter, cut, release, GLASS: SWORD_GLASS, FEEL: SWORD_FEEL, TIMING: SWORD_TIMING,
     state: () => ({ act: act && { index: act.index, t: act.t, queued: act.queued }, combo, glass: glass.t, bursts: glass.t < 0 ? [] : glass.at.slice(0, glass.bursts).map(v => v.toArray().map(x => +x.toFixed(1))), targets: TARGETS.map(k => k.at.toArray().map(x => +x.toFixed(1))), idle: idleClock }),
     /** Holds the cut `index` (0 to 2, 3 the release) at `t` seconds of it, with its smear; false to let go. */
     freeze: (index: number | false, t = 0) => { if (index === false) { SWORD.frozen = false; act = undefined; for (const x of trails) x.age = 9; return; } act = start(index, 1); act.hit = true; act.t = t; SWORD.frozen = true; for (const x of trails) x.age = 9; if (t >= swingStart(index)) { events.swing(index); trails[(nextTrail + trails.length - 1) % trails.length].age = Math.min(t, swingEnd(index) + 0.02) - swingStart(index); } },
@@ -806,7 +867,7 @@ export async function sword(town: Town): Promise<System> {
         if (!lit) { light.position.copy(w.pos); flash = Math.max(flash, 90); lit = true; }
         if (w.gone >= 40) w.on = false;
       }
-      embers.update(dt, camQ); bits.update(dt, camQ); scarring(dt);
+      embers.update(dt, camQ); bits.update(dt, camQ); scarring(dt); fielding(dt);
       breaking(real);
       GLASS_WARP.flash.value = (GLASS_WARP.flash.value as number) > 0.004 ? (GLASS_WARP.flash.value as number) * Math.exp(-real * 13) : 0;
 
