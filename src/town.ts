@@ -9,8 +9,9 @@ import { Clock } from "./clock.ts";
 import { compileAside } from "./compile.ts";
 import { Flow } from "./flow.ts";
 import { horizon } from "./horizon.ts";
+import { LampBake } from "./lampbake.ts";
 import { Lamps } from "./lamps.ts";
-import { airTo, can, cityMaterial, glassMaterial, loadGround, loadLayers, loadSigns, sharpen, tracedMaterial, world } from "./material.ts";
+import { airTo, can, cityMaterial, glassMaterial, ground, loadGround, loadLayers, loadSigns, sharpen, tracedMaterial, world } from "./material.ts";
 import { Movers } from "./movers.ts";
 import { Net } from "./net.ts";
 import type { Step } from "./pace.ts";
@@ -26,6 +27,7 @@ export type TownOptions = {
   base?: string; /** It begins where most begin: what is needed there comes first and in one piece. */ start?: boolean; hour?: number; /** 0 dry, 1 after rain. */ wet?: number; /** Clouds, rain and haze, see `Weather`. */ cover?: number; rain?: number; mist?: number; fov?: number; exposure?: number;
   /** Metres inside which a cell is drawn from its parts. */ near?: number; /** And a block, a quarter, a district from what lies in it. */ open?: [number, number, number]; /** What an error counts for in those. */ coarse?: number; /** Metres inside which rays, or shadows, meet the walls of a cell as they are. */ rays?: number; /** Whether pictures that began at half their size become as large as they are. */ sharp?: boolean; /** Error of a mesh in the picture as it is drawn, in pixels. */ pixels?: number; memoryMiB?: number; /** How much is asked for ahead of its coming. Over a slow line what is needed now stands behind all of that. */ flightMiB?: number;
   /** The tuning studio (Neon Hollow, ?studio): none of the city is streamed, so that it starts at once. */ studio?: boolean;
+  /** Street lamps that are lights at once, how many of them with shadows, and whether all others are baked (lampbake.ts). */ lamps?: { street?: number; shadowed?: number; baked?: boolean };
   /** Cars and people, or nobody. */ /** Pixels of the picture at most. */ dots?: number; move?: { cars?: number; people?: number; /** Metres round the eye in which people walk. */ reach?: number }; hybrid?: object; picture?: PictureOptions;
 };
 /** What the device can do. A browser gives a page the least that all devices have, 128 MB to a buffer, unless it asks for more. */
@@ -43,10 +45,11 @@ export class Town {
   /** No city is streamed: see TownOptions.studio. */ get studio() { return !!this.o.studio; }
   /** The sun's shadow, where no rays are traced. */ readonly cascades?: Cascades; /** Materials that a browser is still compiling. */ private readonly compiling?: { pending: number };
   private constructor(renderer: HybridRenderer, o: TownOptions, line: boolean) {
-    this.renderer = renderer; this.o = o; this.line = line; /* Headlights only where there are cars: a light that is never lit is still worked out at every pixel. */ this.lamps = new Lamps(20, o.move ? 6 : 0); this.exposure = o.exposure ?? 1; this.scale = renderer.getPixelRatio() * ((o.hybrid as { renderScale?: number } | undefined)?.renderScale ?? 1); const most = (renderer.backend as any).device.limits, /* The larger of its two buffers has three quarters of it. */ room = Math.floor(Math.min(most.maxBufferSize, most.maxStorageBufferBindingSize) / 2 ** 20 / 0.75);
+    this.renderer = renderer; this.o = o; this.line = line; /* Headlights only where there are cars: a light that is never lit is still worked out at every pixel. */ this.lamps = new Lamps(o.lamps?.street ?? 20, o.move ? 6 : 0, o.lamps?.shadowed); this.exposure = o.exposure ?? 1; this.scale = renderer.getPixelRatio() * ((o.hybrid as { renderScale?: number } | undefined)?.renderScale ?? 1); const most = (renderer.backend as any).device.limits, /* The larger of its two buffers has three quarters of it. */ room = Math.floor(Math.min(most.maxBufferSize, most.maxStorageBufferBindingSize) / 2 ** 20 / 0.75);
     this.store = new VirtualStore(renderer as any, { memoryMiB: Math.min(o.memoryMiB ?? 1536, room || Infinity), pixelError: o.pixels ?? 1, inFlightMiB: o.flightMiB, budgetMs: 12, uploadMiB: 64 }); renderer.drawingPipeline = this.store.pipeline as any;
     this.camera = new THREE.PerspectiveCamera(o.fov ?? 60, innerWidth / innerHeight, 0.08, 170000); this.clock = new Clock(this.scene, o.hour ?? 14, { ...(o.cover !== undefined && { cover: o.cover }), ...(o.rain !== undefined && { rain: o.rain }), ...(o.mist !== undefined && { mist: o.mist }), wet: o.wet });
     can.bc7 = renderer.hasFeature("texture-compression-bc"); can.small = this.line; can.rays = !!(renderer.backend as any).device.createRayScene;
+    /* Rays light the streets themselves. */ can.baked = !!o.lamps?.baked && !can.rays; if (can.baked) this.lamps.bake = new LampBake(renderer as any, ground);
     if (!(renderer.backend as any).device.createRayScene) { if (!(globalThis as any).ThreeRT) this.compiling = compileAside((renderer.backend as any).device); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; this.cascades = new Cascades(this.clock.sun, !o.move); (this.clock.sun.shadow as any).shadowNode = this.cascades; this.lamps.group.traverse(l => { l.castShadow = false; }); }
     this.clock.sun.shadow.camera.layers.enable(RAYS); this.scene.add(this.clock.sun, this.lamps.group);
   }
