@@ -32,6 +32,7 @@ export const BOW_TURN = {
 /** Where the left fist carries the bow when not drawing (camera space, m). */
 export const BOW_CARRY = { at: v(-0.17, -0.2, -0.34), /** Running: held across, flat, like the blade. */ run: v(-0.015, -0.125, -0.3), /** Walking: how far it swings up and down with the stride (m). */ swing: 0.03,
   /** The wrist turned from the grip pose, walking and running (degrees: tilt, turn, roll). */ rot: v(0, 0, 0), runRot: v(0, 0, 0),
+  /** The bow itself turned while carried, walking and running (degrees: tilt, turn, roll); gone as it comes up to aim. */ bowRot: v(0, 0, 0), bowRunRot: v(0, 0, 0),
   /** The bow's lean, walking and running (the same as in "turn the bow"). */ get lean() { return BOW.carryCant; }, set lean(x: number) { BOW.carryCant = x; }, get runLean() { return BOW.runCant; }, set runLean(x: number) { BOW.runCant = x; } };
 
 /** The bow in the left fist: moved (m: right, up, toward the eye) and turned (degrees) from where the fist puts it; `cant`: its top to the right (degrees). */
@@ -154,6 +155,7 @@ export function bowAxes() {
   A.z.set(Math.sin(t), -0.06, Math.cos(t)).addScaledVector(A.y, -A.z.dot(A.y)).normalize();
   A.x.crossVectors(A.y, A.z).normalize();
   const tip = (BOW.lean + 16 * jolt) * DEG; if (tip) { A.y.applyAxisAngle(A.x, -tip); A.z.applyAxisAngle(A.x, -tip); }
+  { const carried = 1 - aim, q = BOW_CARRY.bowRot.clone().lerp(BOW_CARRY.bowRunRot, S.running).multiplyScalar(carried * DEG); if (q.x || q.y || q.z) { turning.setFromEuler(euler.set(q.x, q.y, q.z)); A.x.applyQuaternion(turning); A.y.applyQuaternion(turning); A.z.applyQuaternion(turning); } }
   const r = BOW_GRIP.rot; if (r.x || r.y || r.z) { turning.setFromEuler(euler.set(r.x * DEG, r.y * DEG, r.z * DEG)); A.x.applyQuaternion(turning); A.y.applyQuaternion(turning); A.z.applyQuaternion(turning); }
   A.origin.copy(S.grip).add(BOW_GRIP.pos);
   A.rest.copy(A.origin).addScaledVector(A.y, BOW.rest);
