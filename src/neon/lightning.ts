@@ -103,7 +103,7 @@ export async function lightning(town: Town): Promise<System> {
     // A ghost (or anything else in TARGETS) is aimed at as a car is, and before one if it is as near the line.
     let mark: Target | undefined;
     for (const t of TARGETS) {
-      if (!t.alive) continue; const to = t.at.clone().sub(eye), d = to.length(); if (d > 48 || to.dot(dir) < 0) continue;
+      if (!t.alive) continue; const to = t.at.clone().sub(eye), d = to.length(); /* One that flies is reached farther off. */ if (d > (t.vel ? 70 : 48) || to.dot(dir) < 0) continue;
       const off = to.clone().sub(dir.clone().multiplyScalar(to.dot(dir))).length(); if (off > t.reach + d * 0.05) continue;
       const s = off / (t.reach + d * 0.05) + d * 0.012 - 0.1; if (s < score) { score = s; mark = t; }
     }
@@ -384,7 +384,7 @@ export async function lightning(town: Town): Promise<System> {
       // Balls in flight.
       FX.flying = 0;
       for (let i = shots.length - 1; i >= 0; i--) {
-        const s = shots[i]; s.age += dt; const k = Math.min(1, s.age / s.time), at = ball.position.copy(s.from).lerp(s.to, k * k * (0.4 + 0.6 * k)), r = 0.05 + 0.04 * s.power;
+        const s = shots[i]; s.age += dt; /* The ball follows what it was thrown at. */ if (s.target?.alive) s.to.copy(s.target.at); const k = Math.min(1, s.age / s.time), at = ball.position.copy(s.from).lerp(s.to, k * k * (0.4 + 0.6 * k)), r = 0.05 + 0.04 * s.power;
         ball.scale.setScalar(r * (1 + 0.15 * Math.sin(clock * 60))); fx.flash.position.copy(at); fx.flash.intensity = Math.max(fx.flash.intensity, 40 + 60 * s.power);
         if (clock > s.arcAt) { s.arcAt = clock + 0.05; fx.bolt(FX.palm, at, { calm: 1, width: 0.012 + 0.012 * s.power, branches: 1, life: 0.07 }); }
         if (Math.random() < dt * 40) fx.spray(at, 1, "spark", 1.5, 0.4);
