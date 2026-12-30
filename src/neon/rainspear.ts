@@ -249,6 +249,8 @@ function chainLocks(scene: THREE.Scene, eye: THREE.Vector3, floor: (x: number, z
   }
 
   return {
+    /** All chains and motes gone. */
+    clear() { for (const l of list) { l.on = false; l.target = undefined; } bit.age.fill(9); bit.life.fill(0); this.update(0); },
     /** Chains `target` for a blow of `power`. One already chained has its chains closed afresh. */
     lock(target: Target, power: number) {
       const l = list.find(l => l.on && l.broke < 0 && l.target === target) ?? list.find(l => !l.on) ?? list.reduce((a, b) => a.age > b.age ? a : b);
@@ -727,6 +729,14 @@ export async function rainSpear(town: Town): Promise<System> {
 
   let level = 0, rainClock = 0, dripClock = 0, full = false, clock = 0, wet = 0, tint = 0, slowing = false, before = performance.now();
   return {
+    /* The update that follows parks everything whose state is off. */
+    clear() {
+      for (const s of shots) { s.on = false; s.trail = 0; s.struck.clear(); s.mesh.scale.setScalar(1e-4); }
+      for (const list of [dropList, puffs, rings, hoopList, bursts]) for (const x of list) x.on = false;
+      for (const f of flashes) f.age = f.life;
+      locks.clear(); flash = 0; light.intensity = 0; full = false; level = wet = tint = rainClock = dripClock = dripBow = gatherBow = upWas = 0; slowing = false; twirl.t = -1;
+      Object.assign(BOW_STATE, { up: 0, draw: 0, aim: 0, flat: 0, flatWant: 0, taps: 0, lastFlat: false, since: 9, loose: 9, going: false, held: 0, pending: undefined, queued: -1, freeze: -1, freezeLoose: -1 });
+    },
     update(dt: number, _g: Game) {
       // Real time, for what is on the screen; `dt` is the world's, which the spell itself slows.
       const now = performance.now(), real = Math.min(0.1, (now - before) / 1000); before = now;

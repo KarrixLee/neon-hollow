@@ -311,6 +311,7 @@ function motes(most: number, order: number, depthTest: boolean, square_ = false)
   let next = 0; const M = new THREE.Matrix4(), P = v3(), S = v3(), flat = new THREE.Quaternion();
   return {
     mesh,
+    /** All out: the next update hides them. */ clear() { age.fill(9); life.fill(1); },
     put(x: number, y: number, z: number, vx: number, vy: number, vz: number, lasts: number, wide: number, high: number, fall = 0) { const k = next, j = k * 3; next = (next + 1) % most; p[j] = x; p[j + 1] = y; p[j + 2] = z; v[j] = vx; v[j + 1] = vy; v[j + 2] = vz; age[k] = 0; life[k] = lasts; sx[k] = wide; sy[k] = high; pull[k] = fall; },
     /** `face`: the eye's turn (world space), or none for camera space. */
     update(dt: number, face?: THREE.Quaternion) {
@@ -794,6 +795,18 @@ export async function sword(town: Town): Promise<System> {
   });
 
   return {
+    /* The update that follows parks everything whose state is off. */
+    clear() {
+      act = undefined; combo = 0; sinceCut = 9; inspecting = 0; idleClock = 0; still = 0;
+      Object.assign(SWORD, { preview: "", frozen: false, stance: 0, charge: 0, turning: 0, squeeze: 0, smearing: false, glide: 0 }); was = "";
+      for (const w of waves) { w.on = false; w.struck.clear(); }
+      for (const t of trails) { t.age = 9; t.air = 0; }
+      for (const r of rings) r.age = 9;
+      flames.clear(); embers.clear(); bits.clear();
+      for (const s of slashes) { s.on = false; park(s.mesh); } for (const l of looks) l.fade.value = 0;
+      for (const s of scars) s.on = false; for (const f of fields) f.on = false;
+      glass.t = -1; glass.fell = false; glass.slowing = false; uFlash.value = 0; uCharge.value = 0; flash = 0; light.intensity = 0; full = false; tint = 0; heat.on = false;
+    },
     update(dt: number, g: Game) {
       const now = performance.now(), passed = Math.min(0.05, (now - before) / 1000); before = now;
       const real = g.paused && !PREVIEW.state ? 0 : passed, mine = SPELL.current === ME; if (!mine) SWORD.shown = 0; const shown = SWORD.shown;

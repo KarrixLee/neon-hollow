@@ -24,6 +24,8 @@ function look(o: any) {
   /* A thing of no size takes what hangs on it along. */ if (o.isMesh ? (o.children.length === 0 ? empty(o) : tiny(o)) : o.isGroup && tiny(o)) { const n = seen.get(o) ?? 0; if (n < WARM) seen.set(o, n + 1); else { o.visible = false; asleep.push(o); return; } }
   for (const c of o.children) look(c);
 }
+/** Leaves `o` out of this picture only: wake() shows it again before the systems run, so that they find it as they left it. */
+export function doze(o: THREE.Object3D) { o.visible = false; asleep.push(o); }
 /** Before the systems run: what slept is as they left it. */
 export function wake() { for (const o of asleep) o.visible = true; asleep.length = 0; }
 /** After them, before the picture is drawn. */

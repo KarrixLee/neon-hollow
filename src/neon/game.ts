@@ -7,8 +7,8 @@ import { Town } from "../town.ts";
 import { Walls } from "../walls.ts";
 import { ARENA } from "./arena.ts";
 import { AFFLICT, FX, HURT, IMPACT, INSPECT, KNOCK, afflict, hurt } from "./fx.ts";
-import { WARP } from "../picture.ts";
-import { hands } from "./hands.ts";
+import { CUT_SPHERES, CUT_TEARS, GLASS_WARP, SLICES, SWORD_SLICES, WARP } from "../picture.ts";
+import { STUDIO, hands } from "./hands.ts";
 import { lightning } from "./lightning.ts";
 import { ghosts } from "./ghosts.ts";
 import { rainSpear } from "./rainspear.ts";
@@ -20,7 +20,7 @@ import { tune } from "./tune.ts";
 import { rest, wake } from "./sleep.ts";
 
 /** Something of the game that runs every frame: spells, ghosts, effects. */
-export type System = { update(dt: number, game: Game): void; /** Runs on real time, not the world's, which a hit or a slow spell slows: the hands, the HUD. */ live?: boolean };
+export type System = { update(dt: number, game: Game): void; /** Drops all that passes (effects, idles, holds): F2's "Clear effects". Enemies and the player stay. */ clear?(): void; /** Runs on real time, not the world's, which a hit or a slow spell slows: the hands, the HUD. */ live?: boolean };
 export type Game = { town: Town; camera: THREE.PerspectiveCamera; at: THREE.Vector3; heading: number; tilt: number; paused: boolean };
 export const systems: System[] = [];
 
@@ -29,6 +29,9 @@ const quality: string = (globalThis as any).patch?.quality ?? "high";
 const deviceMemory = (navigator as any).deviceMemory ?? 4;
 /** ThreeRT's own window (tools/neon-native.ts): no browser. */
 const native = !!(globalThis as any).ThreeRT;
+/** ?studio: a plain backdrop, no city streamed, the F2 panel open and no enemies, for tuning the hands without a wait. */
+const studio = new URLSearchParams(location.search).has("studio");
+STUDIO.on = studio;
 /** The city's own settings for a browser (src/main.ts), with the arena's night and rain and no traffic. */
 const options = {
   /* A bare path natively: with http the city would be taken to come over a slow line (src/town.ts). */
@@ -43,13 +46,13 @@ const options = {
 };
 
 const note = $("#wait span");
-const town = await Town.load(options, what => { if (note) note.textContent = `Loading ${what}`; });
+const town = await Town.load({ ...options, studio }, what => { if (note) note.textContent = `Loading ${what}`; });
 const { camera, net, city } = town, canvas = town.renderer.domElement, looks = tune(town);
 /* The hands come a moment after the city; till then there are none. */ hands(town.scene).then(s => systems.unshift(s), e => console.warn("no hands:", e));
 /* Lightning Arc, the first spell. */ lightning(town).then(s => systems.push(s), e => console.warn("no lightning:", e));
 /* Rain Spear, the second spell. */ rainSpear(town).then(s => systems.push(s), e => console.warn("no rain spear:", e));
-/* The ghosts. */ ghosts(town).then(s => systems.push(s), e => console.warn("no ghosts:", e));
-/* The brutes, who fight up close. */ brutes(town).then(s => systems.push(s), e => console.warn("no brutes:", e));
+/* The ghosts. */ ghosts(town).then(s => { systems.push(s); if (studio) (globalThis as any).NEON_GHOSTS.clear(); }, e => console.warn("no ghosts:", e));
+/* The brutes, who fight up close. */ brutes(town).then(s => { systems.push(s); if (studio) (globalThis as any).NEON_BRUTES.clear(); }, e => console.warn("no brutes:", e));
 /* Sakura Cards, the third spell. */ sakuraCards(town).then(s => systems.push(s), e => console.warn("no sakura cards:", e));
 /* Spirit Blade, the fourth spell. */ sword(town).then(s => systems.push(s), e => console.warn("no sword:", e));
 /* The heads-up display. */ hud(town).then(s => systems.push(s), e => console.warn("no hud:", e));
@@ -189,7 +192,7 @@ function feel(dt: number) {
   HURT.amount = Math.max(0, HURT.amount - dt * (0.45 + HURT.amount * 0.4)); HURT.age += dt; WARP.hurt.value = HURT.amount; WARP.hurtAge.value = HURT.age;
   if (HURT.amount > 0) { seen.copy(HURT.from); camera.worldToLocal(seen); const x = seen.x, y = -seen.y, n = Math.hypot(x, y) || 1; (WARP.hurtDir.value as THREE.Vector2).set(x / n, y / n); }
 }
-function pause(on: boolean) { game.paused = on; menu?.toggleAttribute("hidden", !on); if (on) down.clear(); }
+function pause(on: boolean) { /* The studio never pauses: the hands are tried while the panel is open. */ if (studio && on) { down.clear(); return; } game.paused = on; menu?.toggleAttribute("hidden", !on); if (on) down.clear(); }
 async function play() { try { await canvas.requestPointerLock(); pause(false); } catch { /* the browser said no; stay paused */ } }
 document.addEventListener("pointerlockchange", () => { if (document.pointerLockElement !== canvas && ready) pause(true); });
 addEventListener("blur", () => { if (ready) pause(true); });
@@ -197,6 +200,8 @@ $("#resume")?.addEventListener("click", () => void play());
 $("#restart")?.addEventListener("click", () => { at.set(ARENA.eye.x, floor(ARENA.eye.x, ARENA.eye.z) + 1.64, ARENA.eye.z); vel.set(0, 0, 0); heading = Math.atan2(ARENA.look.z - ARENA.eye.z, ARENA.look.x - ARENA.eye.x); tilt = 0; dash.left = 0; dash.stock = DASH.charges; AFFLICT.poison = AFFLICT.slow = AFFLICT.dizzy = 0; KNOCK.set(0, 0, 0); void play(); });
 const slider = $("#sensitivity") as HTMLInputElement | null; if (slider) { slider.value = String(sensitivity); slider.addEventListener("input", () => localStorage.setItem("neon.sensitivity", slider.value)); }
 canvas.addEventListener("click", () => { if (game.paused && ready) void play(); });
+/* In the studio the pointer is free, for the panel: a press on the picture casts (hands.ts hears it let go). */
+if (studio) canvas.addEventListener("mousedown", e => { if (e.button === 0 && !document.pointerLockElement) (globalThis as any).NEON_HOLD?.(true); });
 /* Natively F11 takes the whole screen and gives it back (a browser does so by itself). */
 if (native) addEventListener("keydown", e => { if (e.code === "F11" && !e.repeat) void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(err => console.warn(err)); });
 addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat && !game.paused) INSPECT.want = true; if (e.code === "Space") e.preventDefault(); if (e.code === "F2") { e.preventDefault(); looks.toggle(); if (!game.paused) { pause(true); void document.exitPointerLock?.(); } return; } if (game.paused) return; down.add(e.code); if (e.code === "KeyQ" && !e.repeat) dash.wanted = true; if (e.code === "KeyH") $("#stats")?.toggleAttribute("hidden"); });
@@ -204,6 +209,21 @@ addEventListener("keyup", e => down.delete(e.code));
 addEventListener("pointermove", e => { if (document.pointerLockElement !== canvas) return; const k = 0.0021 * Number(slider?.value ?? sensitivity); heading += e.movementX * k; tilt = Math.max(-1.45, Math.min(1.45, tilt - e.movementY * k)); });
 addEventListener("resize", () => town.resize());
 let startPressed = false;
+
+/** "Clear effects" (F2, Backspace): done at the start of the next frame, when what slept (sleep.ts) is awake. */
+let wipe = false;
+(globalThis as any).NEON_CLEAR = () => { wipe = true; };
+function clearAll() {
+  for (const s of systems) s.clear?.();
+  FX.shake = FX.quake = FX.stop = FX.flying = FX.charge = FX.busy = FX.slow = FX.lunge = slow = 0; FX.recoil.age = FX.kick.age = FX.punch.age = FX.tip.age = shove.age = dash.age = 9;
+  dash.left = 0; shove.speed = 0; KNOCK.set(0, 0, 0); IMPACT.frames = 0; HURT.amount = HURT.kick = 0; HURT.age = 9; AFFLICT.poison = AFFLICT.slow = AFFLICT.dizzy = curse.poison = curse.slow = curse.dizzy = 0; INSPECT.want = false;
+  // Only how much there is of each: the sizes (suckSize, heatSize) are left as they are.
+  for (const u of [WARP.haze, WARP.ring, WARP.split, WARP.blastRing, WARP.glitch, WARP.focus, WARP.suck, WARP.hurt, WARP.wet, WARP.impact, WARP.impactFlip, WARP.dash, WARP.poison, WARP.dizzy, WARP.heavy, WARP.shatter, WARP.ballR, WARP.heatAmount, WARP.shock, WARP.warm, GLASS_WARP.count, GLASS_WARP.split, GLASS_WARP.fall, GLASS_WARP.flash]) u.value = 0;
+  for (const s of [...SLICES, ...SWORD_SLICES]) s.look.value.set(0, 0, 0.01, 0.01);
+  for (const s of CUT_TEARS) s.look.value.set(0, 0, 0.05, 0);
+  for (const s of CUT_SPHERES) s.value.set(0, 0, 0, 0);
+  /* The last frames are not blended into the next. */ town.picture.reset();
+}
 
 let ready = false, f = 0, last = performance.now(), since = last, meant = NaN, sum = 0, count = 0;
 const opened = performance.now(), stats = $("#stats");
@@ -216,13 +236,13 @@ town.renderer.setAnimationLoop((time: number) => {
   if (start && !startPressed && ready) pause(!game.paused); startPressed = start; if (game.paused && ready && pad?.buttons[0]?.pressed) pause(false);
   const live = ready && !game.paused ? dt : 0;
   /* A hit stops the world (not the eye) for a moment; a spell that gathers slows it. */ slow += (Math.min(0.95, FX.slow) - slow) * (1 - Math.exp(-live * 20)); const world = (FX.stop > 0 ? live * 0.07 : live) * (1 - slow); FX.stop = Math.max(0, FX.stop - live);
-  move(live); around(); wake(); for (const s of systems) s.update(s.live ? live : world, game); INSPECT.want = false; feel(live);
+  move(live); around(); wake(); if (wipe) { wipe = false; clearAll(); } for (const s of systems) s.update(s.live ? live : world, game); INSPECT.want = false; feel(live);
   // A dash's punch in the field of view, over what the hands have set, for this picture only.
   const fov = camera.fov, punch = DASH.fov * rush() - 6 * curse.slow /* slowed, the view narrows */ + (FX.recoil.age < 0.6 ? (2 + 6 * FX.recoil.power) * (1 - Math.exp(-FX.recoil.age * 60)) * Math.exp(-FX.recoil.age * 10) : 0) + (FX.punch.age < 0.4 ? FX.punch.fov * (1 - Math.exp(-FX.punch.age * 80)) * Math.exp(-FX.punch.age * 13) * 1.4 : 0); FX.punch.age += live; if (Math.abs(punch) > 0.01) { camera.fov = fov + punch; camera.updateProjectionMatrix(); }
   for (const f of FX.frame) f(); if (ready) rest(town.scene);
   town.frame(dt, ready ? 2.5 : 30); if (Math.abs(punch) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
-  if (!ready && f > 8 && (town.there || now - opened > 90000)) {
-    ready = true; town.complete(); $("#wait")?.setAttribute("hidden", ""); pause(true); console.log(`ready after ${((now - opened) / 1000).toFixed(1)} s`);
+  if (!ready && f > 8 && (studio || town.there || now - opened > 90000)) {
+    ready = true; town.complete(); $("#wait")?.setAttribute("hidden", ""); if (studio) { pause(false); $("#pause")?.setAttribute("hidden", ""); } else pause(true); console.log(`ready after ${((now - opened) / 1000).toFixed(1)} s`);
     void (town.renderer.backend as any).device?.queue?.onSubmittedWorkDone?.();
   }
   // A burst of effects is not the scene: the detail is not changed for it (a change of detail costs the city a stall the first time).

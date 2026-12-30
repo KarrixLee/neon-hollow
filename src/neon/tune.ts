@@ -289,12 +289,19 @@ export function tune(town: Town) {
     for (const put of refresh) put();
   });
   /* The idle card swap, played now as it plays in the game: the flourish section's own Play button, which runs it even while paused. */ const swap = button("Play card swap", () => holds.find(h => h.textContent === "Play flourish")?.click());
-  /* The city or a plain backdrop behind the hands. */ const scenery = button("Background: city", b => { STUDIO.on = !STUDIO.on; b.textContent = STUDIO.on ? "Background: plain" : "Background: city"; b.classList.toggle("on", STUDIO.on); });
-  /* For tuning in peace: no ghost or brute comes, and those there go. */ let calm = false; const enemies = button("Enemies: on", b => { calm = !calm; b.textContent = calm ? "Enemies: off" : "Enemies: on"; b.classList.toggle("on", calm); const G = (globalThis as any).NEON_GHOSTS, B = (globalThis as any).NEON_BRUTES; if (calm) { G?.clear?.(); B?.clear?.(); } else { G?.resume?.(); B?.resume?.(); } });
+  /* The city or a plain backdrop behind the hands. */ const scenery = button(STUDIO.on ? "Background: plain" : "Background: city", b => { STUDIO.on = !STUDIO.on; b.textContent = STUDIO.on ? "Background: plain" : "Background: city"; b.classList.toggle("on", STUDIO.on); });
+  /* For tuning in peace: no ghost or brute comes, and those there go. */ let calm = town.studio; const enemies = button(calm ? "Enemies: off" : "Enemies: on", b => { calm = !calm; b.textContent = calm ? "Enemies: off" : "Enemies: on"; b.classList.toggle("on", calm); const G = (globalThis as any).NEON_GHOSTS, B = (globalThis as any).NEON_BRUTES; if (calm) { G?.clear?.(); B?.clear?.(); } else { G?.resume?.(); B?.resume?.(); } });
   /* The posing page: the joints dragged on the hand itself. What it saves shows here at once. */ const posing = button("Pose hands…", () => { window.open("pose.html", "neon-pose"); });
   /* The page is the browser's: ThreeRT opens no second window. */ if ((globalThis as any).ThreeRT) posing.hidden = true;
   addEventListener("storage", e => { if (e.key !== POSE_STORE) return; followSaved(e.newValue); for (const put of refresh) put(); });
   const foot = document.createElement("div"); foot.className = "foot"; foot.append(enemies, scenery, swap, copy, reset);
-  panel.append(posing, foot, out); show(); document.body.append(panel);
+  enemies.classList.toggle("on", calm);
+  /* Every effect, idle and held pose is dropped (game.ts). */ const clearAll = () => { hold(""); SPEAR_IDLE.t = SPARK_IDLE.t = -1; (globalThis as any).NEON_CLEAR?.(); };
+  addEventListener("keydown", e => { if (e.code !== "Backspace" || e.repeat || (e.target as HTMLElement | null)?.matches?.("input:not([type=range]), textarea, select, [contenteditable]")) return; e.preventDefault(); clearAll(); });
+  const tools = document.createElement("div"); tools.className = "foot"; tools.append(button("Clear effects (Backspace)", b => { clearAll(); b.blur(); }));
+  /* The studio: this page without the city, for tuning. What is saved here is what the game reads. */
+  if (town.studio) { scenery.hidden = true; panel.hidden = false; tools.append(button("Reload studio", () => location.reload())); }
+  else if (!(globalThis as any).ThreeRT) tools.append(button("Open studio…", () => { window.open("?studio", "neon-studio"); }));
+  panel.append(posing, tools, foot, out); show(); document.body.append(panel);
   return { look, apply, toggle: () => { panel.hidden = !panel.hidden; if (panel.hidden) hold(""); } };
 }

@@ -25,6 +25,7 @@ import { CityStream, RAY_TRIANGLES } from "./stream.ts";
 export type TownOptions = {
   base?: string; /** It begins where most begin: what is needed there comes first and in one piece. */ start?: boolean; hour?: number; /** 0 dry, 1 after rain. */ wet?: number; /** Clouds, rain and haze, see `Weather`. */ cover?: number; rain?: number; mist?: number; fov?: number; exposure?: number;
   /** Metres inside which a cell is drawn from its parts. */ near?: number; /** And a block, a quarter, a district from what lies in it. */ open?: [number, number, number]; /** What an error counts for in those. */ coarse?: number; /** Metres inside which rays, or shadows, meet the walls of a cell as they are. */ rays?: number; /** Whether pictures that began at half their size become as large as they are. */ sharp?: boolean; /** Error of a mesh in the picture as it is drawn, in pixels. */ pixels?: number; memoryMiB?: number; /** How much is asked for ahead of its coming. Over a slow line what is needed now stands behind all of that. */ flightMiB?: number;
+  /** The tuning studio (Neon Hollow, ?studio): none of the city is streamed, so that it starts at once. */ studio?: boolean;
   /** Cars and people, or nobody. */ /** Pixels of the picture at most. */ dots?: number; move?: { cars?: number; people?: number; /** Metres round the eye in which people walk. */ reach?: number }; hybrid?: object; picture?: PictureOptions;
 };
 /** What the device can do. A browser gives a page the least that all devices have, 128 MB to a buffer, unless it asks for more. */
@@ -39,6 +40,7 @@ export async function where(): Promise<string> { for (const b of ["/city", "/cor
 export class Town {
   readonly renderer: HybridRenderer; readonly store: VirtualStore; readonly scene = new THREE.Scene(); readonly camera: THREE.PerspectiveCamera;
   readonly clock: Clock; readonly lamps: Lamps; city!: CityStream; net!: Net; movers?: Movers; flow?: Flow; private drops!: THREE.Mesh; picture!: Picture; private readonly o: TownOptions; exposure: number; /** Pixels drawn for one on the screen, along an edge: detail is for those. */ private scale: number;
+  /** No city is streamed: see TownOptions.studio. */ get studio() { return !!this.o.studio; }
   /** The sun's shadow, where no rays are traced. */ readonly cascades?: Cascades; /** Materials that a browser is still compiling. */ private readonly compiling?: { pending: number };
   private constructor(renderer: HybridRenderer, o: TownOptions, line: boolean) {
     this.renderer = renderer; this.o = o; this.line = line; /* Headlights only where there are cars: a light that is never lit is still worked out at every pixel. */ this.lamps = new Lamps(20, o.move ? 6 : 0); this.exposure = o.exposure ?? 1; this.scale = renderer.getPixelRatio() * ((o.hybrid as { renderScale?: number } | undefined)?.renderScale ?? 1); const most = (renderer.backend as any).device.limits, /* The larger of its two buffers has three quarters of it. */ room = Math.floor(Math.min(most.maxBufferSize, most.maxStorageBufferBindingSize) / 2 ** 20 / 0.75);
@@ -62,8 +64,10 @@ export class Town {
     if (o.move && t.line) { t.moving = true; void moving().catch(e => console.error(e)).finally(() => { t.moving = false; }); }
     t.city = await CityStream.load(renderer as any, t.store, files, { tile: cityMaterial(layers, { signs }), piece, leaf: cityMaterial(layers, { instanced: true, leaves: true }), canopy: cityMaterial(layers, { leaves: true }), passing: cityMaterial(layers, { signs, passing: true }), wilting: cityMaterial(layers, { leaves: true, passing: true }), glass: glassMaterial(), traced }, { near: o.near, open: o.open, rays: o.rays, coarse: o.coarse, raster: !!t.cascades }); t.scene.add(t.city.group);
     if (o.move && !t.line) { progress("people"); await moving(); } add(t.city.traced);
+    if (o.studio) { t.city.group.visible = false; t.leave = files.leave; } else {
     t.after = async () => { t.city.shade(); if (o.move) { await t.calm(); await flow(); } if (o.sharp !== false) await sharpen(() => t.calm()); }; t.leave = files.leave; if (!t.line) { await t.after(); t.after = undefined; }
-    const boards = await screens(base, signs); if (boards) t.scene.add(boards); const land = await horizon(base); if (land) t.scene.add(land); t.drops = rain(net); t.scene.add(t.drops);
+    const boards = await screens(base, signs); if (boards) t.scene.add(boards); const land = await horizon(base); if (land) t.scene.add(land); }
+    t.drops = rain(net); t.scene.add(t.drops);
     t.scene.traverse(g => { if (g === t.scene || (g as THREE.Group).isGroup) g.matrixAutoUpdate = false; });
     const air = airTo(positionWorld) as any; (t.scene as any).fogNode = vec4(mix(output.rgb, air.rgb, air.a), output.a);
     t.picture = new Picture(renderer as any, t.scene, t.camera, o.picture); return t;
@@ -91,7 +95,7 @@ export class Town {
     world.eye.value = Math.max(0.5, camera.position.y - this.net.height(camera.position.x, camera.position.z));
     store.budgetMs = ms > 10 ? ms : 4; store.uploadMiB = ms > 10 ? 256 : 8;
     /* The street lights that are lights stand in the cells. */ { const u = world.unlit, to = city.detailed(camera.position.x, camera.position.z) ? 0 : 1; u.value += (to - (u.value as number)) * Math.min(1, dt * 1.5 + (this.settledOnce ? 0 : 1)); this.settledOnce = true; }
-    lap("lamps"); city.update(camera.position, dt, ms); world.grain.value = (world.grain.value + 1) % 64; lap("stream"); store.update(camera, innerHeight * this.scale, dt); lap("store"); // By night the city from the air is points of light on black, and a street is a lit room.
+    lap("lamps"); if (!this.o.studio) city.update(camera.position, dt, ms); world.grain.value = (world.grain.value + 1) % 64; lap("stream"); store.update(camera, innerHeight * this.scale, dt); lap("store"); // By night the city from the air is points of light on black, and a street is a lit room.
     const up = (camera.position.y - this.net.height(camera.position.x, camera.position.z)) / 45, street = 1 / (1 + up * up);
     this.cascades?.follow(camera, clock.to, (city.traced as Shells).changes);
     this.picture.render(dt, clock.level, this.exposure * (1 - (0.6 - 0.42 * street) * clock.night), clock.night, clock.light); lap("render");
