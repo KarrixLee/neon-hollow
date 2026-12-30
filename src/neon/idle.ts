@@ -77,7 +77,7 @@ export function spearAt(t: number) {
   m.stop = stop; m.angle = twirlAngle(t);
   m.form = ease(t, 0, T.form * 0.9) * (1 - ease(t, total - T.out, total - 0.02));
   m.wheel = during(t, T.form * 0.7, T.form + 0.3 * T.rev, stop - 0.22 * T.rev, stop);
-  m.left = T.left >= 0.5 ? during(t, give - 0.09, give + 0.05, take - 0.05, take + 0.09) : 0;
+  /* The bow is the left hand's: it gives it to the right to spin, and takes it back once the wheel stops. */ m.left = T.left >= 0.5 ? 1 - during(t, T.form * 0.55, T.form * 0.95, stop + 0.05 * T.rev, stop + 0.3 * T.rev) : 0;
   m.flick = u > 0 ? T.flick * Math.sin(u * 26) * Math.exp(-u / 0.085) : 0;
   return m;
 }
@@ -112,13 +112,13 @@ export function idleHand(right: boolean, ready: IdlePose, toward: Toward) {
     still();
     if (right) {
       const keys: Key[] = pass
-        ? [[0, undefined], [T.form, ready], [T.form + 0.35 * r, T.spin], [give - 0.45 * r, T.spin], [give, T.pass], [take, T.pass], [stop - 0.12 * r, ready], [total - T.out, ready], [total, undefined]]
+        ? [[0, undefined], [T.form * 0.55, T.pass], [T.form, ready], [T.form + 0.35 * r, T.spin], [stop - 0.5 * r, T.spin], [stop, T.pass], [stop + 0.3 * r, T.pass], [Math.min(total - 0.02, stop + 0.3 * r + 0.28), undefined], [total, undefined]]
         : [[0, undefined], [T.form, ready], [T.form + 0.35 * r, T.spin], [stop - 0.5 * r, T.spin], [stop, ready], [total - T.out, ready], [total, undefined]];
       // The twirl's own places are brought in toward the eye (the grip it begins and ends in stays).
       for (const k of keys) if (k[1] && k[1] !== ready) k[1] = closer(k[1]);
       along(keys, t, w, toward);
     } else if (pass) {
-      const much = during(t, give - 0.7 * r, give - 0.04, take + 0.04, take + 0.8 * r) * w; if (much > 0) toward(closer(T.catch), much);
+      /* The left holds it out to be taken, and again to take it back. */ const much = Math.max(during(t, 0, T.form * 0.45, T.form * 0.6, T.form), during(t, stop - 0.25 * r, stop, stop + 0.35 * r, stop + 0.6 * r)) * w; if (much > 0) toward(closer(T.catch), much);
     }
     const s = spearAt(t), a = s.angle, holds = right ? 1 - s.left : s.left, turning = s.wheel * holds * w, u = t - stop;
     // The wrist rolls with the wheel, and the fingers open and pass the shaft along.

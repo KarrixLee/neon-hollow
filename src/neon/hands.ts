@@ -10,7 +10,7 @@ import { WARP } from "../picture.ts";
 import { CARD, CARD_GRAB, CARD_LEFT, CARD_MOTION, FLOURISH, flourishMarks, flourishSeconds, throwPhase, throwRelease, throwSeconds } from "./cards.ts";
 import { SWORD, swordHand, swordHeld, swordStep } from "./sword.ts";
 import { IDLE_AT, SPARK_IDLE, SPEAR_IDLE, idleHand, stepIdles } from "./idle.ts";
-import { ARROW_DRAW, ARROW_NOCK, BOW, BOW_CARRY, BOW_HOLD, BOW_RELEASE, BOW_STATE, fistAt, pinchAt } from "./bow.ts";
+import { ARROW_DRAW, ARROW_DRAW_FLAT, ARROW_NOCK, ARROW_NOCK_FLAT, BOW, BOW_CARRY, BOW_HOLD, BOW_HOLD_FLAT, BOW_RELEASE, BOW_RELEASE_FLAT, BOW_STATE, fistAt, pinchAt } from "./bow.ts";
 
 type N = any;
 const hash = hash0 as (x: N) => N;
@@ -404,15 +404,18 @@ export async function hands(scene: THREE.Scene): Promise<System> {
         // The rain bow: the left hand comes up gripping it; the right pinches the string, draws to the jaw and snaps open.
         if (bowUp > 0.001) {
           const gait = v(across8 * 0.5, side * breathe * 0.4 - bounce * 0.004 * moving + dip - 0.03 * running * air, 0);
-          /* Laid flat (every third shot): the whole draw turns about the line of sight, and comes closer. */
-          const aim = smooth(BOW_STATE.aim), flat = smooth(BOW_STATE.flat) * aim, roll = BOW.flatRoll * flat * Math.PI / 180, near = 1 + (BOW.flatNear - 1) * flat;
-          const laid = (p: CardPose): CardPose => { if (flat < 0.001) return p; const x = p.at.x, y = p.at.y + 0.04, c = Math.cos(roll), s = Math.sin(roll); return { ...p, at: v(x * c - y * s, x * s + y * c - 0.04, p.at.z * near), rot: v(p.rot.x, p.rot.y, p.rot.z + BOW.flatRoll * flat) }; };
-          const to = (p: CardPose, much: number) => { if (much > 0.001) { const q = laid(p); toward({ ...q, at: q.at.clone().add(gait) }, much); } };
+          const aim = smooth(BOW_STATE.aim), flat = smooth(BOW_STATE.flat);
+          const to = (p: CardPose, much: number) => { if (much > 0.001) toward({ ...p, at: p.at.clone().add(gait) }, much); };
+          /* Upright, then as far as it is laid flat (every third quick shot) its own tuned poses. */ const both = (up: CardPose, laid: CardPose, much: number) => { to(up, much); to(laid, much * flat); };
           if (side < 0) {
-            /* Carried low at the side, then raised to aim. */ toward({ ...BOW_HOLD, at: BOW_CARRY.at.clone().add(gait), rot: v(BOW_HOLD.rot.x, BOW_HOLD.rot.y, BOW_HOLD.rot.z - (BOW.carryCant - 11)) }, bowUp);
-            to(BOW_HOLD, bowUp * aim); const u = loose < 9 ? loose / 0.045 : 0; at.z -= BOW.kick * (u > 0 ? u * Math.exp(1 - u) : 0) * bowUp;
+            /* Carried at the side: swung up and down with the stride when walking, held flat across when running; then raised to aim. */
+            if (side < 0) BOW_STATE.running = running;
+            const swung = BOW_CARRY.swing * walking * Math.sin(phase), roll = -(BOW.carryCant + (BOW.runCant - BOW.carryCant) * running - 11);
+            toward({ ...BOW_HOLD, at: BOW_CARRY.at.clone().lerp(BOW_CARRY.run, running).add(gait).add(v(0, swung, 0)), rot: v(BOW_HOLD.rot.x + swung * 300, BOW_HOLD.rot.y, BOW_HOLD.rot.z + roll) }, bowUp);
+            both(BOW_HOLD, BOW_HOLD_FLAT, bowUp * aim); /* The bow arm pushes out against the draw. */ at.z -= BOW.push * smooth(bowDraw) * bowUp * aim; const u = loose < 9 ? loose / 0.045 : 0; at.z -= BOW.kick * (u > 0 ? u * Math.exp(1 - u) : 0) * bowUp;
           } else {
-            to(ARROW_NOCK, bowUp * aim); to(ARROW_DRAW, bowUp * aim * smooth(bowDraw)); to(BOW_RELEASE, bowUp * aim * snapped);
+            /* Carried, the bow is the left hand's alone: the right is out of sight until it comes to the string. */ at.y -= 0.6 * bowUp * (1 - aim);
+            both(ARROW_NOCK, ARROW_NOCK_FLAT, bowUp * aim); both(ARROW_DRAW, ARROW_DRAW_FLAT, bowUp * aim * smooth(bowDraw)); both(BOW_RELEASE, BOW_RELEASE_FLAT, bowUp * aim * snapped);
             // Held at the full, the arm shakes with it.
             const shake = 0.0016 * BOW.tremble * clamp01((bowDraw - 0.8) / 0.2) * bowUp; at.x += Math.sin(t * 47) * shake; at.y += Math.sin(t * 53 + 1) * shake;
           }

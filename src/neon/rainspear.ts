@@ -478,7 +478,7 @@ export async function rainSpear(town: Town): Promise<System> {
   }
 
   /* For testing. */ (globalThis as any).NEON_SPEAR = shots;
-  FX.casts.push(power => { if (SPELL.current !== ME) return; if (BOW_STATE.pending) { launch(BOW_STATE.pending.power); BOW_STATE.pending = undefined; } bowCast(power); FX.busy = Math.max(FX.busy, 2); });
+  /* Every shot through the bow, in turn (bow.ts keeps one let go while another waits). */ FX.casts.push(power => { if (SPELL.current !== ME) return; bowCast(power); FX.busy = Math.max(FX.busy, 2); });
   /** The arrow on the string: its nock and the way it points (world), from where the hands are. */
   const arrow = { tail: new THREE.Vector3(), axis: new THREE.Vector3(0, 0, -1) };
   function aimArrow() {
@@ -500,7 +500,7 @@ export async function rainSpear(town: Town): Promise<System> {
     for (let i = 0; i < 6; i++) puff(a, 0.07, 0.8, 0.35, 0.14, 1.2);
     if (power > 0.6) glint(a, 0.2 * power, 0.16);
     // The recoil, as it leaves (the aim is already taken): a small jerk of the eye and a short shake, the world held for a few frames.
-    /* A quick shot jolts just a little; a charged release far more. */ const full = BOW_STATE.lastFlat || power < 0.45 ? 0 : (power - 0.45) / 0.55; FX.kick.pitch = (BOW.recoil + (BOW.recoilFull - BOW.recoil) * full) * Math.PI / 180; FX.kick.yaw = 0; FX.kick.age = 0; FX.shake = Math.max(FX.shake, BOW.shake + (BOW.shakeFull - BOW.shake) * full); FX.stop = Math.max(FX.stop, 0.035 + 0.045 * power); FX.busy = Math.max(FX.busy, 2);
+    /* A quick shot jolts just a little; a charged release far more. */ const full = BOW_STATE.lastFlat || power < 0.45 ? 0 : (power - 0.45) / 0.55, flatKick = BOW_STATE.lastFlat ? BOW.flatKick : 1; FX.kick.pitch = (BOW.recoil * flatKick + (BOW.recoilFull - BOW.recoil) * full) * Math.PI / 180; FX.kick.yaw = 0; FX.kick.age = 0; FX.shake = Math.max(FX.shake, BOW.shake + (BOW.shakeFull - BOW.shake) * full); FX.stop = Math.max(FX.stop, 0.035 + 0.045 * power); FX.busy = Math.max(FX.busy, 2);
   }
 
   /** The end of a flight, at `at`: a column of water, spikes out of the ground, a crown, rings and spray; in the air, only a burst. */
