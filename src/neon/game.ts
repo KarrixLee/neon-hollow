@@ -25,10 +25,13 @@ export const systems: System[] = [];
 const $ = (s: string) => document.querySelector<HTMLElement>(s);
 const quality: string = (globalThis as any).patch?.quality ?? "high";
 const deviceMemory = (navigator as any).deviceMemory ?? 4;
+/** ThreeRT's own window (tools/neon-native.ts): no browser. */
+const native = !!(globalThis as any).ThreeRT;
 /** The city's own settings for a browser (src/main.ts), with the arena's night and rain and no traffic. */
 const options = {
-  base: new URL("city", location.href).href,
-  memoryMiB: deviceMemory >= 8 ? 1216 : 704, sharp: true, exposure: 0.78, flightMiB: 14, pixels: 2.5, /* The canvas at the screen's own size, so that the browser never stretches it (that looks soft). */ dots: Infinity, near: 50, open: [180, 480, 1800] as [number, number, number], coarse: 0.5,
+  /* A bare path natively: with http the city would be taken to come over a slow line (src/town.ts). */
+  base: native ? new URL("city", location.href).pathname : new URL("city", location.href).href,
+  memoryMiB: native || deviceMemory >= 8 ? 1216 : 704, sharp: true, exposure: 0.78, flightMiB: native ? undefined : 14, pixels: 2.5, /* The canvas at the screen's own size, so that the browser never stretches it (that looks soft). */ dots: Infinity, near: 50, open: [180, 480, 1800] as [number, number, number], coarse: 0.5,
   /* No `move`: no cars and nobody on foot, and none of their files in the release. */ fov: 72,
   /* A cinematic night, not a phone's night mode: shadows are not evened out, blacks are deeper, colours stronger. */
   picture: { local: 0.24, contrast: 1.95, black: 0.03, saturation: 1.28, faint: 1.7, warm: -0.13, tint: 0.05, glow: 0.07,
@@ -192,6 +195,8 @@ $("#resume")?.addEventListener("click", () => void play());
 $("#restart")?.addEventListener("click", () => { at.set(ARENA.eye.x, floor(ARENA.eye.x, ARENA.eye.z) + 1.64, ARENA.eye.z); vel.set(0, 0, 0); heading = Math.atan2(ARENA.look.z - ARENA.eye.z, ARENA.look.x - ARENA.eye.x); tilt = 0; dash.left = dash.cool = 0; AFFLICT.poison = AFFLICT.slow = AFFLICT.dizzy = 0; KNOCK.set(0, 0, 0); void play(); });
 const slider = $("#sensitivity") as HTMLInputElement | null; if (slider) { slider.value = String(sensitivity); slider.addEventListener("input", () => localStorage.setItem("neon.sensitivity", slider.value)); }
 canvas.addEventListener("click", () => { if (game.paused && ready) void play(); });
+/* Natively F11 takes the whole screen and gives it back (a browser does so by itself). */
+if (native) addEventListener("keydown", e => { if (e.code === "F11" && !e.repeat) void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(err => console.warn(err)); });
 addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat && !game.paused) INSPECT.want = true; if (e.code === "Space") e.preventDefault(); if (e.code === "F2") { e.preventDefault(); looks.toggle(); if (!game.paused) { pause(true); void document.exitPointerLock?.(); } return; } if (game.paused) return; down.add(e.code); if (e.code === "KeyQ" && !e.repeat) dash.wanted = true; if (e.code === "KeyH") $("#stats")?.toggleAttribute("hidden"); });
 addEventListener("keyup", e => down.delete(e.code));
 addEventListener("pointermove", e => { if (document.pointerLockElement !== canvas) return; const k = 0.0021 * Number(slider?.value ?? sensitivity); heading += e.movementX * k; tilt = Math.max(-1.45, Math.min(1.45, tilt - e.movementY * k)); });

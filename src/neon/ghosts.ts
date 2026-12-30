@@ -312,7 +312,7 @@ export async function ghosts(town: Town): Promise<System> {
   // Sounds, made on the spot.
   let audio: AudioContext | undefined, hiss: AudioBuffer;
   const ready = () => {
-    if (!navigator.userActivation?.hasBeenActive) return false;
+    /* ThreeRT has no userActivation and needs no click before it may play. */ if (!(globalThis as any).ThreeRT && !navigator.userActivation?.hasBeenActive) return false;
     if (!audio) { audio = new AudioContext(); hiss = audio.createBuffer(1, audio.sampleRate, audio.sampleRate); const s = hiss.getChannelData(0); for (let i = 0; i < s.length; i++) s[i] = Math.random() * 2 - 1; }
     return true;
   };
