@@ -5,14 +5,16 @@ import { LOOK, RANGES, STORE } from "./tune.ts";
 
 const KEY = "neon.settings.1";
 /** Detail: how many pixels of error the city may show at a distance, times the game's own; less is finer. */
-export const DETAIL = [["Ultra", 1], ["High", 1.3], ["Medium", 1.7], ["Low", 2.2]] as const;
+export const DETAIL = [["Extreme (finest)", 0.7], ["Ultra", 1], ["High", 1.3], ["Medium", 1.7], ["Low", 2.2]] as const;
+/** Frame rate limits: none, or so many frames a second (more time for each, for a finer picture at a steady pace). */
+export const CAPS = [["Off", 0], ["30 fps", 30], ["60 fps", 60]] as const;
 /** How far out the city keeps its full shapes before it draws blocks and districts in simpler ones. */
 export const DISTANCE = [["Near (fastest)", 0.6], ["Normal", 1], ["Far", 1.5]] as const;
 export const SETTINGS = {
   /** Share of the screen's pixels along each edge that is drawn; the rest is filled in from the frames before. */ res: 1,
-  detail: 0, /** Steps resolution and detail down by itself when frames are slow. */ auto: false,
-  far: 1, reflections: true, motionBlur: true, fov: 72, hud: true, fps: false,
-  ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { return {}; } })(),
+  detail: 1, /** Steps resolution and detail down by itself when frames are slow. */ auto: false,
+  far: 1, reflections: true, motionBlur: true, fov: 72, hud: true, fps: false, /** Index into CAPS. */ cap: 0,
+  ...(() => { try { const s = JSON.parse(localStorage.getItem(KEY) ?? "{}"); /* Saved before "Extreme" came first: the same detail, one further down. */ if (s.v !== 2 && typeof s.detail === "number") s.detail++; return { ...s, v: 2 }; } catch { return {}; } })(),
 };
 const save = () => localStorage.setItem(KEY, JSON.stringify(SETTINGS));
 type Look = typeof LOOK;
@@ -53,8 +55,10 @@ export function settings(h: SettingsHooks) {
   // Performance and sharpness.
   const perf = section("Graphics", true);
   const px = (s: number) => `${Math.round(s * 100)}% · ${Math.round(innerWidth * devicePixelRatio * s)}×${Math.round(innerHeight * devicePixelRatio * s)}`;
-  const res = slider(perf, "Render resolution", 0.5, 1, 0.01, () => SETTINGS.res, x => { SETTINGS.res = x; save(); if (!SETTINGS.auto) h.quality(x, SETTINGS.detail); }, px);
-  note(perf, "Below 100% the game draws fewer pixels and builds the full-size picture from several frames (a temporal upscale, like DLSS without the AI).");
+  const res = slider(perf, "Render resolution", 0.5, 1.5, 0.01, () => SETTINGS.res, x => { SETTINGS.res = x; save(); if (!SETTINGS.auto) h.quality(x, SETTINGS.detail); }, px);
+  note(perf, "Below 100% the game draws fewer pixels and builds the full-size picture from several frames (a temporal upscale, like DLSS without the AI). Above 100% it draws more pixels than the screen has, for a sharper picture (slower).");
+  choose(perf, "Frame rate limit", CAPS.map(c => c[0]), () => SETTINGS.cap, i => { SETTINGS.cap = i; save(); });
+  note(perf, "A limit of 30 gives each frame twice the time: turn resolution and detail up and it stays steady.");
   choose(perf, "City detail", DETAIL.map(d => d[0]), () => SETTINGS.detail, i => { SETTINGS.detail = i; save(); if (!SETTINGS.auto) h.quality(SETTINGS.res, i); });
   choose(perf, "View distance (far buildings simpler; reload)", DISTANCE.map(d => d[0]), () => SETTINGS.far, i => { SETTINGS.far = i; later(); });
   note(perf, "City detail and view distance decide how many polygons distant buildings keep: lower is faster.");
