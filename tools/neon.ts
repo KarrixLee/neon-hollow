@@ -3,7 +3,7 @@
 //   city   out/neon/city: what a browser reads of the baked city (tools/web-pack.ts, then web-deflate.ts for the large files).
 //   size   the release's size by part, against patch's 2 GB.
 //   serve  out/neon on http://127.0.0.1:8080 with patch's game host headers, and byte ranges (206) as the city's stream needs.
-import { spawnSync } from "node:child_process"; import { createReadStream, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"; import { createServer } from "node:http"; import { createRequire } from "node:module"; import { extname, join, normalize, relative } from "node:path"; import { brotliDecompressSync } from "node:zlib";
+import { spawnSync } from "node:child_process"; import { appendFileSync, createReadStream, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"; import { createServer } from "node:http"; import { createRequire } from "node:module"; import { extname, join, normalize, relative } from "node:path"; import { brotliDecompressSync } from "node:zlib";
 // The release's city: city-arena, baked with  KEEP=-2,5,1,8 npm run bake -- shibuya arena --city=city-arena  (NEON_CITY to choose another).
 const root = join(import.meta.dirname, ".."), /* NEON_OUT serves (or builds) another folder: a frozen copy to play while work goes on. */ out = join(root, process.env.NEON_OUT ?? "out/neon"), city = join(root, process.env.NEON_CITY ?? "city-arena"), LIMIT = 2 * 1024 ** 3;
 const { build } = createRequire(join(root, "engine/package.json"))("esbuild") as { build(o: object): Promise<{ metafile: { outputs: Record<string, { entryPoint?: string }> } }> };
@@ -44,7 +44,18 @@ function serve() {
   const types: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".wasm": "application/wasm", ".ogg": "audio/ogg", ".mp3": "audio/mpeg", ".wav": "audio/wav" };
   // patch's game host headers, from its guide (pch guide, "Play-test it first").
   const headers = { "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline' blob: https://fonts.googleapis.com; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'", "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp", "Cross-Origin-Resource-Policy": "same-origin", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes", /* Local only: lets the page take a CPU profile of itself (JS Self-Profiling). */ "Document-Policy": "js-profiling" };
+  // Filming (src/neon/capture.ts): the page sends a take's video in pieces, and when it is done, ffmpeg wraps it as an .mp4.
+  const captures = join(process.cwd(), "captures");
+  const capture = (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, url: URL) => {
+    const take = url.searchParams.get("take") ?? ""; if (!/^take-[\w-]+$/.test(take)) { res.writeHead(400).end("bad take"); return; } mkdirSync(captures, { recursive: true }); const raw = join(captures, `${take}.h264`);
+    if (url.pathname === "/capture") { const parts: Buffer[] = []; req.on("data", d => parts.push(d)); req.on("end", () => { appendFileSync(raw, Buffer.concat(parts)); res.writeHead(200).end("ok"); }); return; }
+    const fps = Math.max(1, Math.min(240, Number(url.searchParams.get("fps")) || 60)), mp4 = join(captures, `${take}.mp4`);
+    const r = spawnSync("ffmpeg", ["-y", "-loglevel", "error", "-fflags", "+genpts", "-r", String(fps), "-i", raw, "-c", "copy", "-movflags", "+faststart", mp4], { encoding: "utf8" });
+    const ok = r.status === 0 && existsSync(mp4); if (ok) rmSync(raw); console.log(ok ? `capture: ${mp4}` : `capture: ffmpeg failed: ${r.error?.message ?? r.stderr}`);
+    res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(ok ? { mp4 } : { error: r.error?.message ?? r.stderr?.slice(0, 200) }));
+  };
   const server = createServer((req, res) => {
+    { const url = new URL(req.url ?? "/", "http://x"); if (req.method === "POST" && (url.pathname === "/capture" || url.pathname === "/capture/done")) { capture(req, res, url); return; } }
     let path = normalize(decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname)).replace(/^([/\\])+/, ""); if (path === "" || path.endsWith("/") || path.endsWith("\\")) path += "index.html";
     const file = join(out, path); if (relative(out, file).startsWith("..") || !existsSync(file) || statSync(file).isDirectory()) { res.writeHead(404, headers).end("Not found"); return; }
     const total = statSync(file).size, type = types[extname(file).toLowerCase()] ?? "application/octet-stream", m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");

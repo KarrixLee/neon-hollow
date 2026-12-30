@@ -19,6 +19,7 @@ import { brutes } from "./brutes.ts";
 import { tune } from "./tune.ts";
 import { stepLoop } from "./studio.ts";
 import { rest, wake } from "./sleep.ts";
+import { CAPTURE, startCapture, stopCapture } from "./capture.ts";
 
 /** Something of the game that runs every frame: spells, ghosts, effects. */
 export type System = { update(dt: number, game: Game): void; /** Drops all that passes (effects, idles, holds): F2's "Clear effects". Enemies and the player stay. */ clear?(): void; /** Runs on real time, not the world's, which a hit or a slow spell slows: the hands, the HUD. */ live?: boolean };
@@ -208,7 +209,8 @@ if (studio) canvas.addEventListener("mousedown", e => { if (e.button === 0 && !d
 if (native) addEventListener("keydown", e => { if (e.code === "F11" && !e.repeat) void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(err => console.warn(err)); });
 addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat && !game.paused) INSPECT.want = true; if (e.code === "Space") e.preventDefault(); if (e.code === "F2") { e.preventDefault(); looks.toggle(); if (!game.paused) { pause(true); void document.exitPointerLock?.(); } return; } if (game.paused) return; down.add(e.code); if (e.code === "KeyQ" && !e.repeat) dash.wanted = true; if (e.code === "KeyH") $("#stats")?.toggleAttribute("hidden"); });
 addEventListener("keyup", e => down.delete(e.code));
-addEventListener("pointermove", e => { if (document.pointerLockElement !== canvas) return; const k = 0.0021 * Number(slider?.value ?? sensitivity); heading += e.movementX * k; tilt = Math.max(-1.45, Math.min(1.45, tilt - e.movementY * k)); });
+/* Filming: F9 starts and stops a take (capture.ts). */ addEventListener("keydown", e => { if (e.code !== "F9" || e.repeat) return; e.preventDefault(); if (CAPTURE.on) stopCapture(); else void startCapture(canvas); });
+addEventListener("pointermove", e => { if (document.pointerLockElement !== canvas) return; const k = 0.0021 * Number(slider?.value ?? sensitivity) * (CAPTURE.on ? CAPTURE.look : 1); heading += e.movementX * k; tilt = Math.max(-1.45, Math.min(1.45, tilt - e.movementY * k)); });
 addEventListener("resize", () => town.resize());
 let startPressed = false;
 

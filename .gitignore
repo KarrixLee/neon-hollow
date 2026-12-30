@@ -21,3 +21,5 @@ node_modules/
 /web/.wrangler/
 # What is of this machine alone.
 /local/
+# Takes filmed in the game (F9).
+/captures/
