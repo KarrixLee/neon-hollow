@@ -2,6 +2,7 @@
 // cavity, edge, and a spare value); the layers give it relief at true scale; dirt, wear and wet come on top.
 import * as THREE from "three/webgpu";
 import { Fn, If, Loop, abs, acos, atan, attribute, cameraPosition, cameraViewMatrix, clamp, cos, cross, dFdx, dFdy, dot, equirectUV, exp, float, floor, fract, int, length, max, min, mix, normalGeometry, normalMap, normalView, bool, normalWorldGeometry, normalize, positionGeometry, positionWorld, reflect, screenUV, select, sign, sin, smoothstep, sqrt, step, struct, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from "three/tsl";
+import { bakedCover, bakedLight } from "./lampbake.ts";
 import { interleavedGradientNoise, positionView, screenCoordinate } from "three/tsl";
 import { CLUSTER_TRIANGLES, drawnInstance, drawnTriangle } from "@threert/three/virtual";
 import { asphalt } from "./asphalt.ts";
@@ -17,7 +18,7 @@ type N = any;
 export type Layers = { a: THREE.DataArrayTexture; b: THREE.DataArrayTexture };
 
 /** What the device can do. */
-export const can = { /** Read BC7. Phones do not. */ bc7: true, /** Begin with pictures of half the size: over a line the larger ones take as long as the city. */ small: false, /** Rays find what lacquer and glass mirror. Without them it is the sky alone. */ rays: true };
+export const can = { /** Read BC7. Phones do not. */ bc7: true, /** Begin with pictures of half the size: over a line the larger ones take as long as the city. */ small: false, /** Rays find what lacquer and glass mirror. Without them it is the sky alone. */ rays: true, /** The street lamps that are no lights are baked (lampbake.ts). */ baked: false };
 /** What makes those that began so as fine as they are. */
 const larger: (() => Promise<void>)[] = [];
 export async function sharpen(calm: () => Promise<void>) { for (const f of larger.splice(0)) { await calm(); await f().catch(e => console.warn(e)); } }
@@ -490,7 +491,7 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     if (!instanced) If(world.night.greaterThan(0.01), () => {
       const off: N = length(cameraPosition.sub(positionWorld)).toVar(), from: N = max(smoothstep(70, 150, off), world.unlit).mul(/* From afar one sees less of the ground between the houses, and what one sees is the orange of many lamps. */ mix(float(1), float(0.14), smoothstep(150, 3000, off))).toVar(), here: N = ground(positionWorld).toVar(), high: N = positionWorld.y.sub(here.x), street: N = tex.equal(int(layer.asphalt)).or(tex.equal(int(layer.asphaltWorn))).or(tex.equal(int(layer.paverBlock))).or(tex.equal(int(layer.paverSlab))).or(tex.equal(int(layer.stonePave))).or(id.equal(int(MARKING))).or(id.equal(int(STREET))).and(nw.y.greaterThan(0.8));
       const lamps: N = (texture(layers.a, st.div(83)) as N).depth(int(layer.sheet)).grad(gx.div(83), gy.div(83)).a, warm: N = smoothstep(0.35, 0.65, vast), pools: N = smoothstep(0.25, 0.75, lamps).mul(0.3).add(0.12).mul(here.y.mul(1.25).add(0.12)), /* Lamps light the lowest storeys most, but the street and the houses across hand it on; and what no lamp reaches has the glow of all of the city. */ over: N = mix(float(0.026), float(0.017), smoothstep(0.3, 0.8, nw.y)).mul(dot(nw, vec3(0.62, 0.2, -0.45)).mul(0.5).add(0.85)), walls: N = exp(max(high.sub(3), 0).div(-26)).mul(here.y.mul(0.13).add(0.015)).mul(select(nw.y.greaterThan(0.8), smoothstep(5, 2, high), select(nw.y.lessThan(-0.5), float(0.35), float(1))));
-      glow.addAssign(base.mul(metal.oneMinus()).mul(mix(mix(vec3(1, 0.93, 0.8), vec3(1, 0.74, 0.46), warm), vec3(1, 0.7, 0.42), smoothstep(400, 3000, off).mul(0.8)).mul(select(street, pools, walls)).mul((world.night as N).mul(world.night)).add(vec3(0.86, 0.88, 1).mul(over).mul((world.night as N).pow(3)))).mul(world.lamps).mul(from));
+      glow.addAssign(base.mul(metal.oneMinus()).mul(mix(mix(vec3(1, 0.93, 0.8), vec3(1, 0.74, 0.46), warm), vec3(1, 0.7, 0.42), smoothstep(400, 3000, off).mul(0.8)).mul(select(street, pools, walls)).mul((world.night as N).mul(world.night)).mul(can.baked ? bakedCover(positionWorld, off).oneMinus() : float(1)).add(vec3(0.86, 0.88, 1).mul(over).mul((world.night as N).pow(3)))).mul(world.lamps).mul(from));
     });
     // Nothing out of doors stays as white as paper: old paint, tiles and boards send back two thirds of the light, not nine tenths.
     if (!leaves) base.mulAssign(select(indoor, float(1), smoothstep(0.42, 0.95, dot(base, vec3(0.3, 0.59, 0.11))).mul(-0.33).add(1)));
@@ -525,6 +526,8 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     // Fresh white paint throws back four fifths of the light, a wall that has stood in a street for years six tenths. Nothing here is brand new.
     if (!leaves) { const most: N = max(base.r, max(base.g, base.b)).toVar(); base.mulAssign(mix(min(float(1), most.sub(0.42).mul(0.5).add(0.42).div(most.max(0.01))), float(1), metal)); }
     if (showing.on) If((showing.now as N).add(showing.next).greaterThan(0), () => { const { tint: t, is } = shown(base, instanced ? float(0) : attribute("span", "float")); base.assign(t); glow.assign(select(is, t.mul(showing.light).mul(0.12), glow)); rough.assign(select(is, float(0.85), rough)); metal.assign(select(is, float(0), metal)); normal.assign(select(is, nw, normal)); });
+    // The lamps that are no lights, from the bake (lampbake.ts): their light on what is here, as a light would leave it.
+    if (can.baked && !lamps) glow.addAssign(bakedLight(positionWorld, normal, ground(positionWorld).x).mul(base).mul(metal.oneMinus()).mul(0.96 / Math.PI));
     return Surface(vec4(base, ao), vec4(glow, rough), vec4(normal, metal));
   });
   // Read through one struct, so that the body runs once.
