@@ -3,14 +3,17 @@
 // panel (tune.ts), so what is posed here is what the game shows.
 import * as THREE from "three/webgpu";
 import { BRACE, GRAB, HANDS, THUMB_REST, holdHand, loadHands, type CardPose, type Hand } from "./hands.ts";
+import { ARROW_DRAW, ARROW_FIT, ARROW_NOCK, BOW, BOW_AXES, BOW_GRIP, BOW_HOLD, BOW_STATE, arrowPlace, bowAxes, bowMeshes, fistAt, pinchAt } from "./bow.ts";
+import { uniform } from "three/tsl";
 import { CARD_FAN, CARD_GRAB, CARD_HIGH, CARD_KEYS, fanPivot, heldCard } from "./cards.ts";
 import { followSaved, isHand, loadPoses, LOOK, POSE_STORE, poseJSON, savedJSON, POSES, STORE, write, plain, type Pose } from "./tune.ts";
 
 type Posed = CardPose & { joints: number[][]; splay: number[]; swing: number; off?: THREE.Vector3 };
 const DIGITS = ["Thumb", "Index", "Middle", "Ring", "Pinky"], JOINTS = ["base", "middle", "tip"], DEG = Math.PI / 180;
 /* The card's first, the fan before all; poses added later go to the end. */
-const ORDER = ["cardFan", "cardHold", "cardCock", "cardThrow", "cardFollow", "cardChest", "cardSweep", "cardToss", "cardCatch", "cardTwirl", "cardBack", "grab", "spearGrab", "spearThrow", "push", "brace"];
-const LEFT = ["cardCatch", "cardTwirl", "brace"];
+const ORDER = ["cardFan", "cardHold", "cardCock", "cardThrow", "cardFollow", "cardChest", "cardSweep", "cardToss", "cardCatch", "cardTwirl", "cardBack", "grab", "spearGrab", "bowHold", "arrowNock", "arrowDraw", "bowRelease", "push", "brace"];
+const LEFT = ["cardCatch", "cardTwirl", "brace", "bowHold"];
+/* The bow and arrow's own numbers, typed in beside the pose: [heading, the vector, step]. */
 const defaults = loadPoses();
 const list = POSES.map((p, i) => ({ name: p[0], title: p[1], pose: p[2], fields: p[3], i })).filter(p => isHand(p.fields) && !p.name.startsWith("sword")).sort((a, b) => ((ORDER.indexOf(a.name) + 1) || 99) - ((ORDER.indexOf(b.name) + 1) || 99));
 let current = list[0];
@@ -74,12 +77,42 @@ function layCards() {
 }
 function arrange() {
   const p = posed(), brace = current.name === "brace";
-  L.group.visible = hand() === L; R.group.visible = hand() === R || brace;
-  if (brace) {
+  const bowed = BOW_POSES.includes(current.name);
+  L.group.visible = hand() === L || bowed; R.group.visible = hand() === R || brace || bowed;
+  if (bowed) {
+    // Both hands on the bow: the pose being edited in its own hand, the other as it goes with it.
+    const hold = BOW_HOLD as unknown as CardPose, right = (current.name === "bowHold" ? ARROW_NOCK : p) as unknown as CardPose;
+    holdHand(L, hold, wristOf(hold.at, wristL)); holdHand(R, right, wristOf(right.at, wristR));
+  } else if (brace) {
     const s = HANDS.size.value as number, g = GRAB as unknown as CardPose; wristOf(g.at, wristR); holdHand(R, g, wristR);
     holdHand(L, p, wristOf(t1.copy(g.at).addScaledVector(BRACE.off, s), wristL));
   } else holdHand(hand(), p, wristOf(p.at, hand() === L ? wristL : wristR));
-  layCards();
+  layCards(); layBow();
+}
+
+// ---------------------------------------------------------------- the rain bow
+
+/* The bow, its string and the arrow, shown with the bow's poses, where the game would have them. */
+const BOW_POSES = ["bowHold", "arrowNock", "arrowDraw", "bowRelease"];
+const bow = bowMeshes(uniform(new THREE.Color(0x1420a0)), uniform(new THREE.Color(0x3a4cff)), uniform(new THREE.Color(0xc8b8ff))); scene.add(bow.mesh);
+const string = new THREE.Line(new THREE.BufferGeometry().setFromPoints([v(), v(), v()]), new THREE.LineBasicNodeMaterial({ color: 0xd8d0ff, depthTest: false }));
+const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 1, 10).translate(0, 0.5, 0), new THREE.MeshBasicNodeMaterial({ color: 0x8a7cff, depthTest: false, transparent: true, opacity: 0.85 }));
+const point = new THREE.Mesh(new THREE.ConeGeometry(0.011, 0.045, 10), new THREE.MeshBasicNodeMaterial({ color: 0xf0ecff, depthTest: false, transparent: true }));
+for (const o of [string, shaft, point]) { o.renderOrder = 1002; o.frustumCulled = false; scene.add(o); }
+const nocked = v(), aimed = v();
+function layBow() {
+  const name = current.name, on = BOW_POSES.includes(name), draw = name === "arrowDraw" ? 1 : 0, loosed = name === "bowRelease";
+  bow.mesh.visible = string.visible = on; shaft.visible = point.visible = on && !loosed; if (!on) return;
+  BOW_STATE.draw = draw; BOW_STATE.loose = 9;
+  fistAt(L, HANDS.size.value as number, BOW_STATE.grip); pinchAt(R, BOW_STATE.nock);
+  const A = bowAxes(); bow.update(camera, 1, 0, draw, performance.now() / 1000, A, 1);
+  /* The mesh is built in the eye's space, which here is the world's. */ bow.mesh.matrix.identity(); bow.mesh.matrixWorldNeedsUpdate = true;
+  arrowPlace(draw, nocked, aimed);
+  const tipAt = (side: number) => { const H = BOW.length / 2, y = side * H * (1 - 0.07 * BOW.bend * draw), z = (BOW.brace + 0.16 * H) * (1 + 0.75 * BOW.bend * draw) - H * (0.16 * (1 - 0.6 * draw)); return v().copy(A.origin).addScaledVector(A.y, y).addScaledVector(A.z, z); };
+  const at = string.geometry.getAttribute("position") as THREE.BufferAttribute, ends = [tipAt(1), loosed ? v().copy(BOW_AXES.braced) : nocked, tipAt(-1)];
+  ends.forEach((p, i) => at.setXYZ(i, p.x, p.y, p.z)); at.needsUpdate = true;
+  shaft.position.copy(nocked); shaft.quaternion.setFromUnitVectors(Y, aimed); shaft.scale.set(1, BOW.arrow, 1);
+  point.position.copy(nocked).addScaledVector(aimed, BOW.arrow); point.quaternion.copy(shaft.quaternion);
 }
 
 // ---------------------------------------------------------------- the view
@@ -154,7 +187,7 @@ function choose(p: (typeof list)[number]) { current = p; selected = undefined; b
 
 const viewBar = $("div", side); viewBar.className = "bar";
 press(viewBar, "Game view", () => { view.game = true; }); press(viewBar, "Close up", () => frameHand());
-const joint = $("div", side), wristBox = $("div", side);
+const joint = $("div", side), wristBox = $("div", side), bowBox = $("div", side);
 const bar = () => { const d = $("div", side); d.className = "bar"; return d; };
 const history = bar(), undoButton = press(history, "Undo", undo), redoButton = press(history, "Redo", redo);
 const resets = bar();
@@ -175,6 +208,24 @@ function field(into: HTMLElement, text: string, get: () => number, set: (x: numb
   const put = () => { if (document.activeElement !== input) input.value = String(r3(get())); }; put(); puts.push(put);
 }
 let shown = "";
+/** The arrow (in the right hand's pinch) and the bow (in the left fist): their offsets, saved as the F2 panel saves them. */
+function bowFields() {
+  bowBox.textContent = ""; if (!BOW_POSES.includes(current.name)) return;
+  const set = (change: () => void) => { change(); save(); };
+  const three = (title: string, get: () => THREE.Vector3, names: string[], step: number) => {
+    $("h2", bowBox, title);
+    (["x", "y", "z"] as const).forEach((a, i) => { const row = $("label", bowBox); $("span", row, names[i]); const input = $("input", row); input.type = "number"; input.step = String(step);
+      input.addEventListener("change", () => { const x = Number(input.value); if (input.value !== "" && Number.isFinite(x)) set(() => { get()[a] = x; }); });
+      const put = () => { if (document.activeElement !== input) input.value = String(r3(get()[a])); }; put(); puts.push(put); });
+  };
+  const place = (title: string, at: { pos: THREE.Vector3; rot: THREE.Vector3 }) => { three(title + " (m)", () => at.pos, ["x", "y", "z"], 0.005); three(title + " turn (degrees)", () => at.rot, ["Tilt", "Turn", "Roll"], 1); };
+  if (current.name !== "arrowDraw") place("Arrow at nock", ARROW_FIT.nock); else place("Arrow at full draw", ARROW_FIT.full);
+  place("Bow in the grip", BOW_GRIP);
+  const row = $("label", bowBox); $("span", row, "Cant (degrees)"); const cant = $("input", row); cant.type = "number"; cant.value = String(BOW_GRIP.cant);
+  cant.addEventListener("change", () => set(() => { BOW_GRIP.cant = Number(cant.value) || 0; })); puts.push(() => { if (document.activeElement !== cant) cant.value = String(BOW_GRIP.cant); });
+  const copies = $("div", bowBox); copies.className = "bar";
+  for (const [label, key, what] of [["Copy arrow", "arrowFit", ARROW_FIT], ["Copy bow grip", "bowGrip", BOW_GRIP]] as const) press(copies, label, b => { const text = JSON.stringify({ [key]: plain(what as unknown as Pose) }); void navigator.clipboard?.writeText(text).then(() => { b.textContent = "Copied"; }, () => { console.log(text); }); setTimeout(() => { b.textContent = label; }, 1500); });
+}
 function refresh() {
   const q = posed(), p = selected, key = `${current.name} ${p?.d} ${p?.k}`;
   undoButton.disabled = !done.length; redoButton.disabled = !undone.length; resetFinger.disabled = !p;
@@ -195,6 +246,7 @@ function refresh() {
     for (const a of ["x", "y", "z"] as const) field(wristBox, a, () => posed()[at]![a], x => { posed()[at]![a] = x; }, 0.005);
     $("h2", wristBox, "Turn (degrees)");
     (["x", "y", "z"] as const).forEach((a, i) => field(wristBox, ["Tilt", "Turn", "Roll"][i], () => posed().rot[a], x => { posed().rot[a] = x; }, 1));
+    bowFields();
   }
   for (const put of puts) put();
 }

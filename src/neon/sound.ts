@@ -98,6 +98,15 @@ export function spearThrow(power = 0) { const c = audio(); if (!c) return; const
   // As it leaves the hand: a deep "thoom" and the crack of water torn apart.
   const go = t + 0.065; thump(go, 85, 24, 0.7 + 1.1 * power, 0.45 + 0.3 * power); thump(go, 160, 45, 0.35 + 0.45 * power, 0.16);
   rush(go, 0.09 + 0.05 * power, "highpass", 6500, 1800, 0.6 + 0.8 * power, 0.002); rush(go + 0.01, 0.5 + 0.4 * power, "lowpass", 900, 90, 0.5 + 0.7 * power, 0.008); }
+/** The bow's string let go: a plucked note that drops, and the slap of it. */
+export function bowTwang(power = 0) {
+  const c = audio(); if (!c || !out) return; const t = c.currentTime;
+  for (const [k, v] of [[1, 1], [2.02, 0.45], [3.07, 0.2]]) {
+    const o = c.createOscillator(), g = c.createGain(); o.type = "triangle"; o.frequency.setValueAtTime((150 + 70 * power) * k * 1.25, t); o.frequency.exponentialRampToValueAtTime((150 + 70 * power) * k, t + 0.05);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime((0.16 + 0.2 * power) * v, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3 / k + 0.05); o.connect(g).connect(out); o.start(t); o.stop(t + 0.4);
+  }
+  rush(t, 0.05, "bandpass", 4200, 1800, 0.3 + 0.3 * power, 0.002, 1.5);
+}
 /** A low blow under the water's noise: a sine that falls. */
 function thump(at: number, from: number, to: number, peak: number, long: number) {
   if (!ctx || !out) return; const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(from, at); o.frequency.exponentialRampToValueAtTime(to, at + long);

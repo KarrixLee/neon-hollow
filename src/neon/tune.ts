@@ -6,8 +6,9 @@ import { RAIN } from "../rain.ts";
 import { SKY } from "../sky.ts";
 import { BLUR, GRADE, REFLECT } from "../picture.ts";
 import { world } from "../material.ts";
-import { STUDIO, BRACE, CARD_BACK, CARD_CATCH, CARD_CHEST, CARD_COCK, CARD_FOLLOW, CARD_SWEEP, CARD_FANNED, CARD_THROW, CARD_TOSS, CARD_TWIRL, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, SPEAR_THROW, fingerLayer, type Fingers } from "./hands.ts";
+import { STUDIO, BRACE, CARD_BACK, CARD_CATCH, CARD_CHEST, CARD_COCK, CARD_FOLLOW, CARD_SWEEP, CARD_FANNED, CARD_THROW, CARD_TOSS, CARD_TWIRL, GRAB, HANDS, PREVIEW, PUSH, SPEAR_GRAB, fingerLayer, type Fingers } from "./hands.ts";
 import type { Idle } from "./idle.ts";
+import { ARROW_DRAW, ARROW_FIT, ARROW_NOCK, BOW, BOW_GRIP, BOW_HOLD, BOW_RELEASE, BOW_STATE } from "./bow.ts";
 import { BURST, CARD, CARD_FAN, CARD_GRAB, CARD_KEYS, CARD_MOTION, FLOURISH, flourishMarks, throwRelease, throwSeconds } from "./cards.ts";
 import { SPELL } from "./fx.ts";
 import { SWORD, SWORD_CHARGE, SWORD_CUTS, SWORD_FEEL, SWORD_GLASS, SWORD_GRIP, SWORD_IDLE, SWORD_READY, SWORD_TIMING } from "./sword.ts";
@@ -50,18 +51,30 @@ const withCard = (hand: object, at: object) => new Proxy({} as Pose, {
   ownKeys: () => [...Object.keys(hand).filter(k => k !== "card"), "card"], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
 });
 const CARD_SECTION = "card";
+/** A wrist of the rain bow's poses, free to go anywhere before the eye. */
+const BOW_AT = (who: string): Field => ["at", who + " (camera space, m)", [[-0.6, 0.6, 0.005], [-0.5, 0.3, 0.005], [-1, 0, 0.005]], XYZ];
 export const POSES: [name: string, title: string, pose: Pose, fields: Field[]][] = [
   ["grab", "Spell grip (right hand round the ball)", GRAB as unknown as Pose, [ROT, ["at", "Right wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.1, 0.005], [-0.6, 0, 0.005]], XYZ],
     ["ball", "Ball on the palm", [[0, 1, 0.01], [0, 1, 0.01], [-0.02, 0.08, 0.005]], ["Wrist→palm", "→Fingertips", "Off palm"]],
     ...FINGERS, ["knead", "Fingers moving: amount", [0, 3, 0.01]], ["kneadSpeed", "Fingers moving: speed", [0, 3, 0.01]], ["pull", "Pull round the ball: strength", [0, 3, 0.01]], ["pullSize", "Pull round the ball: size", [0.05, 0.6, 0.01]], ...DIRECTION]],
   ["push", "Release push (right hand after letting go)", PUSH as unknown as Pose, [ROT, ["at", "Right wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.1, 0.005], [-0.6, 0, 0.005]], XYZ], ["hold", "Hold for (seconds)", [0.1, 2, 0.05]], ...FINGERS, ...DIRECTION]],
   ["brace", "Wrist brace (left hand on the right wrist)", BRACE as unknown as Pose, [ROT, ["off", "Left wrist from the right wrist (m)", [-0.2, 0.2, 0.005], XYZ], ...FINGERS, ...DIRECTION]],
-  ["spearGrab", "Rain Spear: grip (right hand raised)", SPEAR_GRAB as unknown as Pose, [
+  ["spearGrab", "Rain bow: twirl grip, spear size and colour", SPEAR_GRAB as unknown as Pose, [
     ["shaft", "Spear angle (degrees)", [-180, 180, 1], ["Tilt (+ to wrist)", "Turn (+ to palm)", "Roll (round fist)"]], ["grip", "Grip along the shaft (tail to tip)", [0.05, 0.95, 0.01]], ["length", "Spear length", [0.4, 2, 0.01]], ["thickness", "Spear thickness", [0.4, 2.5, 0.01]], ["hue", "Rain Spear colour (hue)", [0, 360, 1]],
     ROT, ["at", "Right wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.1, 0.005], [-0.6, 0, 0.005]], XYZ],
     ["ball", "Where the shaft sits in the hand", [[0, 1, 0.01], [0, 1, 0.01], [-0.02, 0.08, 0.005]], ["Wrist→palm", "→Fingertips", "Off palm"]],
     ...FINGERS, ["knead", "Fingers moving: amount", [0, 3, 0.01]], ["kneadSpeed", "Fingers moving: speed", [0, 3, 0.01]], ...DIRECTION]],
-  ["spearThrow", "Rain Spear: throw (right hand after letting go)", SPEAR_THROW as unknown as Pose, [ROT, ["at", "Right wrist (camera space, m)", [[-0.4, 0.4, 0.005], [-0.4, 0.1, 0.005], [-0.6, 0, 0.005]], XYZ], ["hold", "Hold for (seconds)", [0.1, 2, 0.05]], ...FINGERS, ...DIRECTION]],
+  ["bowShape", "Rain bow: shape and timing", BOW as unknown as Pose, [
+    ["form", "Bow forms and hands come up (s)", [0.05, 0.8, 0.01]], ["quick", "A tap's short draw (s)", [0.05, 0.6, 0.01]], ["tapDraw", "A tap draws this far", [0, 1, 0.01]], ["stay", "Stays up after loosing (s)", [0, 1.5, 0.01]], ["dissolve", "Goes back into rain (s)", [0.05, 1, 0.01]],
+    ["length", "Bow length (m)", [0.3, 1, 0.01]], ["thickness", "Bow thickness", [0.4, 2.5, 0.05]], ["turn", "Turned to show its curve (degrees)", [0, 80, 1]], ["lean", "Leans to the mark (degrees)", [-30, 30, 1]],
+    ["brace", "String from the grip at rest (m)", [0.03, 0.2, 0.002]], ["bend", "Limbs bend with the draw", [0, 2, 0.05]], ["rest", "Arrow above the grip (m)", [-0.02, 0.12, 0.002]], ["arrow", "Arrow length (m)", [0.2, 0.9, 0.01]], ["arrowThick", "Arrow thickness", [0.2, 1.5, 0.05]],
+    ["tremble", "Tremble at full draw", [0, 3, 0.05]], ["twang", "String twang", [0, 3, 0.05]], ["twangTime", "Twang settles in (s)", [0.05, 0.6, 0.01]], ["snap", "Right hand snaps back (s)", [0.01, 0.2, 0.005]], ["kick", "Bow kicks forward (m)", [0, 0.1, 0.002]], ["recoil", "Camera jerk (degrees)", [0, 4, 0.1]], ["shake", "Camera shake", [0, 0.6, 0.01]], ["drips", "Drips off the tips", [0, 3, 0.05]]]],
+  ["bowGrip", "Rain bow: the bow in the left hand", BOW_GRIP as unknown as Pose, [["pos", "Bow in the grip (m)", [-0.3, 0.3, 0.002], ["Right", "Up", "Toward eye"]], ["rot", "Bow in the grip (degrees)", [-180, 180, 1], ["Tilt", "Turn", "Roll"]], ["cant", "Cant: top to the right (degrees)", [-60, 60, 1]]]],
+  ["arrowFit", "Rain bow: the arrow in the right hand", ARROW_FIT as unknown as Pose, [["nock.pos", "At nock: from the pinch (m)", [-0.3, 0.3, 0.002], XYZ], ["nock.rot", "At nock: rotation (degrees)", [-180, 180, 1], ["Tilt", "Turn", "Roll (round itself)"]], ["full.pos", "At full draw: from the pinch (m)", [-0.3, 0.3, 0.002], XYZ], ["full.rot", "At full draw: rotation (degrees)", [-180, 180, 1], ["Tilt", "Turn", "Roll (round itself)"]]]],
+  ["bowHold", "Rain bow: left hand on the grip", BOW_HOLD as unknown as Pose, [["ball", "Where the grip sits in the hand", [[0, 1, 0.01], [0, 1, 0.01], [-0.02, 0.08, 0.002]], ["Wrist→palm", "→Fingertips", "Off palm"]], ROT, BOW_AT("Left wrist"), ...FINGERS, ...DIRECTION]],
+  ["arrowNock", "Rain bow: right hand nocking", ARROW_NOCK as unknown as Pose, [ROT, BOW_AT("Right wrist"), ...FINGERS, ...DIRECTION]],
+  ["arrowDraw", "Rain bow: right hand at full draw", ARROW_DRAW as unknown as Pose, [ROT, BOW_AT("Right wrist"), ...FINGERS, ...DIRECTION]],
+  ["bowRelease", "Rain bow: right hand letting go", BOW_RELEASE as unknown as Pose, [ROT, BOW_AT("Right wrist"), ...FINGERS, ...DIRECTION]],
   ["cardHold", "Sakura Cards: hold (right hand, two fingers)", CARD_GRAB as unknown as Pose, [...card("card"), ["follow", "Card leans along the fingers", [0, 1, 0.01]], ["lift", "Card past the fingertips (card heights)", [-0.3, 0.8, 0.01]], ...HAND]],
   ["cardFan", "Sakura Cards: fan (full charge)", withCard(CARD_FANNED, CARD_FAN.card), [...card("card", "Fan in the fingers"), ...HAND]],
   ["cardFanCards", "Sakura Cards: fan spread", CARD_FAN as unknown as Pose, [["angle", "Degrees between cards", [0, 30, 0.5]], ["pivot", "Pivot in the hand (m)", [[-0.1, 0.25, 0.002], [-0.15, 0.1, 0.002], [-0.04, 0.08, 0.001]], ["Along fingers", "Toward little finger", "Off palm"]]]],
@@ -103,8 +116,8 @@ POSES.push(
 /* The idles (idle.ts), one section each: timing, then the key hand poses, each under its own key. */
 const posed = (key: string, what: string): Field[] => [[key + ".at", what + ": wrist (m)", [[-0.4, 0.4, 0.005], [-0.4, 0.15, 0.005], [-0.7, 0, 0.005]], XYZ], [key + ".F", what + ": fingers point", UNIT, XYZ], [key + ".P", what + ": palm faces", UNIT, XYZ], [key + ".curl", what + ": fingers", CURL, ["Index curl", "Middle curl", "Ring curl", "Pinky curl"]]];
 POSES.push(
-  ["spearTwirl", "Rain Spear: twirl", TWIRL as unknown as Pose, [
-    ["spins", "Turns in the right hand", [0, 6, 1]], ["rev", "Seconds a turn", [0.15, 1.2, 0.01]], ["left", "Pass to the left hand (0 no, 1 yes)", [0, 1, 1]], ["plane", "Wheel turned to face the eye (degrees)", [0, 90, 1]], ["lean", "Wheel leans (degrees)", [-60, 60, 1]], ["length", "Spear length in the twirl", [0.4, 1.6, 0.01]],
+  ["spearTwirl", "Rain bow: twirl (F)", TWIRL as unknown as Pose, [
+    ["spins", "Turns in the right hand", [0, 6, 1]], ["rev", "Seconds a turn", [0.15, 1.2, 0.01]], ["left", "Pass to the left hand (0 no, 1 yes)", [0, 1, 1]], ["plane", "Wheel turned to face the eye (degrees)", [0, 90, 1]], ["lean", "Wheel leans (degrees)", [-60, 60, 1]], ["bow", "Bow length in the twirl (m)", [0.2, 0.9, 0.01]], ["close", "Bow closer to the eye (m)", [-0.15, 0.3, 0.005]],
     ["form", "Rise and form (s)", [0.05, 1, 0.01]], ["settle", "Stop, flick and hold (s)", [0.05, 1.5, 0.01]], ["out", "Let go (s)", [0.05, 1, 0.01]], ["flick", "Tip flick (degrees)", [0, 60, 1]], ["wrist", "Wrist rolling", [0, 2, 0.05]], ["fingers", "Fingers opening and passing it", [0, 2, 0.05]],
     ["drops", "Drops flung off", [0, 3, 0.05]], ["trail", "Ribbon trail", [0, 3, 0.05]], ["min", "Seconds between, by itself: least", [1, 30, 0.5]], ["max", "Seconds between: most", [1, 60, 0.5]],
     ...posed("spin", "Right hand spinning"), ...posed("pass", "Right hand at the pass"), ...posed("catch", "Left hand")]],
@@ -188,7 +201,7 @@ export function tune(town: Town) {
     for (const k of keys) slider(box, RANGES[k][0], RANGES[k].slice(1) as Range, () => look[k], x => { look[k] = x; apply(); show(); });
   });
   // Holding the hands in one state while they are tuned: the pause menu steps aside so they can be seen.
-  const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state, shown?: HTMLButtonElement) => { PREVIEW.state = state; if (!state) SWORD.preview = ""; if (!state) { CARD.scrub = -1; CARD.moment = -1; CARD.looping = false; SPEAR_IDLE.scrub = SPARK_IDLE.scrub = -1; } const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", shown ? b === shown : !state && b.dataset.state === ""); };
+  const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state, shown?: HTMLButtonElement) => { PREVIEW.state = state; if (!state) SWORD.preview = ""; if (!state) { BOW_STATE.freeze = BOW_STATE.freezeLoose = -1; CARD.scrub = -1; CARD.moment = -1; CARD.looping = false; SPEAR_IDLE.scrub = SPARK_IDLE.scrub = -1; } const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", shown ? b === shown : !state && b.dataset.state === ""); };
   /** The scrub slider's value, and where in the flourish each of its poses is seen. */
   let scrub = 0; const at = (name: string) => { const m = flourishMarks(); return name === "cardToss" ? m.toss * 0.98 : name === "cardCatch" ? (m.catch + m.twirl) / 2 : name === "cardTwirl" ? m.twirl + (m.back - m.twirl) * 0.65 : m.back + (m.settle - m.back) * 0.84; };
   /** Holds a throw at a section's own moment, or runs it on and on. */
@@ -225,8 +238,14 @@ export function tune(town: Town) {
       if (pname === "swordGlass") row.append(button("Cut the world", () => (globalThis as any).NEON_SWORD?.glass()));
     }
     const burst = pname === "cardBurst", states: [string, typeof PREVIEW.state][] = burst ? [["Off", ""], ["Show a hit", "hold"], ["Show a kill", "hold"]] : !cards ? [["Off", ""], ["Charging", "charge"], ["Release", "push"]] : flourish ? [["Off", ""], ["Show this moment", "hold"]] : pname === "cardFlourish" ? [["Off", ""], ["Play flourish", "hold"]] : pname === "cardHold" ? [["Off", ""], ["Holding", "hold"]] : pname === "cardCock" ? [["Off", ""], ["Wind-up", "hold"]] : pname === "cardThrow" ? [["Off", ""], ["Release", "hold"]] : pname === "cardFollow" ? [["Off", ""], ["Follow-through", "hold"]] : pname === "cardChest" ? [["Off", ""], ["Set", "hold"]] : pname === "cardSweep" ? [["Off", ""], ["Release", "hold"]] : pname === "cardMotion" ? [["Off", ""], ["Play A tap", "hold"], ["Play A fan", "hold"], ["Play B tap", "hold"], ["Play B fan", "hold"]] : [["Off", ""], ["Fan", "charge"]];
-    const idle = IDLES[pname];
-    if (idle) {
+    const idle = IDLES[pname], bowed = pname.startsWith("bow") || pname.startsWith("arrow");
+    if (bowed) {
+      // The bow held at a moment of the draw.
+      for (const [label, draw, after] of [["Off", -1, -1], ["Nock", 0, -1], ["Half draw", 0.5, -1], ["Full draw", 1, -1], ["Release", -1, 0.06]] as const) {
+        const state = label === "Off" ? "" : "hold", b = button(label, () => { if (state) SPELL.current = 1; CARD.scrub = CARD.moment = -1; hold(state, b); BOW_STATE.freeze = draw; BOW_STATE.freezeLoose = after; if (!state) { BOW_STATE.up = 0; BOW_STATE.loose = 9; } });
+        b.dataset.state = state; holds.push(b); row.append(b);
+      }
+    } else if (idle) {
       // An idle: play it through, or hold it at any moment.
       let seen = 0;
       const off = button("Off", b => { idle.scrub = -1; idle.t = -1; hold("", b); }), play = button("Play", b => { SPELL.current = idle.spell; SPEAR_IDLE.scrub = SPARK_IDLE.scrub = -1; idle.play = true; hold("hold", b); });

@@ -11,9 +11,10 @@ const pose = (at: THREE.Vector3, F: THREE.Vector3, P: THREE.Vector3, curl: numbe
 /** Rain Spear's twirl. Seconds: `form` up into the grip, `rev` a turn of the wheel, `settle` the stop, the flick and the hold, `out` letting go.
  *  `spins` turns in the right hand, then (`left` 1) half a turn in the left and half back in the right. `plane`: how far the wheel is
  *  turned to face the eye (degrees), `lean` its tip to the side. `spin`, `pass`, `catch`: the right hand spinning, the right hand at
- *  the pass, the left hand taking it. */
+ *  the pass, the left hand taking it. What is twirled is the rain bow: `bow` its length there (m), `close` how far toward the eye
+ *  the spinning, passing and catching hands are brought from their places (m). */
 export const TWIRL = {
-  form: 0.24, rev: 0.4, spins: 2, left: 1, settle: 0.5, out: 0.3, plane: 56, lean: 6, length: 0.75, flick: 22, wrist: 1, fingers: 1, drops: 1, trail: 1, min: 6, max: 10,
+  form: 0.24, rev: 0.4, spins: 2, left: 1, settle: 0.5, out: 0.3, plane: 56, lean: 6, bow: 0.42, close: 0.14, flick: 22, wrist: 1, fingers: 1, drops: 1, trail: 1, min: 6, max: 10,
   spin: pose(v(0.18, -0.11, -0.6), v(-0.3, 0.55, -0.78), v(-0.95, 0.05, 0.3), [0.55, 0.65, 0.8, 0.95], 0.12, 0.35, 0.4),
   pass: pose(v(0.075, -0.125, -0.59), v(-0.75, 0.4, -0.55), v(-0.35, 0.2, 0.9), [0.3, 0.4, 0.55, 0.7], 0.06, 0.25, 0.25),
   catch: pose(v(-0.07, -0.14, -0.57), v(0.4, 0.55, -0.73), v(0.92, 0.05, 0.4), [0.65, 0.75, 0.9, 1.05], 0.08, 0.4, 0.4),
@@ -102,6 +103,7 @@ function along(keys: Key[], t: number, w: number, toward: Toward) {
   const [from, a] = keys[i], [to, b] = keys[i + 1], x = ease(t, from, to);
   if (a && b) { toward(a, w); toward(b, x * w); } else if (a) toward(a, (1 - x) * w); else if (b) toward(b, x * w);
 }
+const closer = (p: IdlePose): IdlePose => ({ ...p, at: p.at.clone().setZ(p.at.z + TWIRL.close) });
 const shut: IdlePose = pose(v(0, 0, 0), v(0, 0, 0), v(0, 0, 0), FIST);
 /** Poses one hand for whichever is playing, and gives what its moving adds (camera space m, degrees, radians). `ready`: the spear's grip. */
 export function idleHand(right: boolean, ready: IdlePose, toward: Toward) {
@@ -112,9 +114,11 @@ export function idleHand(right: boolean, ready: IdlePose, toward: Toward) {
       const keys: Key[] = pass
         ? [[0, undefined], [T.form, ready], [T.form + 0.35 * r, T.spin], [give - 0.45 * r, T.spin], [give, T.pass], [take, T.pass], [stop - 0.12 * r, ready], [total - T.out, ready], [total, undefined]]
         : [[0, undefined], [T.form, ready], [T.form + 0.35 * r, T.spin], [stop - 0.5 * r, T.spin], [stop, ready], [total - T.out, ready], [total, undefined]];
+      // The twirl's own places are brought in toward the eye (the grip it begins and ends in stays).
+      for (const k of keys) if (k[1] && k[1] !== ready) k[1] = closer(k[1]);
       along(keys, t, w, toward);
     } else if (pass) {
-      const much = during(t, give - 0.7 * r, give - 0.04, take + 0.04, take + 0.8 * r) * w; if (much > 0) toward(T.catch, much);
+      const much = during(t, give - 0.7 * r, give - 0.04, take + 0.04, take + 0.8 * r) * w; if (much > 0) toward(closer(T.catch), much);
     }
     const s = spearAt(t), a = s.angle, holds = right ? 1 - s.left : s.left, turning = s.wheel * holds * w, u = t - stop;
     // The wrist rolls with the wheel, and the fingers open and pass the shaft along.
