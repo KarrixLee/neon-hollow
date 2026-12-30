@@ -673,7 +673,7 @@ export async function rainSpear(town: Town): Promise<System> {
       if (stand.z.lengthSq() < 1e-4) stand.z.crossVectors(normal, stand.y); stand.z.normalize().applyAxisAngle(stand.y, TWIRL.show * Math.PI / 180); stand.x.crossVectors(stand.y, stand.z).normalize();
       inTwirl.setFromRotationMatrix(basis.makeBasis(stand.x, stand.y, stand.z));
       /* Before the wheel turns and once it has stopped, the bow is held as it is carried: no turn back at the end. */ inTwirl.slerp(inFist, 1 - twirl.wheel);
-      stand.origin.lerp(local.copy(twirl.grip).applyMatrix4(camera.matrixWorldInverse), w); inFist.slerp(inTwirl, w); size += (twirl.length / BOW.length - 1) * w;
+      stand.origin.lerp(local.copy(twirl.grip).applyMatrix4(camera.matrixWorldInverse), w); inFist.slerp(inTwirl, w); /* Its twirl size only while the wheel turns: before and after, the size it is carried at. */ size += (twirl.length / BOW.length - 1) * w * twirl.wheel;
     }
     stand.x.set(1, 0, 0).applyQuaternion(inFist); stand.y.set(0, 1, 0).applyQuaternion(inFist); stand.z.set(0, 0, 1).applyQuaternion(inFist);
     // The limbs spring back after the release, and shiver.
