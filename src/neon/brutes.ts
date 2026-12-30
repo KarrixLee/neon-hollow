@@ -11,6 +11,7 @@ import { abs, attribute, dot, float, floor, fract, hash as hash0, mix, normalVie
 import type { Town } from "../town.ts";
 import { rand } from "./effects.ts";
 import { FX, KNOCK, TARGETS, hit, hurt, impact, type Target } from "./fx.ts";
+import { mixer } from "./sound.ts";
 import { ARENA } from "./arena.ts";
 import type { Game, System } from "./game.ts";
 
@@ -244,11 +245,10 @@ export async function brutes(town: Town): Promise<System> {
   type Kind = "appear" | "step" | "dash" | "wind" | "whoosh" | "crunch" | "ground" | "whiff" | "struck" | "die" | "clank";
   const sound = (kind: Kind, at: THREE.Vector3) => {
     /* ThreeRT has no userActivation and needs no click before it may play. */ if (!(globalThis as any).ThreeRT && !navigator.userActivation?.hasBeenActive) return;
-    if (!audio) { audio = new AudioContext(); hiss = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate); const s = hiss.getChannelData(0); for (let i = 0; i < s.length; i++) s[i] = Math.random() * 2 - 1; }
-    void audio.resume();
+    if (!audio) { const shared = mixer(); if (!shared) return; audio = shared.ctx; hiss = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate); const s = hiss.getChannelData(0); for (let i = 0; i < s.length; i++) s[i] = Math.random() * 2 - 1; }
     const au = audio, now = au.currentTime, near = 1 / (1 + at.distanceTo(camera.position) / 10);
     c.copy(at).applyMatrix4(camera.matrixWorldInverse);
-    const out = au.createStereoPanner(); out.pan.value = Math.max(-0.8, Math.min(0.8, c.x / (Math.hypot(c.x, c.z) || 1))); out.connect(au.destination);
+    const out = au.createStereoPanner(); out.pan.value = Math.max(-0.8, Math.min(0.8, c.x / (Math.hypot(c.x, c.z) || 1))); out.connect(mixer()!.sfx);
     /** One voice: noise through a filter, or an oscillator, sliding from `f0` to `f1`, swelling to `vol` over `rise` and dying by `len`. */
     const voice = (type: OscillatorType | "noise", f0: number, f1: number, len: number, vol: number, rise = 0.01, delay = 0, filter: BiquadFilterType = "lowpass") => {
       const start = now + delay, gain = au.createGain(), f = au.createBiquadFilter(); gain.connect(out); f.connect(gain); f.type = filter; f.Q.value = filter === "bandpass" ? 1.6 : 0.7;
