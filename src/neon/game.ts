@@ -6,7 +6,7 @@ import { CAPS, DETAIL, DISTANCE, SETTINGS, settings } from "./settings.ts";
 import { Town } from "../town.ts";
 import { Walls } from "../walls.ts";
 import { ARENA } from "./arena.ts";
-import { AFFLICT, FX, HURT, IMPACT, INSPECT, KNOCK, afflict, hurt } from "./fx.ts";
+import { AFFLICT, FX, HURT, IMPACT, INSPECT, KNOCK, SIGNAL, afflict, hurt } from "./fx.ts";
 import { CUT_SPHERES, CUT_TEARS, GLASS_WARP, SLICES, SWORD_SLICES, WARP } from "../picture.ts";
 import { STUDIO, hands } from "./hands.ts";
 import { lightning } from "./lightning.ts";
@@ -16,6 +16,7 @@ import { hud } from "./hud.ts";
 import { sakuraCards } from "./cards.ts";
 import { sword } from "./sword.ts";
 import { brutes } from "./brutes.ts";
+import { flyers } from "./flyers.ts";
 import { tune } from "./tune.ts";
 import { stepLoop } from "./studio.ts";
 import { rest, wake } from "./sleep.ts";
@@ -55,6 +56,7 @@ const { camera, net, city } = town, canvas = town.renderer.domElement, looks = t
 /* Rain Spear, the second spell. */ rainSpear(town).then(s => systems.push(s), e => console.warn("no rain spear:", e));
 /* The ghosts. */ ghosts(town).then(s => { systems.push(s); if (studio) (globalThis as any).NEON_GHOSTS.clear(); }, e => console.warn("no ghosts:", e));
 /* The brutes, who fight up close. */ brutes(town).then(s => { systems.push(s); if (studio) (globalThis as any).NEON_BRUTES.clear(); }, e => console.warn("no brutes:", e));
+/* The Static Rays, who fly. */ flyers(town).then(s => { systems.push(s); if (studio) (globalThis as any).NEON_FLYERS.clear(); }, e => console.warn("no flyers:", e));
 /* Sakura Cards, the third spell. */ sakuraCards(town).then(s => systems.push(s), e => console.warn("no sakura cards:", e));
 /* Spirit Blade, the fourth spell. */ sword(town).then(s => systems.push(s), e => console.warn("no sword:", e));
 /* The heads-up display. */ hud(town).then(s => systems.push(s), e => console.warn("no hud:", e));
@@ -188,7 +190,9 @@ function feel(dt: number) {
   // Impact frames are counted in frames drawn, not in time: two in ink and paper, one in the negative, then as before.
   const strikes = !game.paused && IMPACT.frames > 0; if (IMPACT.last !== which) { which = IMPACT.last; shown = 0; }
   WARP.impact.value = strikes ? 1 : 0; if (strikes) { WARP.impactFlip.value = shown === 2 ? 1 : 0; (WARP.impactAt.value as THREE.Vector2).copy(IMPACT.at); shown++; IMPACT.frames--; }
-  WARP.shatter.value = shatter(HURT.age);
+  WARP.shatter.value = Math.max(shatter(HURT.age), SIGNAL.glitch); SIGNAL.glitch = Math.max(0, SIGNAL.glitch - dt * 0.9);
+  // A pulse of the broadcast: its ripple runs out over whatever the spells have set.
+  if (SIGNAL.warp > 0) { SIGNAL.age += dt; SIGNAL.warp = Math.max(0, 1 - SIGNAL.age / 0.7); (WARP.blast.value as THREE.Vector2).copy(SIGNAL.at); WARP.blastRing.value = SIGNAL.warp ** 1.5; WARP.blastRadius.value = SIGNAL.age * 1.5; if (SIGNAL.warp <= 0) WARP.blastRing.value = 0; }
   curse.clock += dt; const ease = 1 - Math.exp(-dt * 4);
   for (const [kind, fall] of [["poison", 0.25], ["slow", 0.5], ["dizzy", 0.2]] as const) { AFFLICT[kind] = Math.max(0, AFFLICT[kind] - dt * fall); curse[kind] += (AFFLICT[kind] - curse[kind]) * ease; }
   WARP.poison.value = curse.poison; WARP.dizzy.value = curse.dizzy; WARP.heavy.value = curse.slow;
@@ -220,7 +224,7 @@ let wipe = false;
 function clearAll() {
   for (const s of systems) s.clear?.();
   FX.shake = FX.quake = FX.stop = FX.flying = FX.charge = FX.busy = FX.slow = FX.lunge = slow = 0; FX.recoil.age = FX.kick.age = FX.punch.age = FX.tip.age = shove.age = dash.age = 9;
-  dash.left = 0; shove.speed = 0; KNOCK.set(0, 0, 0); IMPACT.frames = 0; HURT.amount = HURT.kick = 0; HURT.age = 9; AFFLICT.poison = AFFLICT.slow = AFFLICT.dizzy = curse.poison = curse.slow = curse.dizzy = 0; INSPECT.want = false;
+  dash.left = 0; shove.speed = 0; KNOCK.set(0, 0, 0); IMPACT.frames = 0; SIGNAL.glitch = SIGNAL.warp = 0; HURT.amount = HURT.kick = 0; HURT.age = 9; AFFLICT.poison = AFFLICT.slow = AFFLICT.dizzy = curse.poison = curse.slow = curse.dizzy = 0; INSPECT.want = false;
   // Only how much there is of each: the sizes (suckSize, heatSize) are left as they are.
   for (const u of [WARP.haze, WARP.ring, WARP.split, WARP.blastRing, WARP.glitch, WARP.focus, WARP.suck, WARP.hurt, WARP.wet, WARP.impact, WARP.impactFlip, WARP.dash, WARP.poison, WARP.dizzy, WARP.heavy, WARP.shatter, WARP.ballR, WARP.heatAmount, WARP.shock, WARP.warm, GLASS_WARP.count, GLASS_WARP.split, GLASS_WARP.fall, GLASS_WARP.flash]) u.value = 0;
   for (const s of [...SLICES, ...SWORD_SLICES]) s.look.value.set(0, 0, 0.01, 0.01);

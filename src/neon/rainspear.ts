@@ -474,7 +474,7 @@ export async function rainSpear(town: Town): Promise<System> {
   function aim(out: THREE.Vector3) {
     camera.getWorldDirection(dir); let best: Target | undefined, score = Infinity;
     for (const t of TARGETS) { if (!t.alive) continue; a.subVectors(t.at, eye); const d = a.length(), along = a.dot(dir); if (along < 0 || d > RANGE) continue; const off = a.addScaledVector(dir, -along).length(), room = t.reach + d * 0.04; if (off > room) continue; const s = off / room + d * 0.012; if (s < score) { score = s; best = t; } }
-    if (best) return out.copy(best.at);
+    /* One in flight is led: aimed where it will be as the arrow gets there. */ if (best) return best.vel ? out.copy(best.at).addScaledVector(best.vel, best.at.distanceTo(eye) / SPEED) : out.copy(best.at);
     for (let s = 1.5; s < RANGE; s += 0.4) { out.copy(eye).addScaledVector(dir, s); if (out.y <= floor(out.x, out.z)) return out; }
     return out.copy(eye).addScaledVector(dir, RANGE);
   }

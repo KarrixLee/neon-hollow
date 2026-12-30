@@ -12,6 +12,7 @@ import { ARROW_DRAW, ARROW_DRAW_FLAT, ARROW_HALF, ARROW_HALF_FLAT, ARROW_FIT, AR
 import { BURST, CARD, CARD_FAN, CARD_GRAB, CARD_KEYS, CARD_MOTION, FLOURISH, flourishMarks, throwRelease, throwSeconds } from "./cards.ts";
 import { FX, SPELL } from "./fx.ts";
 import { BOARD_BREAK } from "./boards.ts";
+import { FLYER } from "./flyers.ts";
 import { arrange, clearOfPanel, stopLoop } from "./studio.ts";
 import { SWORD, SWORD_CHARGE, SWORD_CUTS, SWORD_FEEL, SWORD_GLASS, SWORD_GRIP, SWORD_IDLE, SWORD_READY, SWORD_TIMING } from "./sword.ts";
 import { KNUCKLE, SPARK_IDLE, SPEAR_IDLE, TWIRL } from "./idle.ts";
@@ -124,6 +125,12 @@ POSES.push(
   sword("swordTiming", "Spirit Blade: timing", SWORD_TIMING, [["swing", "Swing speed: seconds a swing takes", [0.03, 0.2, 0.005]], ["cooldown", "Cooldown between cuts (s)", [0.1, 0.8, 0.01]], ["windup", "Wind-up (s)", [0.01, 0.3, 0.005]], ["beat", "Beat held before the swing (s)", [0, 0.2, 0.005]], ["follow", "Recoil (s)", [0.02, 0.6, 0.01]], ["settle", "Way back (s)", [0.05, 1, 0.01]], ["combo", "Combo waits (s)", [0.2, 2, 0.05]], ["release", "Release swing (s)", [0.03, 0.2, 0.005]], ["releaseHold", "Release hold (s)", [0, 1, 0.01]], ["trail", "Smear fades (s)", [0.03, 0.6, 0.01]], ["lunge", "Lunge on a hit (m)", [0, 3, 0.1]]]),
   sword("swordFeel", "Spirit Blade: impact", SWORD_FEEL, [["hitStop", "Hit-stop (s)", [0, 0.2, 0.005]], ["nudge", "Camera nudge (degrees)", [0, 8, 0.1]], ["smear", "Smear width", [0.2, 1.4, 0.05]], ["warp", "Warped air", [0, 3, 0.05]], ["air", "Warped air lasts (s)", [0.05, 2, 0.01]]]),
   sword("boardBreak", "Breaking: lit boards, screens and walls", BOARD_BREAK, [["wall", "Charge needed to blow out a wall", [0, 1, 0.05]], ["knock", "One knock counts (1 bursts it)", [0.1, 1, 0.05]], ["knockFull", "A full one counts more", [0, 1, 0.05]], ["piece", "Piece size (m)", [0.3, 2, 0.05]], ["out", "Pieces fly out (m/s)", [0, 15, 0.1]], ["up", "Pieces fly up (m/s)", [0, 8, 0.1]], ["lit", "Pieces lie lit for (s)", [0, 15, 0.1]], ["keep", "Pieces stay for (s)", [5, 120, 1]], ["blast", "Blast size", [0.2, 3, 0.05]]]),
+  sword("flyer", "Static Ray (flying spirit)", FLYER, [
+    ["body.size", "Wingspan (m)", [3, 14, 0.1]], ["body.glow", "Brightness", [0.2, 3, 0.05]], ["body.health", "Health (a tap 1, a full charge 3)", [1, 40, 1]], ["body.reach", "How near counts as a hit (m)", [1, 5, 0.1]], ["body.speed", "Glide speed (m/s)", [2, 20, 0.5]], ["body.low", "Glides no lower than (m)", [6, 30, 0.5]], ["body.high", "Glides no higher than (m)", [10, 45, 0.5]], ["body.roam", "How far it roams (m)", [14, 50, 1]], ["body.flap", "Wing beat", [0.5, 6, 0.1]], ["body.bank", "Banking", [0, 2, 0.05]], ["body.beam", "Light on the street", [0, 2.5, 0.05]], ["body.trail", "Tail light", [0, 2.5, 0.05]],
+    ["arrive.first", "First comes after (s)", [2, 180, 1]], ["arrive.again", "Next, after one falls (s)", [3, 180, 1]], ["arrive.pair", "Chance of two", [0, 1, 0.05]], ["brain.rest", "Between abilities (s)", [1, 20, 0.5]], ["brain.dives", "Share of dives (rest scream)", [0, 1, 0.05]],
+    ["dive.speed", "Dive: speed (m/s)", [6, 35, 0.5]], ["dive.height", "Dive: lowest height (m)", [3, 15, 0.5]], ["dive.drops", "Dive: number of drops", [1, 16, 1]], ["dive.spacing", "Dive: between drops (m)", [1, 8, 0.1]], ["dive.warn", "Dive: warning (s)", [0.2, 2.5, 0.05]], ["dive.radius", "Dive: burst radius (m)", [0.5, 4, 0.1]], ["dive.hurt", "Dive: hurt", [0, 1, 0.05]],
+    ["scream.charge", "Scream: telegraph (s)", [0.3, 3, 0.05]], ["scream.pulses", "Scream: pulses", [1, 6, 1]], ["scream.gap", "Scream: between pulses (s)", [0.15, 1.5, 0.05]], ["scream.glitch", "Scream: screen glitch", [0, 1, 0.05]], ["scream.slow", "Scream: slow", [0, 1, 0.05]], ["scream.far", "Scream: felt when looked at within (m)", [10, 70, 1]], ["scream.near", "Scream: felt anyway within (m)", [0, 40, 1]], ["scream.ring", "Scream: ring size (m)", [8, 60, 1]],
+    ["climb.power", "Climb: charge that sends it up", [0, 1.01, 0.05]], ["climb.harm", "Climb: or harm in 2 s", [1, 20, 0.5]], ["climb.height", "Climb: to (m)", [20, 60, 1]], ["climb.speed", "Climb: speed (m/s)", [6, 35, 0.5]], ["climb.time", "Climb: stays up (s)", [1, 8, 0.1]]]),
   sword("swordGlass", "Spirit Blade: world cut (full charge)", SWORD_GLASS, [["cuts", "Cuts on each enemy", [4, 7, 1]], ["clusters", "Enemies at once", [1, 4, 1]], ["size", "Burst size (m)", [1.5, 12, 0.1]], ["far", "Reach (m)", [8, 40, 1]], ["scar", "Ground scar lasts (s)", [0.3, 4, 0.1]], ["ground", "Area stays on the street (s)", [0.5, 15, 0.1]], ["stagger", "Between cuts (s)", [0, 0.12, 0.005]], ["linger", "Cuts stand before the break (s)", [0, 2.5, 0.01]], ["distort", "Space tear: distortion", [0, 3, 0.05]], ["split", "Shards part", [0, 3, 0.05]], ["hold", "Hang (s)", [0, 1.5, 0.01]], ["strength", "Strength", [0, 2, 0.05]]]),
 );
 /* The idles (idle.ts), one section each: timing, then the key hand poses, each under its own key. */
@@ -252,6 +259,11 @@ export function tune(town: Town) {
       if (pname === "swordGlass") row.append(button("Cut the world", () => (globalThis as any).NEON_SWORD?.glass()));
     }
     const burst = pname === "cardBurst", states: [string, typeof PREVIEW.state][] = burst ? [["Off", ""], ["Show a hit", "hold"], ["Show a kill", "hold"]] : !cards ? [["Off", ""], ["Charging", "charge"], ["Release", "push"]] : flourish ? [["Off", ""], ["Show this moment", "hold"]] : pname === "cardFlourish" ? [["Off", ""], ["Play flourish", "hold"]] : pname === "cardHold" ? [["Off", ""], ["Holding", "hold"]] : pname === "cardCock" ? [["Off", ""], ["Wind-up", "hold"]] : pname === "cardThrow" ? [["Off", ""], ["Release", "hold"]] : pname === "cardFollow" ? [["Off", ""], ["Follow-through", "hold"]] : pname === "cardChest" ? [["Off", ""], ["Set", "hold"]] : pname === "cardSweep" ? [["Off", ""], ["Release", "hold"]] : pname === "cardMotion" ? [["Off", ""], ["Play A tap", "hold"], ["Play A fan", "hold"], ["Play B tap", "hold"], ["Play B fan", "hold"]] : [["Off", ""], ["Fan", "charge"]];
+    if (pname === "flyer") {
+      // Not the hands' business: bring one in and have it do each thing.
+      row.firstChild!.textContent = "Try:";
+      for (const what of ["spawn", "dive", "scream", "climb", "kill", "clear"]) row.append(button(what[0].toUpperCase() + what.slice(1), () => { const F = (globalThis as any).NEON_FLYERS; F?.[what](); if (what === "clear") F?.resume(); }));
+    }
     const idle = IDLES[pname], bowed = pname.startsWith("bow") || pname.startsWith("arrow");
     if (pname === "bowCarry") {
       // Carried: shown walking or running while you stand.
@@ -271,7 +283,7 @@ export function tune(town: Town) {
       const off = button("Off", b => { idle.scrub = -1; idle.t = -1; hold("", b); }), play = button("Play", b => { SPELL.current = idle.spell; SPEAR_IDLE.scrub = SPARK_IDLE.scrub = -1; idle.play = true; hold("hold", b); });
       off.dataset.state = ""; play.dataset.state = "hold"; holds.push(off, play); row.append(off, play); box.append(row); hold("");
       slider(box, "Scrub (start to end)", [0, 1, 0.005], () => seen, v => { seen = v; SPELL.current = idle.spell; hold("hold"); idle.scrub = v; });
-    } else for (const [label, state] of pname.startsWith("sword") ? [] : states) {
+    } else for (const [label, state] of pname.startsWith("sword") || pname === "flyer" ? [] : states) {
       const b = button(label, () => { /* A section shows its own spell. */ if (state) SPELL.current = cards ? 2 : pname.startsWith("spear") ? 1 : 0; CARD.scrub = flourish && state ? at(pname) : -1; if (pname === "cardFlourish" && state) CARD.play = true; throwShow(pname, label, state); hold(state, b); if (burst && state) (globalThis as any).NEON_CARDS?.preview(label === "Show a kill"); });
       b.dataset.state = state; holds.push(b); row.append(b);
     }
@@ -305,7 +317,7 @@ export function tune(town: Town) {
   });
   /* The idle card swap, played now as it plays in the game: the flourish section's own Play button, which runs it even while paused. */ const swap = button("Play card swap", () => holds.find(h => h.textContent === "Play flourish")?.click());
   /* The city or a plain backdrop behind the hands. */ const scenery = button(STUDIO.on ? "Background: plain" : "Background: city", b => { STUDIO.on = !STUDIO.on; b.textContent = STUDIO.on ? "Background: plain" : "Background: city"; b.classList.toggle("on", STUDIO.on); });
-  /* For tuning in peace: no ghost or brute comes, and those there go. */ let calm = town.studio; const enemies = button(calm ? "Enemies: off" : "Enemies: on", b => { calm = !calm; b.textContent = calm ? "Enemies: off" : "Enemies: on"; b.classList.toggle("on", calm); const G = (globalThis as any).NEON_GHOSTS, B = (globalThis as any).NEON_BRUTES; if (calm) { G?.clear?.(); B?.clear?.(); } else { G?.resume?.(); B?.resume?.(); } });
+  /* For tuning in peace: no ghost or brute comes, and those there go. */ let calm = town.studio; const enemies = button(calm ? "Enemies: off" : "Enemies: on", b => { calm = !calm; b.textContent = calm ? "Enemies: off" : "Enemies: on"; b.classList.toggle("on", calm); const G = (globalThis as any).NEON_GHOSTS, B = (globalThis as any).NEON_BRUTES, F = (globalThis as any).NEON_FLYERS; if (calm) { G?.clear?.(); B?.clear?.(); F?.clear?.(); } else { G?.resume?.(); B?.resume?.(); F?.resume?.(); } });
   /* The posing page: the joints dragged on the hand itself. What it saves shows here at once. */ const posing = button("Pose hands…", () => { window.open("pose.html", "neon-pose"); });
   /* The page is the browser's: ThreeRT opens no second window. */ if ((globalThis as any).ThreeRT) posing.hidden = true;
   addEventListener("storage", e => { if (e.key !== POSE_STORE) return; followSaved(e.newValue); for (const put of refresh) put(); });

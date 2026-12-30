@@ -86,6 +86,8 @@ export type Target = {
   bind?(seconds: number, from: THREE.Vector3): void;
   /** False once it is no longer there to be aimed at. */
   alive: boolean;
+  /** How fast it is going, metres a second, for one that moves fast enough that a shot in flight must lead it. */
+  vel?: THREE.Vector3;
 };
 export const TARGETS: Target[] = [];
 
@@ -104,6 +106,10 @@ export const INSPECT = { want: false };
 export const AFFLICT = { poison: 0, slow: 0, dizzy: 0 };
 export function afflict(kind: "poison" | "slow" | "dizzy", amount: number) { AFFLICT[kind] = Math.min(1, AFFLICT[kind] + amount); }
 export const HURT = { amount: 0, from: new THREE.Vector3(), age: 0, /** The jolt of the head, away from the hit: falls fast. */ kick: 0 };
+
+/** A broadcast that gets into the picture (the Static Ray's scream): `glitch` tears the whole of it (0 to 1), and `warp` (1 as a
+ *  pulse passes, `age` seconds old) sends a ripple out from `at` (in the picture, 0 to 1, y down). game.ts plays and fades both. */
+export const SIGNAL = { glitch: 0, warp: 0, age: 9, at: new THREE.Vector2(0.5, 0.5) };
 
 /** Which spell the hands hold: 0 Lightning Arc, 1 the next. A spell's FX.casts handler acts only when it is its own. */
 export const SPELL = { current: 0, count: 1 };
