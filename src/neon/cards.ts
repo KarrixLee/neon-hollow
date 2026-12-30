@@ -632,7 +632,7 @@ export async function sakuraCards(town: Town): Promise<System> {
         mark(s, c); stick(s, t, c); return;
       }
       { const met = FX.boardLine?.(b, s.p, s.power); if (met) { s.p.copy(met); mark(s, s.p); stick(s, undefined, c.copy(met)); return; } }
-      if (inWall(net, s.p)) { FX.wallAt?.(s.p.clone(), b, 0.25 + 0.5 * s.power); s.p.copy(b); mark(s, s.p); stick(s, undefined, c.copy(b)); return; }
+      if (inWall(net, s.p)) { FX.wallAt?.(s.p.clone(), b, s.power); s.p.copy(b); mark(s, s.p); stick(s, undefined, c.copy(b)); return; }
       const ground = floorAt(s.p.x, s.p.z);
       if (s.p.y <= ground + 0.02) { s.p.y = ground + 0.03; mark(s, s.p); stick(s, undefined, c.copy(s.p)); FX.breakAt?.(s.p.clone(), 0.5, s.power); puff(s.p, 8, 5); return; }
       // Street things it cuts through, low down (the middle card of a fan answers for them all).

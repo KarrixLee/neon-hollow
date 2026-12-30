@@ -21,6 +21,8 @@ export const BOARD_BREAK = {
   lit: 2.5, keep: 45,
   /** How big the blast is (light, sparks, shake), times. */
   blast: 1,
+  /** How full a charge must be to blow out a building's wall (0 to 1); less only marks it with sparks and dust. */
+  wall: 0.9,
 };
 
 type Shard = { c: THREE.Vector3; q: THREE.Quaternion; v: THREE.Vector3; spin: THREE.Vector3; /** The three corners about its middle, on the face. */ local: THREE.Vector3[]; still: boolean; bounced: boolean; reach: number };

@@ -8,7 +8,7 @@ import * as THREE from "three/webgpu";
 import { attribute, float, floor, fract, hash as hash0, mix, positionLocal, sin, smoothstep, time, uniform, vec3 } from "three/tsl";
 import type { Town } from "../town.ts";
 import type { Board } from "../screens.ts";
-import { boardBreaker } from "./boards.ts";
+import { BOARD_BREAK, boardBreaker } from "./boards.ts";
 import { Effects, noise, rand } from "./effects.ts";
 import { FX, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
@@ -267,6 +267,8 @@ export async function lightning(town: Town): Promise<System> {
     const eye = camera.position, back = from.clone().sub(point).normalize(), p = point.clone();
     for (let i = 0; i < 24 && inWall(net, p); i++) p.addScaledVector(back, 0.25);
     // Blows close on one another make less of each.
+    // Not charged enough: only a mark on the wall, sparks and a puff of dust.
+    if (power < BOARD_BREAK.wall) { const at = p.clone().addScaledVector(back, 0.1); fx.spray(at, 18, "spark", 5, 1); fx.spray(at, 6, "shard", 3, 0.5); fx.spray(at, 2, "dust", 1, 0.2); crackle(eye.distanceTo(at) + 8); return; }
     const recent = blasts.filter(b => clock - b.time < 0.5 && b.at.distanceTo(p) < 2.5).length; if (recent > 2) return; blasts.push({ at: p.clone(), time: clock }); if (blasts.length > 20) blasts.shift();
     const big = (0.45 + 0.75 * power) / (1 + recent), out = back.clone().setY(0).normalize(), far = eye.distanceTo(p), front = p.clone().addScaledVector(out, 0.4);
     if (power > 0.5) flash(p); hit(eye, p, 0.25 + 0.45 * big, 0.03 + 0.05 * big, 30); void boom(far + 22 - 14 * big); crackle(far);

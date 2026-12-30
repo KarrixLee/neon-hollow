@@ -877,7 +877,7 @@ export async function sword(town: Town): Promise<System> {
           if (w.power >= 0.99) { b.copy(at).project(camera); impact(3, new THREE.Vector2((b.x + 1) / 2, (1 - b.y) / 2)); }
         }
         w.broke -= step_; if (w.broke <= 0 && dt > 0) { w.broke = 3; FX.breakAt?.(w.pos.clone(), 1.2 * size, w.power); }
-        if (dt > 0) { FX.boardLine?.(from, w.pos, w.power); if (!w.walled && inWall(net, w.pos)) { w.walled = true; FX.wallAt?.(w.pos.clone(), from, 0.4 + 0.6 * w.power); } }
+        if (dt > 0) { FX.boardLine?.(from, w.pos, w.power); if (!w.walled && inWall(net, w.pos)) { w.walled = true; FX.wallAt?.(w.pos.clone(), from, w.power); } }
         // Embers shed along its arc.
         emberClock += dt * 260 * size;
         for (; emberClock >= 1; emberClock--) {
