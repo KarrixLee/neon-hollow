@@ -10,7 +10,7 @@ import { clone as cloneRig } from "three/addons/utils/SkeletonUtils.js";
 import { abs, attribute, dot, float, floor, fract, hash as hash0, mix, normalView, normalize, positionLocal, positionView, positionWorld, pow, smoothstep, step, time, uniform, vec3 } from "three/tsl";
 import type { Town } from "../town.ts";
 import { rand } from "./effects.ts";
-import { FX, KNOCK, TARGETS, hit, hurt, impact, type Target } from "./fx.ts";
+import { FX, KNOCK, SOLIDS, TARGETS, hit, hurt, impact, type Target } from "./fx.ts";
 import { ARENA } from "./arena.ts";
 import type { Game, System } from "./game.ts";
 
@@ -37,7 +37,10 @@ const SWEEP_UP = pose0([2.0, 0.1, 2.3, 0.3, 2.45, 0.3, 0.1, 0.85, 0.3]), SWEEP_E
 const STAGGER = pose0([1.7, -0.6, 1.2, -0.2, 1.1, 0.1, -0.45, 0.3, 0.3]);
 
 type State = "appear" | "stalk" | "dash" | "pause" | "windup" | "swing" | "recover" | "stagger" | "bound" | "dying";
+/** Its body, metres from its middle: the player cannot walk, dash or lunge closer. */
+export const BODY = 1.25;
 type Brute = {
+  /** Its body, which the player is put back out of (game.ts, SOLIDS): it is not pushed. */ solid: { at: THREE.Vector3; radius: number; on: boolean };
   group: THREE.Group; body: number; mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; look: Look; rest: Map<THREE.Bone, THREE.Quaternion>;
   head: THREE.Bone; spine: THREE.Bone; arms: { upper: THREE.Bone; lower: THREE.Bone; hand: THREE.Bone; side: number }[]; legs: { thigh: Limb; calf: Limb }[]; eyes: THREE.Mesh[]; eyeLevel: { value: number };
   busy: boolean; target: Target; hp: number; state: State; t: number; yaw: number; at: THREE.Vector3; from: THREE.Vector3; to: THREE.Vector3;
@@ -211,10 +214,11 @@ export async function brutes(town: Town): Promise<System> {
     tg.setAttribute("position", new THREE.BufferAttribute(trailPos, 3).setUsage(THREE.DynamicDrawUsage)); tg.setAttribute("a", new THREE.BufferAttribute(trailAlpha, 1).setUsage(THREE.DynamicDrawUsage)); tg.setIndex(idx);
     const trail = extra(new THREE.Mesh(tg, trailMat), 12.5); trail.frustumCulled = false; scene.add(trail);
 
-    const g: Brute = { group, body, mesh, bones: mesh.skeleton.bones, look, rest, head, spine, arms, legs, eyes, eyeLevel,
+    const g: Brute = { solid: { at: new THREE.Vector3(), radius: BODY, on: false }, group, body, mesh, bones: mesh.skeleton.bones, look, rest, head, spine, arms, legs, eyes, eyeLevel,
       busy: false, target: { at: new THREE.Vector3(), reach: 1.05, alive: false, struck: () => {} }, hp: 0, state: "appear", t: 0, yaw: 0, at: new THREE.Vector3(), from: new THREE.Vector3(), to: new THREE.Vector3(),
       pose: STALK.slice(), was: STALK.slice(), sweep: false, struckGround: false, landed: false, wait: 0, nextDash: 0, nextSwing: 0, walk: 0, stride: 0, speed: 0, steer: 0, steerFor: 0, jolt: 0, flash: 0, tear: 0, images: 0, flare: 0, hurtFor: 0, pinned: false, doomed: false,
       weapon, glow, trail, trailPos, trailAlpha, points: new Float32Array(TRAIL * 6), born: new Float32Array(TRAIL).fill(-9), newest: 0, lastHand: new THREE.Vector3(), lastDir: new THREE.Vector3(0, 0, 1), tracing: false, tip: new THREE.Vector3(), dropped: new THREE.Vector3(), fallV: 0, fallen: false };
+    g.solid.at = g.at; SOLIDS.push(g.solid);
     g.target.struck = power => struck(g, power); g.target.bind = seconds => bind(g, seconds);
     return g;
   };
@@ -300,7 +304,7 @@ export async function brutes(town: Town): Promise<System> {
     spray(a.copy(g.target.at), 40, 0.5, 4, 1); sound("appear", g.target.at); return g;
   }
   const untarget = (g: Brute) => { const i = TARGETS.indexOf(g.target); if (i >= 0) TARGETS.splice(i, 1); g.target.alive = false; };
-  const remove = (g: Brute) => { untarget(g); g.busy = false; g.group.visible = g.weapon.visible = g.trail.visible = false; g.born.fill(-9); };
+  const remove = (g: Brute) => { g.solid.on = false; untarget(g); g.busy = false; g.group.visible = g.weapon.visible = g.trail.visible = false; g.born.fill(-9); };
   let respawnAt = 8, want = 1, retarget = 30, nextSwing = 0;
   const tally = { swings: 0, landed: 0, dodged: 0, missed: 0, killed: 0 };
 
@@ -471,6 +475,7 @@ export async function brutes(town: Town): Promise<System> {
     g.jolt = Math.max(0, g.jolt - dt * 3); g.flash = Math.max(0, g.flash - dt * 6); g.tear = Math.max(0, g.tear - dt * 2.2);
     const dx = eye.x - g.at.x, dz = eye.z - g.at.z, far = Math.hypot(dx, dz);
     if (far > 55 && g.state !== "dying") { remove(g); return; }
+    g.solid.on = g.busy && g.state !== "dying" && g.state !== "appear";
     let turnRate = 7;
     g.speed = 0; g.flare += ((g.state === "windup" || g.state === "swing" ? 1 : 0) - g.flare) * (1 - Math.exp(-dt * (g.state === "windup" ? 5 : 8)));
     if (g.state === "appear") { ease(g, STALK, 8, dt); if (g.t >= APPEAR) become(g, "stalk"); }
@@ -528,10 +533,9 @@ export async function brutes(town: Town): Promise<System> {
       if (g.t - dt < 0.65 && g.t >= 0.65) { sound("ground", g.at); hit(eye, g.at, 0.35, 0); shock(g.at, 1.8); spray(b.set(a.x, g.at.y + 0.2, a.z), 40, 0.6, 3.5, 2, true); }
       if (k >= 1) { remove(g); return; }
     }
-    // Two do not stand in one place, and none stands in the player.
+    // Two do not stand in one place. The player does not push one: they are put back out of it (SOLIDS).
     if (g.state !== "dash" && g.state !== "bound" && g.state !== "dying") {
       for (const o of list) if (o !== g && o.busy && o.state !== "dying") { const x = g.at.x - o.at.x, z = g.at.z - o.at.z, l = Math.hypot(x, z); if (l < 1.7) { const push = (1.7 - l) * dt * 3 / (l || 1); g.at.x += x * push; g.at.z += z * push; } }
-      if (far < 1.8 && far > 0.01) { g.at.x -= dx / far * (1.8 - far); g.at.z -= dz / far * (1.8 - far); }
       g.at.y += (floorAt(g.at.x, g.at.z) - g.at.y) * (1 - Math.exp(-dt * 10));
     }
     let turn = Math.atan2(dx, dz) - g.yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); g.yaw += turn * (1 - Math.exp(-dt * turnRate));

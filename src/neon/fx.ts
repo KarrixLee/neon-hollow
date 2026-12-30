@@ -89,6 +89,8 @@ export type Target = {
   alive: boolean;
   /** How fast it is going, metres a second, for one that moves fast enough that a shot in flight must lead it. */
   vel?: THREE.Vector3;
+  /** True while a shot that goes through things (the rain spear's arrow) stops on it instead: armour. */
+  stops?(): boolean;
 };
 export const TARGETS: Target[] = [];
 
@@ -102,6 +104,8 @@ export function hurt(from: THREE.Vector3, strength: number) {
 /** What a curse does to the player, each 0 to 1, falling by itself (in game.ts): poison (a sick tint that throbs at the edges), slow (walking slows), dizzy (the view sways and doubles). A ghost adds to them with afflict(). */
 /** A shove of the player, metres a second along the ground (x, z), added by a blow; game.ts adds it to walking and lets it die away. */
 export const KNOCK = new THREE.Vector3();
+/** Bodies the player cannot walk, dash or lunge through (the Hulk): game.ts pushes the player out of each that is on. */
+export const SOLIDS: { at: THREE.Vector3; radius: number; on: boolean }[] = [];
 /** F (inspect): true for one frame when the player asks the spell in hand to play its idle animation. Each spell that has one starts it when it sees this with itself in hand. */
 export const INSPECT = { want: false };
 export const AFFLICT = { poison: 0, slow: 0, dizzy: 0 };

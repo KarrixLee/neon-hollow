@@ -8,7 +8,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { abs, attribute, cameraPosition, dot, exp, float, floor, fract, length, max, mix, mx_noise_float, normalWorld, normalize, positionGeometry, positionLocal, positionWorld, pow, smoothstep, step, time, uniform, uv, vec2, vec3 } from "three/tsl";
 import type { Town } from "../town.ts";
 import { rand } from "./effects.ts";
-import { FX, KNOCK, SPELL, TARGETS, hit, hurt, impact, quake, type Target } from "./fx.ts";
+import { FX, KNOCK, SOLIDS, SPELL, TARGETS, hit, hurt, impact, quake, type Target } from "./fx.ts";
 import { ARENA } from "./arena.ts";
 import { swordClank } from "./sound.ts";
 import { SWORD_FEEL, SWORD_HIT } from "./sword.ts";
@@ -20,7 +20,7 @@ type N = any;
 export const TANK = {
   /** Its core's health; with this many plates left or fewer it counts as bare, and shots work on it. */
   hp: 130, bare: 3,
-  speed: 1.15, turn: 2.4, /** How far from its front a spell still counts as on it. */ reach: 1.2, /** It and the player stand at least this far apart. */ near: 2.5,
+  speed: 1.15, turn: 2.4, /** How far from its front a spell still counts as on it. */ reach: 1.75, /** It and the player stand at least this far apart. */ near: 2.5, /** Its body, metres: the player cannot walk, dash or lunge closer than this to its middle. */ body: 1.7,
   /** Seconds before the first comes, and from one's end to the next. */ first: 35, again: 60,
   /** A cut on bare metal; a cut while armoured is this share of it; the third cut counts this many times. */ melee: 9, armored: 0.45, third: 2,
   /** How many times the damage while its guard is broken. */ exposed: 3,
@@ -589,6 +589,7 @@ export async function tanks(town: Town): Promise<System> {
 
   // ---- Its life. There is one, made now.
   const T = TANK, at = V(), from = V(), goal = V(), dirC = V(), slamAt = V();
+  /** Its body, which the player is put back out of. */ const solid = { at, radius: T.body, on: false }; SOLIDS.push(solid);
   const now_ = STAND.slice();
   let busy = false, state: State = "walk", t = 0, yaw = 0, hp = 0, walk = 0, stride = 0, speed = 0, steer = 0, steerFor = 0, want = 1, nextAt = TANK.first;
   let marked = false, lastGhost = 0, passed = false; const markedAt = V();
@@ -596,7 +597,7 @@ export async function tanks(town: Town): Promise<System> {
   /** A blow rocks it: a spring of pitch and yaw. */ let rock = 0, rockV = 0, sway = 0, swayV = 0, slide = 0;
   const slideDir = V();
   const tally = { hits: 0, plates: 0, breaks: 0, glances: 0, kills: 0, slams: 0, charges: 0, guards: 0, landed: 0, dodged: 0 };
-  const target: Target = { at: V(), reach: T.reach, alive: false, struck: () => {} };
+  const target: Target = { at: V(), reach: T.reach, alive: false, struck: () => {}, /* Arrows stop on its plates; once it is bare they go through. */ stops: () => platesLeft() > T.bare && !exposed() };
   const become = (s: State) => { state = s; t = 0; };
   const platesLeft = () => pieces.reduce((n, p) => n + (p.armor && !p.loose ? 1 : 0), 0);
   const exposed = () => state === "broken" || state === "rise";
@@ -657,7 +658,7 @@ export async function tanks(town: Town): Promise<System> {
     target.at.set(x, at.y + 1.8, z); target.alive = true; if (!TARGETS.includes(target)) TARGETS.push(target);
     a.copy(at).y += 0.2; spray(a, 90, 1.2, 4, 3, true); sound("appear", target.at); return true;
   }
-  function remove() { untarget(); busy = false; root.visible = false; hideWarnings(); coreAt.value.set(0, -100, 0); for (const p of pieces) { p.mesh.visible = false; p.hold = 0; } }
+  function remove() { solid.on = false; untarget(); busy = false; root.visible = false; hideWarnings(); coreAt.value.set(0, -100, 0); for (const p of pieces) { p.mesh.visible = false; p.hold = 0; } }
 
   function die() {
     become("dying"); untarget(); hideWarnings(); tally.kills++; hp = 0; sound("break", target.at); nextAt = clock + rand(0.85, 1.3) * T.again;
@@ -953,8 +954,8 @@ export async function tanks(town: Town): Promise<System> {
         return;
       }
     }
-    // It does not stand in the player: heavy as it is, it gives way.
-    if (state !== "charge" && state !== "dying" && far < T.near && far > 0.01) { const x = at.x - dx / far * (T.near - far), z = at.z - dz / far * (T.near - far); if (open(x, z, 0.7)) { at.x = x; at.z = z; } }
+    // It is not pushed: it stands like a wall, and the player is put back out of it (game.ts, SOLIDS).
+    solid.on = state !== "dying" && state !== "appear"; solid.radius = T.body;
     at.y += (floorAt(at.x, at.z) - at.y) * (1 - Math.exp(-dt * 8));
     let turn = Math.atan2(dx, dz) - yaw; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); yaw += turn * (1 - Math.exp(-dt * turnRate));
     // Each footfall is felt.

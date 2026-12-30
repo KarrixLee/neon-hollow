@@ -542,6 +542,7 @@ export async function rainSpear(town: Town): Promise<System> {
         if (!s.on || !t.alive || s.struck.has(t)) continue; const k = Math.max(0, Math.min(piece, b.subVectors(t.at, a).dot(s.dir))); b.copy(a).addScaledVector(s.dir, k);
         if (b.distanceTo(t.at) > t.reach) continue;
         s.struck.add(t); const at = b.clone(); t.bind?.(LOCK_IN + holdFor(s.power), eye.clone()); t.struck(s.power, at, eye.clone()); if (t.bind && t.alive) locks.lock(t, s.power);
+        /* Armour: the arrow goes no further. */ if (t.stops?.()) { hit(eye, at, 0.4, 0.04, 30); land(s, at, false); break; }
         hit(eye, at, 0.6 + 0.35 * s.power, 0.05 + 0.05 * s.power, 30); quake(eye, at, 0.5 + 0.5 * s.power, 30);
         burstDrops(at, 40, 4.5, 1.5, 0.012, 0.6); ringDrops(at, s.dir, 36, 5, 0.01, 0.5); hoop(at, s.dir, 0.1, 0.9 + 0.5 * s.power, 0.3, 1); glint(at, 0.5 + 0.5 * s.power, 0.2); for (let i = 0; i < 4; i++) puff(at, 0.2, 1.1, 0.45, 0.16, 0.8); splash(eye.distanceTo(at), s.power * 0.4);
         // A full one through something: the picture goes to black and white for a few frames.

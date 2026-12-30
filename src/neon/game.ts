@@ -6,7 +6,7 @@ import { CAPS, DETAIL, DISTANCE, SETTINGS, settings } from "./settings.ts";
 import { Town } from "../town.ts";
 import { Walls } from "../walls.ts";
 import { ARENA } from "./arena.ts";
-import { AFFLICT, FX, HURT, IMPACT, INSPECT, KNOCK, SIGNAL, afflict, hurt } from "./fx.ts";
+import { AFFLICT, FX, HURT, IMPACT, INSPECT, KNOCK, SIGNAL, SOLIDS, afflict, hurt } from "./fx.ts";
 import { CUT_SPHERES, CUT_TEARS, GLASS_WARP, SLICES, SWORD_SLICES, WARP } from "../picture.ts";
 import { STUDIO, hands } from "./hands.ts";
 import { lightning } from "./lightning.ts";
@@ -141,6 +141,7 @@ function walk(dt: number, x: number, z: number, run: boolean, jump: boolean) {
   if (!fly) { vel.x += (x * v - vel.x) * k; vel.z += (z * v - vel.z) * k; at.x += vel.x * dt; at.z += vel.z * dt; walls.push(at); }
   shoved(dt);
   if (FX.lunge > 0.001 && dt > 0) { const far = FX.lunge * (1 - Math.exp(-dt * 20)), n = Math.max(1, Math.ceil(far / 0.2)); for (let i = 0; i < n; i++) { at.x += Math.cos(heading) * far / n; at.z += Math.sin(heading) * far / n; walls.push(at); } FX.lunge -= far; }
+  /* Heavy bodies stand: the player is put back out of them, and loses the speed that went into them. */ for (const s of SOLIDS) { if (!s.on) continue; const ox = at.x - s.at.x, oz = at.z - s.at.z, l = Math.hypot(ox, oz); if (l >= s.radius) continue; const nx = l > 1e-3 ? ox / l : Math.cos(heading + Math.PI), nz = l > 1e-3 ? oz / l : Math.sin(heading + Math.PI); at.x = s.at.x + nx * s.radius; at.z = s.at.z + nz * s.radius; const into = vel.x * nx + vel.z * nz; if (into < 0) { vel.x -= into * nx; vel.z -= into * nz; } const kin = KNOCK.x * nx + KNOCK.z * nz; if (kin < 0) { KNOCK.x -= kin * nx; KNOCK.z -= kin * nz; } walls.push(at); }
   const dx = at.x - ARENA.centre.x, dz = at.z - ARENA.centre.z, d = Math.hypot(dx, dz);
   if (d > ARENA.radius) { const back = (d - ARENA.radius) / d; at.x -= dx * back; at.z -= dz * back; }
   /* 1.4 m up (was 0.9), with the same quick fall. */ if (jump && stands) vel.y = 5.2; vel.y = fly && !stands ? 0 : vel.y - 9.8 * dt; at.y += vel.y * dt;
