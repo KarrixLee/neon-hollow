@@ -5,7 +5,7 @@
 // A take is 1920×1080 (cut to 16:9 from the middle of the picture and scaled down, which the card's encoder takes); with
 // ?capture=native in the address it is the canvas's own size, encoded on the processor (slower, still smooth).
 // While a take runs the game goes slower than real time; the mouse is slowed by as much, so a turn looks as it was made.
-export const CAPTURE = { on: false, fps: 60, frames: 0, /** How much of a mouse move is taken (game seconds per real second, smoothed). */ look: 1, bitrate: 50e6, /** Real frames a second, for the badge. */ real: 0 };
+export const CAPTURE = { on: false, fps: 60, frames: 0, /** How much of a mouse move is taken (game seconds per real second, smoothed). */ look: 1, bitrate: 50e6, /** Real frames a second, for the badge. */ real: 0, /** What of the HTML is drawn into the take as well (the security camera's lettering, drone.ts). */ overlay: undefined as undefined | ((pen: OffscreenCanvasRenderingContext2D, w: number, h: number) => void) };
 
 const realRaf = window.requestAnimationFrame.bind(window), realNow = performance.now.bind(performance);
 let offset = 0, queue: FrameRequestCallback[] = [], take = "", sending: Promise<unknown> = Promise.resolve(), batch: Uint8Array[] = [], bytes = 0, badge: HTMLElement | undefined, stopping = false;
@@ -40,7 +40,7 @@ export async function startCapture(canvas: HTMLCanvasElement) {
     const calls = queue.splice(0); for (const cb of calls) { try { cb(vt); } catch (e) { console.error(e); } }
     if (calls.length) {
       // Taken from the canvas in the same task in which it was drawn, before it is shown.
-      if (pen) { const k = Math.min(canvas.width / w, canvas.height / h), sw = w * k, sh = h * k; pen.drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, 0, 0, w, h); }
+      if (pen) { const k = Math.min(canvas.width / w, canvas.height / h), sw = w * k, sh = h * k; pen.drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, 0, 0, w, h); CAPTURE.overlay?.(pen, w, h); }
       const frame = new VideoFrame(scaled ?? canvas, { timestamp: Math.round(CAPTURE.frames * 1e6 / fps), duration: Math.round(1e6 / fps), visibleRect: { x: 0, y: 0, width: w, height: h } });
       encoder.encode(frame, { keyFrame: CAPTURE.frames % (fps * 2) === 0 }); frame.close(); CAPTURE.frames++;
     }
