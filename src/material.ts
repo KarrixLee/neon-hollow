@@ -115,6 +115,10 @@ export const RIDES = 24;
 /** Under a railway on its viaduct no street lamp reaches: the lights fixed under the deck do. `map` (r: how far under it, g: the height of the deck’s
  *  underside) covers the square `area.xy` to `area.xy + area.z` in x and z; `area.w` is how bright, `tint` their colour. Filled in by the game (neon/underpass.ts). */
 export const UNDER = { map: (() => { const t = new THREE.DataTexture(new Uint16Array(192 * 192 * 4), 192, 192, THREE.RGBAFormat, THREE.HalfFloatType); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; })(), area: uniform(new THREE.Vector4(0, 0, 1, 0)), tint: uniform(new THREE.Color(0.82, 0.9, 1)) };
+/** How much a tree takes of the street lamps by night (0 none): the lamps under it light its crown from below, most of all its lowest leaves. */
+export const TREES = { night: uniform(1) };
+/** The lamps of the streets on houses far off, by night: how much of it is kept 3 km away (it was 0.14), and how much the glow of all of the city lights what no lamp reaches. */
+export const FAR = { keep: uniform(0.3), fill: uniform(1.6) };
 export const world = {
   /** 0 by day, 1 at night. */ night: uniform(0),
   /** 0 dry, 1 after rain. */ wet: uniform(0),
@@ -496,9 +500,9 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     if (lamps) glow.addAssign(lampless(base, nw).mul(metal.mul(-0.6).add(1)));
     // The streets by night, beyond the few lamps that are lights of their own: pools of light along them, that reach up the walls.
     if (!instanced) If(world.night.greaterThan(0.01), () => {
-      const off: N = length(cameraPosition.sub(positionWorld)).toVar(), from: N = max(smoothstep(70, 150, off), world.unlit).mul(/* From afar one sees less of the ground between the houses, and what one sees is the orange of many lamps. */ mix(float(1), float(0.14), smoothstep(150, 3000, off))).toVar(), here: N = ground(positionWorld).toVar(), high: N = positionWorld.y.sub(here.x), street: N = tex.equal(int(layer.asphalt)).or(tex.equal(int(layer.asphaltWorn))).or(tex.equal(int(layer.paverBlock))).or(tex.equal(int(layer.paverSlab))).or(tex.equal(int(layer.stonePave))).or(id.equal(int(MARKING))).or(id.equal(int(STREET))).and(nw.y.greaterThan(0.8));
+      const off: N = length(cameraPosition.sub(positionWorld)).toVar(), from: N = max(smoothstep(70, 150, off), world.unlit).mul(/* From afar one sees less of the ground between the houses, and what one sees is the orange of many lamps. */ mix(float(1), FAR.keep, smoothstep(150, 3000, off))).toVar(), here: N = ground(positionWorld).toVar(), high: N = positionWorld.y.sub(here.x), street: N = tex.equal(int(layer.asphalt)).or(tex.equal(int(layer.asphaltWorn))).or(tex.equal(int(layer.paverBlock))).or(tex.equal(int(layer.paverSlab))).or(tex.equal(int(layer.stonePave))).or(id.equal(int(MARKING))).or(id.equal(int(STREET))).and(nw.y.greaterThan(0.8));
       const lamps: N = (texture(layers.a, st.div(83)) as N).depth(int(layer.sheet)).grad(gx.div(83), gy.div(83)).a, warm: N = smoothstep(0.35, 0.65, vast), pools: N = smoothstep(0.25, 0.75, lamps).mul(0.3).add(0.12).mul(here.y.mul(1.25).add(0.12)), /* Lamps light the lowest storeys most, but the street and the houses across hand it on; and what no lamp reaches has the glow of all of the city. */ over: N = mix(float(0.026), float(0.017), smoothstep(0.3, 0.8, nw.y)).mul(dot(nw, vec3(0.62, 0.2, -0.45)).mul(0.5).add(0.85)), walls: N = exp(max(high.sub(3), 0).div(-26)).mul(here.y.mul(0.13).add(0.015)).mul(select(nw.y.greaterThan(0.8), smoothstep(5, 2, high), select(nw.y.lessThan(-0.5), float(0.35), float(1))));
-      glow.addAssign(base.mul(metal.oneMinus()).mul(mix(mix(vec3(1, 0.93, 0.8), vec3(1, 0.74, 0.46), warm), vec3(1, 0.7, 0.42), smoothstep(400, 3000, off).mul(0.8)).mul(select(street, pools, walls)).mul((world.night as N).mul(world.night)).mul(can.baked ? bakedCover(positionWorld, off).oneMinus() : float(1)).add(vec3(0.86, 0.88, 1).mul(over).mul((world.night as N).pow(3)))).mul(world.lamps).mul(from));
+      glow.addAssign(base.mul(metal.oneMinus()).mul(mix(mix(vec3(1, 0.93, 0.8), vec3(1, 0.74, 0.46), warm), vec3(1, 0.7, 0.42), smoothstep(400, 3000, off).mul(0.8)).mul(select(street, pools, walls)).mul((world.night as N).mul(world.night)).mul(can.baked ? bakedCover(positionWorld, off).oneMinus() : float(1)).add(vec3(0.86, 0.88, 1).mul(over).mul(FAR.fill).mul((world.night as N).pow(3)))).mul(world.lamps).mul(from));
     });
     // Under the viaduct: the street, the piers and the walls under the deck have the light of the tubes fixed to it; the deck itself the light
     // the street gives back. Nothing at all where there is no viaduct, and none of it by day.
@@ -536,6 +540,11 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
       const open: N = cavity.oneMinus().toVar(); ao.assign(open.mul(0.68).add(0.32));
       // What the others let through and hand on: rays meet crowns that are closed, and would leave them black inside.
       glow.addAssign(base.mul(open.mul(3.2).add(0.6)).mul((world.skylight as N).mul(0.06).add((world.sunlight as N).mul(0.014))).mul(vec3(1.08, 1.0, 0.76)).div(Math.PI));
+      // By night the street lamps stand under the trees and light their crowns from below, the lowest leaves most; and what is higher has the glow of the city.
+      If(world.night.greaterThan(0.01), () => {
+        const here: N = ground(positionWorld), high: N = positionWorld.y.sub(here.x).max(0), below: N = exp(max(high.sub(3), 0).div(-7)).mul(here.y.mul(0.5).add(0.22)).mul(nw.y.mul(-0.35).add(0.85)), city: N = open.mul(0.5).add(0.5).mul(0.03);
+        glow.addAssign(base.mul(vec3(1, 0.78, 0.52).mul(below).add(vec3(0.8, 0.85, 1).mul(city))).mul((world.night as N).mul(world.night)).mul(world.lamps).mul(TREES.night));
+      });
     }
     // Fresh white paint throws back four fifths of the light, a wall that has stood in a street for years six tenths. Nothing here is brand new.
     if (!leaves) { const most: N = max(base.r, max(base.g, base.b)).toVar(); base.mulAssign(mix(min(float(1), most.sub(0.42).mul(0.5).add(0.42).div(most.max(0.01))), float(1), metal)); }

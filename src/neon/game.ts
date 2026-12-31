@@ -228,7 +228,7 @@ addEventListener("keyup", e => down.delete(e.code));
 /* Filming: F9 starts and stops a take (capture.ts). */ addEventListener("keydown", e => { if (e.code !== "F9" || e.repeat || !DEV) return; e.preventDefault(); if (CAPTURE.on) stopCapture(); else void startCapture(canvas); });
 director(camera, floor, () => SETTINGS.fov);
 /* Light under the railway’s viaduct (underpass.ts). */ const under = underpass(town.scene, () => (town as any).city, floor, ARENA.centre); if (DEV) (globalThis as any).NEON_UNDER = { tune: UNDERPASS, rebuild: under.rebuild, get tubes() { return under.tubes; } };
-/* The city's light and weather, to look at (development builds). */ if (DEV) import("../material.ts").then(m => { (globalThis as any).NEON_WORLD = m.world; });
+/* The city's light and weather, to look at (development builds). */ if (DEV) import("../material.ts").then(m => { (globalThis as any).NEON_WORLD = m.world; (globalThis as any).NEON_TREES = m.TREES; (globalThis as any).NEON_FAR = m.FAR; });
 /* For the game's page: NEON_STILL("name") saves a clean still (development builds). */ if (DEV) (globalThis as any).NEON_STILL = (name: string, width?: number, aspect?: number) => still(canvas, name, width, aspect);
 addEventListener("pointermove", e => { if (document.pointerLockElement !== canvas) return; if (DRONE.on) { droneLook(e.movementX, e.movementY); return; } const k = 0.0021 * Number(slider?.value ?? sensitivity) * (CAPTURE.on ? CAPTURE.look : 1) * /* zoomed in (aiming the bow), the look slows with it */ Math.min(1, camera.fov / SETTINGS.fov); heading += e.movementX * k; tilt = Math.max(-1.45, Math.min(1.45, tilt - e.movementY * k)); });
 addEventListener("resize", () => town.resize());
