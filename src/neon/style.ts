@@ -9,6 +9,7 @@
 import { HURT, SPELL, TARGETS, type Target } from "./fx.ts";
 import type { System } from "./game.ts";
 import { WARP } from "../picture.ts";
+import { heartbeat, zoneSound } from "./sound.ts";
 
 /** Tuning (F2, "Spirit Blade: style rank"). */
 export const STYLE = {
@@ -19,7 +20,7 @@ export const STYLE = {
   /** Points where each rank begins, D to SSS: each needs more than the last. */
   at: [0, 80, 180, 300, 450, 620, 820], top: 1000,
   /** In the zone (S and up): walking, running and jumping are this much stronger at S, SS and SSS; and the edges close in this much. */
-  zoneMove: [1.12, 1.22, 1.32], zoneFocus: [0.6, 0.8, 1],
+  zoneMove: [1.12, 1.22, 1.32], zoneFocus: [0.6, 0.8, 1], /** The heart's beats a second at S, SS and SSS. */ zoneHeart: [1.15, 1.35, 1.6],
   /** A hit of another kind than the last two is worth this much more. */
   variety: 1.3,
   /** Seconds after the last hit before the meter drains; then points a second, plus this much more for each rank. */
@@ -45,6 +46,7 @@ const RANKS = [
 /** The zone, eased in and out: how much stronger moving is (1 not at all), how much higher a jump goes, and how deep in it the player is (0 to 1). */
 export const ZONE = { move: 1, jump: 1, depth: 0 };
 
+/** The heart: where in its beat it is (0 to 1), and the last rate. */ let heart = 0, heartRate = 1.15;
 let points = 0, since = 99, hits = 0, last: string[] = [], hurtAmount = 0, hurtAge = 0, fresh = 0, lastAt = 0;
 /** Hits of the other spells: each target's struck is wrapped once (as hud.ts does), and counts when the blade is not in hand (the blade counts its own). */
 const wrapped = new WeakSet<Target>();
@@ -124,7 +126,12 @@ export function style(): System {
       { const r = rank(), z = r - 4, want = z >= 0 ? 1 : 0, k = 1 - Math.exp(-dt * (want ? 6 : 2)); ZONE.depth += (want - ZONE.depth) * k;
         const move = z >= 0 ? STYLE.zoneMove[z] : 1, focus = z >= 0 ? STYLE.zoneFocus[z] : 0; ZONE.move += (move - ZONE.move) * k; ZONE.jump = 1 + (ZONE.move - 1) * 0.8;
         WARP.zone.value = focus * ZONE.depth; if (z >= 0) (WARP.zoneTint.value as any).set(RANKS[r].color); root!.classList.toggle("s-zone", ZONE.depth > 0.5); }
-      if (game.paused) return;
+      if (game.paused) { zoneSound(0); WARP.zoneBeat.value = 0; return; }
+      // The heart: beats while in the zone, faster the higher the rank, the picture's edges closing in on each beat.
+      { const z = rank() - 4; if (z >= 0) heartRate = STYLE.zoneHeart[z];
+        heart += dt * heartRate; if (heart >= 1) { heart %= 1; if (ZONE.depth > 0.3) heartbeat(ZONE.depth * (0.7 + 0.15 * Math.max(0, z))); }
+        const s_ = heart / heartRate; WARP.zoneBeat.value = (Math.exp(-s_ * 14) + 0.7 * Math.exp(-Math.abs(s_ - 0.2) * 20)) * ZONE.depth;
+        zoneSound(ZONE.depth); }
 
       // A hit on the player costs style, and ends the count.
       if (HURT.amount > 0.02 && (HURT.amount > hurtAmount + 0.01 || HURT.age < hurtAge)) {

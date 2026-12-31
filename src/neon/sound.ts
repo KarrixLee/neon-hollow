@@ -13,6 +13,8 @@ let musicBus: GainNode | undefined, airBus: GainNode | undefined, master: GainNo
 let musicDuck: GainNode | undefined, airDuck: GainNode | undefined;
 /** Slow motion (slowMotion()): the effects and the air go through this, muffled as the world slows; and how slow it is now. */
 let slowMuffle: BiquadFilterNode | undefined, slowNow = 0;
+/** The zone (zoneSound()): how deep in it, the music's own dip for it, and the bus the heartbeat goes on (past the muffle). */
+let zoneNow = 0, musicZone: GainNode | undefined, heartBus: GainNode | undefined;
 const samples = new Map<string, Promise<AudioBuffer | undefined>>(), loaded = new Map<string, AudioBuffer>(), files = new Map<string, Promise<ArrayBuffer | undefined>>();
 
 /** The volumes, 0 to 1. The settings page hands over its own (it is not imported here: it would pull the whole game in
@@ -35,7 +37,8 @@ function audio(): AudioContext | undefined {
     master = ctx.createGain(); mixed.connect(squash).connect(half).connect(ceiling).connect(master).connect(ctx.destination);
     out = ctx.createGain(); musicBus = ctx.createGain(); airBus = ctx.createGain(); musicBus.connect(mixed);
     slowMuffle = ctx.createBiquadFilter(); slowMuffle.type = "lowpass"; slowMuffle.frequency.value = 20000; slowMuffle.Q.value = 0.9; out.connect(slowMuffle).connect(mixed);
-    musicDuck = ctx.createGain(); musicDuck.connect(musicBus); airDuck = ctx.createGain(); airBus.connect(airDuck).connect(slowMuffle);
+    musicZone = ctx.createGain(); musicZone.connect(musicBus); heartBus = ctx.createGain(); heartBus.connect(mixed);
+    musicDuck = ctx.createGain(); musicDuck.connect(musicZone); airDuck = ctx.createGain(); airBus.connect(airDuck).connect(slowMuffle);
     master.gain.value = SETTINGS.master; out.gain.value = SETTINGS.effects; musicBus.gain.value = SETTINGS.music; airBus.gain.value = SETTINGS.ambience;
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noise.getChannelData(0); let brown = 0;
     for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; brown = (brown + 0.02 * w) / 1.02; d[i] = i % 2 ? w : brown * 3.5; }
@@ -91,8 +94,27 @@ export const SLOW_SOUND = { pitch: 0.45, muffle: 900 };
 export function slowMotion(k: number) {
   k = Math.max(0, Math.min(1, k)); if (Math.abs(k - slowNow) < 0.02 && !(k === 0 && slowNow > 0)) return; slowNow = k;
   const c = ctx; if (!c || !slowMuffle) return; const t = c.currentTime;
-  slowMuffle.frequency.setTargetAtTime(20000 * Math.pow(SLOW_SOUND.muffle / 20000, k), t, 0.04);
+  muffle(t);
   for (const v of voices) v.src.playbackRate.setTargetAtTime(v.rate * (1 - SLOW_SOUND.pitch * k), t, 0.04);
+}
+/** The muffle: as deep as slow motion or the zone asks, whichever asks more. */
+function muffle(t: number) { if (slowMuffle) slowMuffle.frequency.setTargetAtTime(20000 * Math.pow(SLOW_SOUND.muffle / 20000, Math.max(slowNow, zoneNow * ZONE_SOUND.muffle)), t, 0.08); }
+/** How the zone sounds: how far towards slow motion's muffle the world goes, how much the music dips, how loud the heart is. Kept light: the fight must still be heard. */
+export const ZONE_SOUND = { muffle: 0.4, music: 0.35, heart: 0.32 };
+/** The player is `depth` deep in the zone (style.ts, each frame; 0 out of it): the world is a little muffled and the music steps back. */
+export function zoneSound(depth: number) {
+  depth = Math.max(0, Math.min(1, depth)); if (Math.abs(depth - zoneNow) < 0.02 && !(depth === 0 && zoneNow > 0)) return; zoneNow = depth;
+  const c = ctx; if (!c) return; const t = c.currentTime; muffle(t);
+  musicZone?.gain.setTargetAtTime(1 - ZONE_SOUND.music * depth, t, 0.25);
+}
+/** One beat of the heart, lub-dub, `level` 0 to 1: low and soft, and not muffled, so that it is what one hears. */
+export function heartbeat(level: number) {
+  const c = audio(); if (!c || !heartBus || level <= 0.01) return; const t = c.currentTime, g = ZONE_SOUND.heart * level * (out?.gain.value ?? 1);
+  for (const [at, from, to, peak, long] of [[0, 78, 42, 1, 0.16], [0.2, 66, 38, 0.7, 0.14]]) {
+    const o = c.createOscillator(), v = c.createGain(); o.frequency.setValueAtTime(from, t + at); o.frequency.exponentialRampToValueAtTime(to, t + at + long);
+    v.gain.setValueAtTime(0.0001, t + at); v.gain.exponentialRampToValueAtTime(Math.max(0.0002, g * peak), t + at + 0.015); v.gain.exponentialRampToValueAtTime(0.0001, t + at + long);
+    o.connect(v).connect(heartBus); o.start(t + at); o.stop(t + at + long + 0.02);
+  }
 }
 /** Stops what is sounding of this name. */
 export function stop(name: string, at = ctx?.currentTime ?? 0) { for (const v of [...voices]) if (v.name === name) drop(v, at); }
