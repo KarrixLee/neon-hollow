@@ -4,15 +4,17 @@
 //   WASD fly · E / Q up and down · Shift faster · [ and ] slower and faster · mouse turns · wheel zooms (a long lens or a wide one)
 //   1 flyover: flyers come in and dive across, right over the camera · 2 arrival: a wave comes in before the camera
 //   3 jump scare: a flyer bursts out right before the lens and screams into it · 4 orbit: circles the spot ahead, slowly · 5 slow motion on and off
-//   6 giant flyover: a giant flyer comes over from behind, low between the buildings, and the camera tracks it away · 0 clears · F8 back
+//   6 flyover in the street: a big flyer comes over from behind, between the buildings (sized to fit), and the camera tracks it away
+//   7 giant over the roofs: the same at seven times its size, over the buildings · 0 clears · F8 back
 //   Esc frees the mouse: a panel of the shots shows, and the scene runs on; a click on the city takes the look back. F9 films a take.
 import * as THREE from "three/webgpu";
 import { FX } from "./fx.ts";
+import { BLUR } from "../picture.ts";
 
 /** How the drone flies; all of it smoothed, so that no move starts or stops at once. */
 export const DRONE = {
   on: false, /** Metres a second (Shift: three times). */ speed: 6, /** How quickly it takes up a new speed and a new heading, per second: lower is heavier and smoother. */ ease: 2.2, turnEase: 5,
-  /** Look: radians per pixel of mouse. */ look: 0.0016, /** Orbit: radians a second, and on or off. */ orbitSpeed: 0.12, orbit: false, /** Slow motion for the shot (FX.slow while it is on). */ slow: false, slowDepth: 0.7,
+  /** Look: radians per pixel of mouse. */ look: 0.0016, /** Motion blur while filming, as a share of the game's: a turning camera smears the buildings at the full amount. */ blur: 0.35, /** Orbit: radians a second, and on or off. */ orbitSpeed: 0.12, orbit: false, /** Slow motion for the shot (FX.slow while it is on). */ slow: false, slowDepth: 0.7,
   /** Following a flyer (EYE: game.ts): kept off; the giant flyover tracks instead. */ follow: false,
   /** The giant flyover: how big, how high over the street (m), how long its line is behind and ahead of the camera (m), and its time (s). */ giant: 7, giantHigh: 12, giantBehind: 60, giantAhead: 100, giantTime: 13,
 };
@@ -31,15 +33,15 @@ const say = (text: string, ms = 1600) => {
   label ??= Object.assign(document.createElement("div"), { id: "director" }); if (!label.isConnected) document.body.append(label);
   label.textContent = text; label.classList.add("on"); clearTimeout(labelTimer); labelTimer = window.setTimeout(() => label?.classList.remove("on"), ms);
 };
-const HELP = "DIRECTOR · WASD fly · E/Q up, down · Shift fast · [ ] speed · wheel zoom · 1 flyover · 2 arrival · 3 jump scare · 4 orbit · 5 slow-mo · 6 giant flyover · 0 clear · Esc: the shot panel · F8 exit";
+const HELP = "DIRECTOR · WASD fly · E/Q up, down · Shift fast · [ ] speed · wheel zoom · 1 flyover · 2 arrival · 3 jump scare · 4 orbit · 5 slow-mo · 6 street flyover · 7 giant over the roofs · 0 clear · Esc: the shot panel · F8 exit";
 /** The giant being tracked (the giant flyover). */
-let tracked: any;
+let tracked: any, rumble = 0, blurWas = 0.35;
 /** The reel: plays the shots one after another until something else is asked for. */ let reel = 0;
 
 /** The shot panel (shown while the mouse is free in director mode): a button for each shot. */
 function panel() {
   if (document.getElementById("director-panel")) return; const el = Object.assign(document.createElement("div"), { id: "director-panel" });
-  const shots: [string, string, string][] = [["Digit2", "Arrival", "a wave comes in"], ["Digit1", "Flyover", "flyers dive over the lens"], ["Digit6", "Giant flyover", "one flies over, the camera tracks it"], ["Digit3", "Jump scare", "one screams in the lens"], ["Digit4", "Orbit", "circle the spot ahead"], ["Digit5", "Slow motion", "on / off"], ["Digit0", "Clear", "send the enemies away"], ["reel", "Play all", "the shots, one after another"]];
+  const shots: [string, string, string][] = [["Digit2", "Arrival", "a wave comes in"], ["Digit1", "Flyover", "flyers dive over the lens"], ["Digit6", "Flyover in the street", "between the buildings, sized to fit"], ["Digit7", "Giant over the roofs", "seven times its size, overhead"], ["Digit3", "Jump scare", "one screams in the lens"], ["Digit4", "Orbit", "circle the spot ahead"], ["Digit5", "Slow motion", "on / off"], ["Digit0", "Clear", "send the enemies away"], ["reel", "Play all", "the shots, one after another"]];
   el.innerHTML = '<b>DIRECTOR</b>' + shots.map(([k, name, what]) => `<button data-shot="${k}"><span>${name}</span><i>${what}</i></button>`).join("") + '<p>Click the city to look around · WASD fly · F8 exit</p>';
   el.addEventListener("click", e => { const b = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null; if (!b) return; e.stopPropagation(); const k = b.dataset.shot!; if (k === "reel") playReel(); else { reel++; droneKey(k); } b.blur(); });
   document.body.append(el);
@@ -60,8 +62,8 @@ export function toggleDirector(): boolean {
   DRONE.on = !DRONE.on; FX.director = DRONE.on; document.body.classList.toggle("director", DRONE.on);
   if (DRONE.on) {
     pos.copy(cam.position); vel.set(0, 0, 0); const d = cam.getWorldDirection(tmp); wantYaw = yaw = Math.atan2(d.z, d.x); wantPitch = pitch = Math.asin(Math.max(-1, Math.min(1, d.y)));
-    wantFov = fov = ctx.fov(); DRONE.orbit = false; DRONE.slow = false; DRONE.follow = false; say(HELP, 7000);
-  } else { reel++; DRONE.follow = false; directorFree(false); cam.fov = ctx.fov(); cam.updateProjectionMatrix(); FX.slow = 0; label?.classList.remove("on"); }
+    blurWas = BLUR.amount.value as number; BLUR.amount.value = blurWas * DRONE.blur; wantFov = fov = ctx.fov(); DRONE.orbit = false; DRONE.slow = false; DRONE.follow = false; say(HELP, 7000);
+  } else { BLUR.amount.value = blurWas; reel++; DRONE.follow = false; directorFree(false); cam.fov = ctx.fov(); cam.updateProjectionMatrix(); FX.slow = 0; label?.classList.remove("on"); }
   return DRONE.on;
 }
 
@@ -106,10 +108,10 @@ export function droneKey(code: string): boolean {
       if (DRONE.orbit) { centre.copy(ahead(18)); centre.y = ctx.floor(centre.x, centre.z) + 1.5; orbitR = Math.max(4, Math.hypot(pos.x - centre.x, pos.z - centre.z)); orbitA = Math.atan2(pos.z - centre.z, pos.x - centre.x); orbitH = pos.y - centre.y; vel.set(0, 0, 0); }
       say(DRONE.orbit ? "ORBIT ON · WASD or mouse to stop" : "ORBIT OFF"); return true;
     }
-    case "Digit6": { // Giant flyover: from behind the camera, low over the street ahead, and on down it; the camera tracks it once it is in front.
-      say("SHOT · GIANT FLYOVER"); const g = ctx.floor(cam.position.x, cam.position.z), side = 4, h = g + Math.max(DRONE.giantHigh, cam.position.y - g + 7);
-      const from = new THREE.Vector3(cam.position.x - fx * DRONE.giantBehind - fz * side, h, cam.position.z - fz * DRONE.giantBehind + fx * side), to = new THREE.Vector3(cam.position.x + fx * DRONE.giantAhead - fz * side, h + 4, cam.position.z + fz * DRONE.giantAhead + fx * side);
-      tracked = G().NEON_FLYERS?.pass(from, to, DRONE.giantTime, DRONE.giant); DRONE.orbit = false; return true;
+    case "Digit6": case "Digit7": { // Giant flyover: from behind the camera, low over the street ahead, and on down it; the camera tracks it once it is in front.
+      const lane = G().NEON_FLYERS?.lane(cam.position, Math.atan2(fz, fx), DRONE.giantBehind, DRONE.giantAhead, DRONE.giant, code === "Digit7"); if (!lane) return true;
+      say(lane.over ? (code === "Digit7" ? "SHOT · GIANT OVER THE ROOFS" : "SHOT · GIANT FLYOVER (over the roofs: no street wide enough this way)") : `SHOT · GIANT FLYOVER (between the buildings, ${(lane.big * 8).toFixed(0)} m wings)`, 2600);
+      tracked = G().NEON_FLYERS?.pass(lane.from, lane.to, DRONE.giantTime * (lane.big < DRONE.giant ? 0.8 : 1), lane.big); DRONE.orbit = false; return true;
     }
     case "Digit5": DRONE.slow = !DRONE.slow; say(DRONE.slow ? "SLOW MOTION ON" : "SLOW MOTION OFF"); if (!DRONE.slow) FX.slow = 0; return true;
     case "Digit0": say("CLEARED"); for (const n of ["NEON_GHOSTS", "NEON_BRUTES", "NEON_FLYERS", "NEON_TANKS"]) G()[n]?.clear?.(); return true;
@@ -128,7 +130,7 @@ export function droneFrame(dt: number, down: Set<string>) {
   if (tracked && (!tracked.busy || tracked.state !== "pass")) tracked = undefined;
   if (tracked) {
     const at = tracked.at as THREE.Vector3, dx = at.x - pos.x, dy = at.y - pos.y, dz = at.z - pos.z, far = Math.hypot(dx, dy, dz);
-    FX.shake = Math.max(FX.shake, Math.max(0, 1 - far / 40) * 0.55);
+    rumble = Math.max(0, 1 - far / 35) * 0.06; /* a gentle rumble: the camera is moved, not turned, so that nothing smears */
     if (dx * Math.cos(yaw) + dz * Math.sin(yaw) > 0) { const aim = Math.atan2(dz, dx); wantYaw = yaw + Math.atan2(Math.sin(aim - yaw), Math.cos(aim - yaw)); wantPitch = Math.max(-0.2, Math.atan2(dy, Math.hypot(dx, dz))); }
   }
   if (DRONE.orbit) {
@@ -142,9 +144,11 @@ export function droneFrame(dt: number, down: Set<string>) {
     tmp.set((c * f - sn * s) / n * v, u * v * 0.6, (sn * f + c * s) / n * v); vel.lerp(tmp, 1 - Math.exp(-dt * DRONE.ease)); pos.addScaledVector(vel, dt);
     const g = ctx.floor(pos.x, pos.z) + 0.4; if (pos.y < g) { pos.y = g; vel.y = Math.max(0, vel.y); }
   }
-  const k = 1 - Math.exp(-dt * DRONE.turnEase); yaw += (wantYaw - yaw) * k; pitch += (wantPitch - pitch) * k; fov += (wantFov - fov) * (1 - Math.exp(-dt * 4));
+  const k = 1 - Math.exp(-dt * DRONE.turnEase * (tracked ? 0.55 : 1)); yaw += (wantYaw - yaw) * k; pitch += (wantPitch - pitch) * k; fov += (wantFov - fov) * (1 - Math.exp(-dt * 4));
   cam.position.copy(pos); const e = Math.cos(pitch); cam.lookAt(pos.x + Math.cos(yaw) * e, pos.y + Math.sin(pitch), pos.z + Math.sin(yaw) * e);
   if (FX.shake > 0.001) { const k = FX.shake * FX.shake, t = performance.now() / 1000, n = (a: number, b: number) => Math.sin(t * a) * Math.sin(t * b + 1.7); cam.updateMatrix(); cam.position.addScaledVector(tmp.setFromMatrixColumn(cam.matrix, 0), n(53, 17) * 0.05 * k).y += n(47, 23) * 0.04 * k; cam.rotateX(n(41, 13) * 0.025 * k); cam.rotateY(n(37, 19) * 0.025 * k); cam.rotateZ(n(29, 11) * 0.035 * k); FX.shake = Math.max(0, FX.shake - dt * 1.4); }
+  if (rumble > 0.001) { const t = performance.now() / 1000; cam.position.y += Math.sin(t * 37) * Math.sin(t * 11 + 1.3) * rumble; cam.position.x += Math.sin(t * 29 + 0.7) * rumble * 0.5; }
+  rumble = 0;
   if (Math.abs(cam.fov - fov) > 1e-3) { cam.fov = fov; cam.updateProjectionMatrix(); }
   if (DRONE.slow) FX.slow = DRONE.slowDepth;
 }

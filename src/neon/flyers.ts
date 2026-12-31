@@ -1046,6 +1046,12 @@ export async function flyers(town: Town): Promise<System> {
   function clear() { for (const f of list) remove(f); effectsGone(); SIGNAL.glitch = SIGNAL.warp = 0; on = false; }
 
   const first = (state?: State) => list.find(f => f.busy && f.state !== "dying" && f.state !== state);
+  /** The giant's line is clear: every 3 m along it, its middle and its wing tips (to each side, across the line) and a little above and below stand in open air. */
+  const clearLane = (a: THREE.Vector3, b: THREE.Vector3, half: number) => {
+    const n = Math.max(2, Math.ceil(a.distanceTo(b) / 3)), dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, sx = -dz / l, sz = dx / l, q = V(0, 0, 0);
+    for (let i = 0; i <= n; i++) { q.lerpVectors(a, b, i / n); for (const [o, h] of [[0, 0], [half, 0], [-half, 0], [half * 0.5, 0], [-half * 0.5, 0], [0, 3], [0, -3]]) if (inWall(net, p_.set(q.x + sx * o, q.y + h, q.z + sz * o))) return false; }
+    return true;
+  };
   (globalThis as any).NEON_FLYERS = {
     spawn: (x?: number, y?: number, z?: number) => spawn(x, y, z), clear, resume: () => { on = true; arriveAt = clock + 8; },
     get list() { return list.filter(f => f.busy); },
@@ -1054,6 +1060,16 @@ export async function flyers(town: Town): Promise<System> {
     scream: () => { const f = first(); if (!f) return false; scream(f); return true; },
     climb: () => { const f = first(); if (!f) return false; climb(f); return true; },
     /** Director mode: a giant (`big` times its size) flies straight from `from` to `to` in `seconds`, and is gone at the end. */
+    /** Director mode: the giant's line past `eye`, heading `angle` (radians in x-z): the lowest one near that heading that is clear of the
+     *  buildings with room for its wings, made smaller (down to 2) to go between them; over the roofs at full size if no street will take it. */
+    lane: (eye: THREE.Vector3, angle: number, behind: number, ahead: number, big = 7, roofs = false) => {
+      const g = floorAt(eye.x, eye.z), line = (a: number, up: number) => { const x = Math.cos(a), z = Math.sin(a); return [V(eye.x - x * behind, g + up, eye.z - z * behind), V(eye.x + x * ahead, g + up + 2, eye.z + z * ahead)]; };
+      if (!roofs) for (const up of [8, 10, 13, 16, 20, 25]) for (const k of [1, 0.7, 0.5, 0.36, 0.28].map(k => Math.max(2, big * k))) for (const da of [0, 0.05, -0.05, 0.1, -0.1, 0.16, -0.16]) {
+        const [from, to] = line(angle + da, up), seen = V(0, 0, 0).lerpVectors(from, to, Math.max(0, (behind - 20) / (behind + ahead))); if (clearLane(seen, to, FLYER.body.size * k * 0.42)) return { from, to, big: k, over: false };
+      }
+      let top = 0; for (let i = -behind; i <= ahead; i += 4) { const x = eye.x + Math.cos(angle) * i, z = eye.z + Math.sin(angle) * i; top = Math.max(top, net.height(x, z) + net.top(x, z) - g); }
+      const [from, to] = line(angle, top + 10); return { from, to, big, over: true };
+    },
     pass: (from: THREE.Vector3, to: THREE.Vector3, seconds: number, big = 7) => { const f = spawn(from.x, from.y, from.z); if (!f) return undefined; f.big = big; f.from.copy(from); f.to.copy(to); f.long = seconds; f.u = 0; f.dropped = 0; f.tear = 0; become(f, "pass"); return f; },
     kill: () => { const f = first(); if (!f) return false; die(f); return true; },
     tally, FLYER,
