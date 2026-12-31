@@ -141,7 +141,7 @@ function lens(): { offset: any; mask: any; apart: any; dark: any; light: any; ed
   return wetNodes = { offset: big.bend.add(small.bend.mul(free)).div(vec2(aspect, 1)).add(frost), mask, apart: big.rim.add(small.rim.mul(free)).mul(0.005), dark: big.dark.add(small.dark.mul(free)), light: big.light.add(small.light.mul(free)), edge };
 }
 /** The security camera's look (WARP.cctv): how far its wide lens bows the picture, how far red and blue part (share of the width), how dark its scan lines are, its noise, and how dark its corners go. */
-export const CCTV_LOOK = { distort: 0.12, chroma: 0.0022, scan: 0.2, noise: 0.07, vignette: 0.65 };
+export const CCTV_LOOK = { distort: 0.12, chroma: 0.0022, scan: 0.2, noise: 0.07, vignette: 0.65, /** How many rows of pixels the camera has, top to bottom: an old one has few. */ lines: uniform(300) };
 /** The bar that rolls up a glitching feed, 0 to 1. */
 function rollBar(): any { const t: any = time, d: any = fract(uv().y.add(t.mul(0.55))).sub(0.5).div(0.05); return exp(d.mul(d).negate()).mul(WARP.cctvGlitch); }
 /** Where the camera's lens reads from: bowed (the middle larger, the corners where they were), and in a glitch torn in horizontal bands. */
@@ -150,14 +150,16 @@ function lensed(q: any): any {
   const bowed: any = c.mul(float(1).sub(r2.oneMinus().mul(WARP.cctv).mul(CCTV_LOOK.distort))).add(0.5);
   const g: any = WARP.cctvGlitch, t: any = time, tick: any = floor(t.mul(18)).mod(997), band: any = floor(uv().y.mul(26)).add(tick.mul(61)), line: any = floor(screenCoordinate.y.div(3)).add(tick.mul(1301));
   const slip: any = step(float(1).sub(g.mul(0.5)), hash(band)).mul(hash(band.add(7001)).sub(0.5).mul(0.14)), jitter: any = hash(line).sub(0.5).mul(0.009);
-  return bowed.add(vec2(slip.add(jitter).mul(g).add(rollBar().mul(0.018)), 0));
+  const read: any = bowed.add(vec2(slip.add(jitter).mul(g).add(rollBar().mul(0.018)), 0)), cells: any = (vec2 as any)(CCTV_LOOK.lines.mul(aspect), CCTV_LOOK.lines);
+  // Its few pixels: each the same all over.
+  return mix(read, floor(read.mul(cells)).add(0.5).div(cells), step(0.5, WARP.cctv));
 }
 /** The security camera's picture over the finished one: nearly grey with a green cast, black crushed, lamps lifted, scan lines, noise, dark corners; and static where there is no signal. */
 function feed(c: any): any {
   const l: any = luminance(c), grey: any = mix(vec3(l), c, 0.14), crushed: any = max(grey.sub(0.004), 0), toned: any = crushed.mul(crushed.mul(0.9).add(1.12)).mul(vec3(0.9, 1.05, 0.95)).add(vec3(0.0016, 0.0032, 0.0024));
-  const t: any = time, frame: any = floor(t.mul(24)).mod(997), lines: any = sin(screenCoordinate.y.mul(2.0944)).mul(0.5).add(0.5).mul(CCTV_LOOK.scan).oneMinus();
+  const t: any = time, frame: any = floor(t.mul(24)).mod(997), lines: any = sin(uv().y.mul(CCTV_LOOK.lines).mul(Math.PI * 2)).mul(0.5).add(0.5).mul(CCTV_LOOK.scan).oneMinus();
   const corner: any = smoothstep(0.42, 1.08, uv().sub(0.5).mul(vec2(screenSize.x.div(screenSize.y), 1)).length()).mul(CCTV_LOOK.vignette).oneMinus();
-  const two: any = floor(screenCoordinate.xy.div(2)), grain: any = hash(two.y.mul(4096).add(two.x).add(frame.mul(7919))).sub(0.5).mul(CCTV_LOOK.noise).mul(l.add(0.012).sqrt());
+  const two: any = floor(uv().mul((vec2 as any)(CCTV_LOOK.lines.mul(screenSize.x.div(screenSize.y)), CCTV_LOOK.lines))), grain: any = hash(two.y.mul(4096).add(two.x).add(frame.mul(7919))).sub(0.5).mul(CCTV_LOOK.noise).mul(l.add(0.012).sqrt());
   const seen: any = max(toned.add(grain).add(rollBar().mul(0.06)).mul(lines).mul(corner), 0);
   // No signal: coarse static, bluish, with its lines and a slow dark band.
   const three: any = floor(screenCoordinate.xy.div(3)), snow: any = hash(three.y.mul(4096).add(three.x).add(frame.mul(15731))), row: any = hash(three.y.add(frame.mul(3571))), slow: any = smoothstep(0, 0.35, fract(uv().y.sub(t.mul(0.3))));

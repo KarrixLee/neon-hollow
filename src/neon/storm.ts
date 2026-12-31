@@ -12,7 +12,7 @@ import { ownThunder, thunderClap } from "./sound.ts";
 
 type N = any;
 /** The F2 panel's "Weather: lightning" (tune.ts) writes these. */
-export const STORM = { /** 1 strikes come by themselves. */ on: 1, /** Seconds between two, at least and at most. */ min: 15, max: 40, /** How bright, times. */ flash: 1, bolt: 1, /** Loudness of the thunder, times. */ thunder: 1 };
+export const STORM = { /** 1 strikes come by themselves. */ on: 1, /** Seconds between two, at least and at most. */ min: 15, max: 40, /** How bright, times (tuned in the game: 1 was day). */ flash: 0.28, bolt: 1, /** Loudness of the thunder, times. */ thunder: 1 };
 export type StrikeOptions = { /** Metres. */ distance?: number; /** Radians, as the player's heading. */ bearing?: number; /** From cloud to cloud: light without a bolt. */ cloud?: boolean };
 
 /** At full flash: what lights the city, and what the sky is brightened by (radiance, before the camera). */

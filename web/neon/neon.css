@@ -371,6 +371,7 @@ body.director.director-free #director-panel { display: flex; }
 /* Director mode's security camera (drone.ts): its lettering, shown only while that shot runs, so nothing here animates otherwise. */
 #cctv { display: none; position: fixed; inset: 0; z-index: 29; pointer-events: none; font: 600 clamp(13px, 2.6vh, 30px)/1.3 ui-monospace, Consolas, monospace; letter-spacing: 0.1em; color: #f2f4f2; text-shadow: 2px 2px 3px #000; }
 #cctv.on { display: block; }
+#cctv canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
 #cctv p { position: absolute; margin: 0; white-space: nowrap; }
 #cctv .rec { left: 5vh; top: 4vh; }
 #cctv .rec i { display: inline-block; width: 0.7em; height: 0.7em; margin-right: 0.45em; border-radius: 50%; background: #ff2b2b; }

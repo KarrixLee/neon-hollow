@@ -14,6 +14,7 @@ import { ARENA } from "./arena.ts";
 import { CAPTURE } from "./capture.ts";
 import { cctvSound } from "./sound.ts";
 import { BLUR, WARP } from "../picture.ts";
+import { GRAB } from "./ghosts.ts";
 
 /** How the drone flies; all of it smoothed, so that no move starts or stops at once. */
 export const DRONE = {
@@ -96,27 +97,52 @@ export const CCTV = {
   /** When the ghosts come, how many, and seconds between their jumps (least, most). */ ghostsAt: 3, ghosts: 3, jump: [0.6, 1.2],
   /** When it grows worse: the pan stops, turns to the nearest ghost (share a second), and they jump faster. */ closeAt: 9, turn: 0.9, closeJump: [0.25, 0.55],
   /** A jump's glitch: seconds, and how strong. */ blip: 0.12, blipStrength: 0.65,
-  /** When the flyer is in the lens, how far off (m), how long till the camera is gone, and how hard it is knocked about (radians). */ scareAt: 11, scareFar: 2.8, destroy: 0.6, knock: 0.07,
+  /** The end: when a ghost comes up before the camera (it sees its body), how long it takes, how long it only stands there, how long its hands take to turn the camera up to its face, and how long till the camera is gone; how hard the grab jerks the camera and how much it trembles while held (radians). */ scareAt: 11, lunge: 0.25, stare: 0.6, adjust: 0.45, destroy: 2.1, jerk: 0.14, tremble: 0.01, /** The lens as the hands turn it to the face (degrees): closer in. */ faceFov: 46, /** At the very end it comes into the lens (s), and while it stares the feed now and then sticks (pictures a second then). */ rush: 0.3, stuck: 3,
+  /** Pictures a second the camera sends (an old one sends few): the game draws only so many while it is on. */ fps: 18,
   /** NO SIGNAL: how long Play all stays on it (pressed by itself it holds until another shot). */ lostFor: 3,
 };
 /** The CCTV shot while it runs: its clock, what has happened, and the drone as it was before. */
-let cctv: { t: number; base: number; came: boolean; scared: boolean; screamed: boolean; lost: boolean; next: number; blip: number; second: number; keep: { pos: THREE.Vector3; yaw: number; pitch: number; fov: number } } | undefined;
+const face = new THREE.Vector3();
+/** How the camera swings on its mount when it is grabbed: how stiff, how damped. */
+export const SPRING = { stiff: 140, damp: 8 };
+/** Knocks the camera: so fast down (or up), sideways and round (radians a second), the way of each by chance. */
+function kick(s: { swing: number[] }, down: number, side: number, round: number) { const r = () => (Math.random() < 0.5 ? -1 : 1) * (0.7 + Math.random() * 0.3); s.swing[3] += down; s.swing[4] += side * r(); s.swing[5] += round * r(); }
+let cctv: { t: number; base: number; came: boolean; scared: boolean; screamed: boolean; lost: boolean; jolt: number; rushed?: boolean; swing: number[]; yaw0: number; pitch0: number; next: number; blip: number; second: number; keep: { pos: THREE.Vector3; yaw: number; pitch: number; fov: number } } | undefined;
 const between = ([a, b]: number[]) => a + Math.random() * (b - a);
 
 /** The camera's lettering, made once; hidden (and nothing of it animating) except while the shot runs. */
-let osd: HTMLElement | undefined, stamp: HTMLElement | undefined;
+let osd: HTMLElement | undefined, stamp = "", board: HTMLCanvasElement | undefined, drawn = "";
+/** A security camera's own letters, five dots by seven. */
+const FONT: Record<string, string> = {
+  0: "01110100011001110101110011000101110", 1: "00100011000010000100001000010001110", 2: "01110100010000100010001000100011111", 3: "11111000100010000010000011000101110", 4: "00010001100101010010111110001000010",
+  5: "11111100001111000001000011000101110", 6: "00110010001000011110100011000101110", 7: "11111000010001000100010000100001000", 8: "01110100011000101110100011000101110", 9: "01110100011000101111000010001001100",
+  A: "01110100011000111111100011000110001", B: "11110100011000111110100011000111110", C: "01110100011000010000100001000101110", E: "11111100001000011110100001000011111", G: "01110100011000010111100011000101111",
+  H: "10001100011000111111100011000110001", I: "01110001000010000100001000010001110", L: "10000100001000010000100001000011111", M: "10001110111010110101100011000110001", N: "10001100011100110101100111000110001",
+  O: "01110100011000110001100011000101110", R: "11110100011000111110101001001010001", S: "01111100001000001110000010000111110", U: "10001100011000110001100011000101110", Y: "10001100010101000100001000010000100",
+  ":": "00000011000110000000011000110000000", "-": "00000000000000011111000000000000000",
+};
+/** Writes `text` at (x, y) on the camera's own small picture, each dot `k` of its pixels, white edged in black. */
+function write(pen: CanvasRenderingContext2D, text: string, x: number, y: number, k = 1, colour = "#f4f6f2") {
+  const dots = (fill: string, dx: number, dy: number) => { pen.fillStyle = fill; let cx = x; for (const ch of text) { const g = FONT[ch]; if (g) for (let i = 0; i < 35; i++) if (g[i] === "1") pen.fillRect(cx + (i % 5) * k + dx, y + Math.floor(i / 5) * k + dy, k, k); cx += 6 * k; } };
+  for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1]]) dots("#000", dx, dy); dots(colour, 0, 0);
+}
+/** How wide text is in those pixels. */ const wide = (text: string, k = 1) => (text.length * 6 - 1) * k;
+/** Draws the lettering onto the small picture when anything on it has changed (240 rows: the camera's own, shown pixel for pixel large). */
+function letters() {
+  if (!board || !cctv) return; const h = 240, w = Math.round(h * innerWidth / Math.max(1, innerHeight)), blink = cctv.t % 1 < 0.5, key = `${w} ${stamp} ${blink} ${cctv.lost}`; if (key === drawn) return; drawn = key;
+  if (board.width !== w) { board.width = w; board.height = h; } const pen = board.getContext("2d")!; pen.clearRect(0, 0, w, h); const m = 10;
+  write(pen, "SHIBUYA SCRAMBLE", w - m - wide("SHIBUYA SCRAMBLE"), m);
+  if (cctv.lost) { write(pen, "CAM 03", m, m); const t = "NO SIGNAL", tw = wide(t, 2); pen.fillStyle = "rgba(10, 24, 80, 0.9)"; pen.fillRect((w - tw) / 2 - 10, h / 2 - 15, tw + 20, 30); write(pen, t, Math.round((w - tw) / 2), h / 2 - 7, 2); return; }
+  write(pen, "REC", m + 10, m); if (blink) { pen.fillStyle = "#000"; pen.fillRect(m - 1, m, 8, 7); pen.fillStyle = "#ff2b2b"; pen.fillRect(m, m + 1, 6, 5); }
+  write(pen, "CAM 03", m, m + 11); write(pen, stamp, m, h - m - 7);
+}
 function overlay() {
   if (osd) return; osd = Object.assign(document.createElement("div"), { id: "cctv" });
-  osd.innerHTML = '<p class="rec"><i></i>REC</p><p class="cam">CAM 03</p><p class="place">SHIBUYA SCRAMBLE</p><p class="time"></p><p class="nosignal">NO SIGNAL</p>';
-  stamp = osd.querySelector<HTMLElement>(".time")!; document.body.append(osd);
+  board = document.createElement("canvas"); osd.append(board); document.body.append(osd);
 }
 /** The same lettering drawn into a take (F9), which has nothing of the HTML. */
 function lettering(pen: OffscreenCanvasRenderingContext2D, w: number, h: number) {
-  if (!cctv) return; const s = h * 0.03, edge = h * 0.05; pen.save(); pen.font = `600 ${s}px ui-monospace, Consolas, monospace`; pen.textBaseline = "middle"; pen.fillStyle = "#f2f4f2"; pen.shadowColor = "#000"; pen.shadowOffsetX = pen.shadowOffsetY = 2; pen.shadowBlur = 3;
-  pen.textAlign = "right"; pen.fillText("SHIBUYA SCRAMBLE", w - edge, edge); pen.textAlign = "left"; pen.fillText("CAM 03", edge, edge + (cctv.lost ? 0 : s * 1.6));
-  if (cctv.lost) { pen.textAlign = "center"; pen.fillStyle = "rgba(10, 24, 70, 0.85)"; pen.fillRect(w / 2 - s * 6, h / 2 - s * 1.7, s * 12, s * 3.4); pen.fillStyle = "#f2f4f2"; pen.font = `700 ${s * 1.8}px ui-monospace, Consolas, monospace`; pen.fillText("NO SIGNAL", w / 2, h / 2); }
-  else { pen.fillText(stamp!.textContent!, edge, h - edge); pen.fillText("REC", edge + s, edge); if (cctv.t % 1 < 0.5) { pen.fillStyle = "#ff2b2b"; pen.beginPath(); pen.arc(edge + s * 0.35, edge, s * 0.35, 0, Math.PI * 2); pen.fill(); } }
-  pen.restore();
+  if (!cctv || !board) return; letters(); pen.save(); pen.imageSmoothingEnabled = false; pen.drawImage(board, 0, 0, w, h); pen.restore();
 }
 
 /** A place for the camera: out from the middle of the crossing towards where the player starts, or the nearest way round from there that is in the open and sees the middle. */
@@ -134,14 +160,14 @@ function startCctv() {
   stopCctv(); take++; clearAll(); DRONE.orbit = false; DRONE.slow = false; FX.slow = 0; FX.shake = 0; tracked = undefined; clearTimeout(labelTimer); label?.classList.remove("on");
   const keep = { pos: pos.clone(), yaw: wantYaw, pitch: wantPitch, fov: wantFov };
   pos.copy(mount()); vel.set(0, 0, 0); const base = Math.atan2(ARENA.centre.z - pos.z, ARENA.centre.x - pos.x); yaw = wantYaw = base; pitch = wantPitch = CCTV.pitch; fov = wantFov = CCTV.fov;
-  cctv = { t: 0, base, came: false, scared: false, screamed: false, lost: false, next: 0, blip: 0, second: -1, keep };
-  WARP.cctv.value = 1; WARP.cctvGlitch.value = 0; WARP.cctvLost.value = 0; stamp!.textContent = "2026-12-31 02:00:00";
+  cctv = { t: 0, base, came: false, scared: false, screamed: false, lost: false, jolt: 0, swing: [0, 0, 0, 0, 0, 0], yaw0: 0, pitch0: 0, next: 0, blip: 0, second: -1, keep };
+  WARP.cctv.value = 1; WARP.cctvGlitch.value = 0; WARP.cctvLost.value = 0; stamp = "2026-12-31 02:00:00"; drawn = "";
   osd!.className = "on"; document.body.classList.add("cctv"); CAPTURE.overlay = lettering; cctvSound("on");
 }
 /** Puts back all the security camera changed: the picture, the lettering, the sound, and the drone and its lens. */
 function stopCctv() {
   if (!cctv || !ctx) return; const { keep } = cctv; cctv = undefined; take++;
-  WARP.cctv.value = WARP.cctvGlitch.value = WARP.cctvLost.value = 0; osd!.className = ""; document.body.classList.remove("cctv"); CAPTURE.overlay = undefined; cctvSound("off"); FX.shake = 0; SIGNAL.glitch = 0;
+  G().NEON_GHOSTS?.release(); WARP.cctv.value = WARP.cctvGlitch.value = WARP.cctvLost.value = 0; osd!.className = ""; document.body.classList.remove("cctv"); CAPTURE.overlay = undefined; cctvSound("off"); FX.shake = 0; SIGNAL.glitch = 0;
   pos.copy(keep.pos); vel.set(0, 0, 0); yaw = wantYaw = keep.yaw; pitch = wantPitch = keep.pitch; fov = wantFov = keep.fov; place();
 }
 /** The camera where the drone is. */
@@ -171,16 +197,29 @@ function cctvFrame(dt: number) {
     // One of them jumps; one that is casting cannot, so another is asked.
     const n = G().NEON_GHOSTS?.list().length ?? 0, from = Math.floor(Math.random() * n); for (let i = 0; i < n; i++) if (G().NEON_GHOSTS.dash((from + i) % n)) { s.blip = CCTV.blip; break; }
   }
-  if (s.scared && !s.screamed) { s.screamed = true; G().NEON_FLYERS?.scream(); }
-  if (!s.scared && s.t >= CCTV.scareAt) {
-    s.scared = true; const e = Math.cos(pitch) * CCTV.scareFar; G().NEON_FLYERS?.spawn(pos.x + Math.cos(yaw) * e, pos.y + Math.sin(pitch) * CCTV.scareFar, pos.z + Math.sin(yaw) * e);
-  }
+  if (!s.scared && s.t >= CCTV.scareAt) { s.scared = true; s.yaw0 = yaw; s.pitch0 = pitch; for (const g of G().NEON_GHOSTS?.list() ?? []) if (!g.grab) g.group.visible = false; }
+  const after = s.t - CCTV.scareAt, come = Math.min(1, after / CCTV.lunge), took = after - CCTV.lunge - CCTV.stare, turned = Math.max(0, Math.min(1, took / CCTV.adjust)), up = turned * turned * (3 - 2 * turned);
+  // Its hands take hold of the camera: a scream, and a jerk that dies away into a trembling.
+  if (s.scared && !s.screamed && took >= 0) { s.screamed = true; s.jolt = 1; G().NEON_FLYERS?.scream(); kick(s, -2.4, 1.3, 2.6); }
+  // Where its head is: before the lens and a little above it, rising into place from below; and the camera, turned by its hands up to the face.
+  const rushed = Math.max(0, Math.min(1, (after - (CCTV.destroy - CCTV.rush)) / CCTV.rush));
+  if (rushed > 0 && !s.rushed) { s.rushed = true; s.jolt = 1; G().NEON_FLYERS?.scream(); kick(s, 2.6, 1.4, 3.2); }
+  // While it stares the feed sticks now and then, a picture held too long.
+  fpsNow = s.scared && took > CCTV.adjust && rushed === 0 && Math.sin(s.t * 23.7) * Math.sin(s.t * 9.1) > 0.45 ? CCTV.stuck : CCTV.fps;
+  if (s.scared) { const e = 1 - (1 - come) ** 3, far = GRAB.near + (1 - e) * 0.9 - (GRAB.near - 0.07) * rushed * rushed; face.set(pos.x + Math.cos(s.yaw0) * far, pos.y + GRAB.up - (1 - e) * 1.4, pos.z + Math.sin(s.yaw0) * far); yaw = s.yaw0; pitch = s.pitch0 + (Math.atan2(face.y - pos.y, far) + 0.04 - s.pitch0) * up; fov = CCTV.fov + (CCTV.faceFov - CCTV.fov) * up; }
   const gone = Math.max(0, Math.min(1, (s.t - CCTV.scareAt) / CCTV.destroy));
-  if (!s.lost && s.t >= CCTV.scareAt + CCTV.destroy) { s.lost = true; FX.shake = 0; SIGNAL.glitch = 0; clearAll(); WARP.cctvLost.value = 1; osd!.className = "on lost"; cctvSound("lost"); }
-  WARP.cctvGlitch.value = s.lost ? 0 : s.scared ? 0.4 + 0.6 * gone : s.blip > 0 ? CCTV.blipStrength : 0;
+  if (!s.lost && s.t >= CCTV.scareAt + CCTV.destroy) { s.lost = true; FX.shake = 0; SIGNAL.glitch = 0; G().NEON_GHOSTS?.release(); clearAll(); WARP.cctvLost.value = 1; osd!.className = "on lost"; cctvSound("lost"); }
+  // While it holds on the picture stays clear enough to see its face; near the end it breaks up.
+  WARP.cctvGlitch.value = s.lost ? 0 : s.scared ? Math.max(0.12 * s.jolt, Math.max(0, gone - 0.65) / 0.35) : s.blip > 0 ? CCTV.blipStrength : 0;
   place();
-  if (s.scared && !s.lost) { const knock = CCTV.knock * (0.3 + 0.7 * gone); FX.shake = Math.max(FX.shake, 0.9); cam.rotateX((Math.random() - 0.5) * knock); cam.rotateY((Math.random() - 0.5) * knock); cam.rotateZ((Math.random() - 0.5) * knock * 2.5 + gone * 0.12); shake(cam, dt); }
-  const second = Math.floor(s.t); if (second !== s.second) { s.second = second; stamp!.textContent = `2026-12-31 02:${String(Math.floor(second / 60) % 60).padStart(2, "0")}:${String(second % 60).padStart(2, "0")}`; }
+  if (s.scared && !s.lost) {
+    G().NEON_GHOSTS?.grab(pos, face, 0.25 + 0.75 * s.jolt, took >= 0 ? Math.min(1, took / 0.12) : 0, up);
+    // The camera on its mount: the grab yanks it, it swings back on a spring past where it was and settles; held, it trembles smoothly.
+    s.jolt *= Math.exp(-dt * 6); const w = s.swing, h = Math.min(dt, 1 / 30); for (let i = 0; i < 3; i++) { w[i + 3] += (-SPRING.stiff * w[i] - SPRING.damp * w[i + 3]) * h; w[i] += w[i + 3] * h; }
+    const held = took >= 0 ? 1 : 0.3, t = s.t, sh = (a: number, b: number) => Math.sin(t * a) * 0.6 + Math.sin(t * b + 1.3) * 0.4;
+    cam.rotateX(w[0] + sh(41, 67) * CCTV.tremble * held); cam.rotateY(w[1] + sh(37, 59) * CCTV.tremble * held); cam.rotateZ(w[2] + sh(29, 53) * CCTV.tremble * 1.5 * held + up * 0.09);
+  }
+  letters(); const second = Math.floor(s.t); if (second !== s.second) { s.second = second; stamp = `2026-12-31 02:${String(Math.floor(second / 60) % 60).padStart(2, "0")}:${String(second % 60).padStart(2, "0")}`; }
 }
 
 /** The shots, on the number keys while the director is on. */
@@ -262,3 +301,7 @@ export function droneFrame(dt: number, down: Set<string>) {
   look: droneLook, get pose() { return { x: pos.x, y: pos.y, z: pos.z, yaw, pitch, fov }; },
   set(x: number, y: number, z: number, yaw_: number, pitch_: number, fov_ = fov) { stopCctv(); pos.set(x, y, z); vel.set(0, 0, 0); yaw = wantYaw = yaw_; pitch = wantPitch = pitch_; fov = wantFov = fov_; DRONE.orbit = false; },
 };
+
+/** While the security camera runs, how much time a picture drawn now stands for, or -1 not to draw this time (it sends CCTV.fps a second). */
+let owed = 0, fpsNow = 0;
+export function cctvPicture(dt: number): number { if (!cctv || CCTV.fps <= 0) { owed = 0; return dt; } owed += dt; if (owed < 1 / (fpsNow || CCTV.fps)) return -1; const t = owed; owed = 0; return t; }

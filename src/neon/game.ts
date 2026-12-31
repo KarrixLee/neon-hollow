@@ -27,7 +27,7 @@ import { storm } from "./storm.ts";
 import { stepLoop } from "./studio.ts";
 import { rest, wake } from "./sleep.ts";
 import { AFTER_FRAME, CAPTURE, startCapture, stopCapture, still } from "./capture.ts";
-import { DRONE, director, directorFree, droneFrame, droneKey, droneLook, toggleDirector } from "./drone.ts";
+import { DRONE, director, directorFree, droneFrame, droneKey, droneLook, toggleDirector, cctvPicture } from "./drone.ts";
 import { DEV } from "./dev.ts";
 import { loading, menu as menuPages, title } from "./menu.ts";
 
@@ -276,7 +276,7 @@ town.renderer.setAnimationLoop((time: number) => {
   for (const f of FX.frame) f(); if (ready) rest(town.scene);
   const hide = FX.director; if (hide) for (const o of HELD) { o.userData.shown = o.visible; o.visible = false; }
   weather.update(dt, !ready || studio || game.paused);
-  screenLight.update(performance.now()); under.update(performance.now(), (town as any).clock?.night ?? 1); town.frame(dt, ready ? 2.5 : 30); for (const f of AFTER_FRAME.splice(0)) f(); if (hide) for (const o of HELD) o.visible = o.userData.shown; if (Math.abs(punch) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  screenLight.update(performance.now()); under.update(performance.now(), (town as any).clock?.night ?? 1); { const shown = cctvPicture(dt); if (shown >= 0) town.frame(shown, ready ? 2.5 : 30); } for (const f of AFTER_FRAME.splice(0)) f(); if (hide) for (const o of HELD) o.visible = o.userData.shown; if (Math.abs(punch) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (!ready) { const st = city.stats, left = st.waiting + st.close * 4 + (town.there ? 0 : 1); streamPeak = Math.max(streamPeak, left, 1); loading(0.42 + 0.56 * (1 - left / streamPeak), st.close ? "STREAMING THE CITY" : "COMPILING SHADERS"); }
   if (!ready && f > 8 && (studio || town.there || now - opened > 90000)) {
     ready = true; town.complete(); if (studio) { $("#wait")?.setAttribute("hidden", ""); pause(false); $("#pause")?.setAttribute("hidden", ""); } else { pause(true); title(() => void play()); } console.log(`ready after ${((now - opened) / 1000).toFixed(1)} s`);

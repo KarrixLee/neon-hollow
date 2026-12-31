@@ -34,10 +34,12 @@ const HEX_ORBS = 3, CLOUDS = 4, AURA = 30, GLYPHS = 200, PUFFS = 240;
 
 /** What the ghost's shader reads of its own ghost: how much of it is there, how torn, how far a cast is gathered, how far it has broken apart. */
 type Look = { fade: number; glitch: number; charge: number; gone: number; seed: number; /** How hard it is dashing, and how far (metres, in the mesh's own space) its body trails behind. */ dash: number; sx: number; sz: number };
+/** A ghost that has hold of the security camera: how far before the lens it stands (m), how far its head is above the lens, and how wide its arms go and how far its hands turn in to take hold. */
+export const GRAB = { near: 0.32, up: 0.2, wide: 0.28, inward: 0.55 };
 type Arm = { upper: THREE.Bone; lower: THREE.Bone; hand: THREE.Bone; side: number };
 type Ghost = {
   group: THREE.Group; body: number; look: Look; arms: Arm[]; head: THREE.Bone; spine: THREE.Bone; rest: Map<THREE.Bone, THREE.Quaternion>; eyes: THREE.Mesh[];
-  busy: boolean; target: Target; hp: number; age: number; dying: number; next: number; cast: number; orb?: Orb; yaw: number; jolt: number; tear: number; raise: number; phase: number;
+  busy: boolean; target: Target; hp: number; age: number; dying: number; next: number; cast: number; orb?: Orb; yaw: number; jolt: number; tear: number; raise: number; phase: number; /** Held by the director: it has hold of the security camera, and moves as it is told. */ grab?: boolean;
   mesh: THREE.SkinnedMesh; bones: THREE.Bone[];
   /** Where it stands (the drawn body sways and twitches about this). */ at: THREE.Vector3;
   /** The dash it is in (t < 0: none). */ from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; images: number; lunge: boolean;
@@ -657,7 +659,27 @@ export async function ghosts(town: Town): Promise<System> {
     const to = place(g, lunge); if (to) { dash(g, to, lunge); if (lunge) nextCast = Math.max(nextCast, clock + 0.4); } else { g.orbit = -g.orbit; g.nextDash = rand(0.5, 1); }
   };
   function clear() { for (const g of list) { leave(g); g.busy = false; g.group.visible = false; } for (const o of orbs) freeOrb(o); for (const m of images) { m.live = false; m.group.visible = false; } for (const o of hexOrbs) freeHex(o); for (const c of clouds) { c.live = false; c.disc.visible = false; } glyphs.clear(); puffs.clear(); respawns.length = 0; want = 0; }
+  /** The security camera's end: a ghost stands before the lens with its head at `headAt`, looking down into it; `reach` 0 to 1, its hands come up and take hold; `shudder` 0 to 1, how it shakes. */
+  let grabbed: Ghost | undefined; const gAt = new THREE.Vector3(), gHead = new THREE.Vector3(), gDir = new THREE.Vector3();
+  let twitchAt = 0; const twitched = { pitch: 0, roll: 0 };
+  function grabEye(eye: THREE.Vector3, headAt: THREE.Vector3, shudder: number, reach: number, twitch = 0) {
+    if (!grabbed || !grabbed.busy) { grabbed = spawn(headAt.x, headAt.z) ?? list.find(o => o.busy && o.dying < 0); if (!grabbed) return false; grabbed.grab = true; grabbed.target.alive = false; }
+    const g = grabbed, r = () => Math.random() * 2 - 1, k = Math.min(1, Math.max(0, reach)), flat = Math.hypot(eye.x - headAt.x, eye.z - headAt.z);
+    g.yaw = Math.atan2(eye.x - headAt.x, eye.z - headAt.z); g.group.rotation.set(0, g.yaw, 0);
+    bend(g, g.spine, 0.06 + 0.22 * k + r() * 0.02 * shudder, r() * 0.03 * shudder);
+    // Its arms hang, then come up and in round the camera.
+    for (let i = 0; i < 2; i++) { const a = g.arms[i], s = a.side; aim(g, a.upper, a.lower, gDir.set(s * 0.17, -1, 0.03).lerp(gHead.set(s * GRAB.wide, -0.6, 1), k)); aim(g, a.lower, a.hand, gDir.set(s * 0.1, -1, 0.14).lerp(gHead.set(-s * GRAB.inward, 0.1, 1), k)); }
+    // It looks down into the lens, its head tipped.
+    // And once it has it, its head snaps from one wrong angle to the next, never moving between them.
+    if (clock >= twitchAt) { twitchAt = clock + 0.07 + Math.random() * 0.26; twitched.pitch = r() * 0.3 * twitch; twitched.roll = (Math.random() < 0.5 ? -1 : 1) * (0.25 + Math.random() * 0.45) * twitch; }
+    bend(g, g.head, Math.max(-0.7, Math.min(0.7, Math.atan2(headAt.y - eye.y, Math.max(0.2, flat)))) + r() * 0.06 * shudder + twitched.pitch, 0.2 + r() * 0.1 * shudder + twitched.roll);
+    g.group.updateMatrixWorld(true); g.head.getWorldPosition(gHead); gAt.copy(headAt).sub(gHead); g.group.position.add(gAt); g.at.copy(g.group.position);
+    Object.assign(g.look, { fade: 1, glitch: 0.25 + 0.5 * shudder * Math.random(), charge: 0, gone: 0, dash: 0 }); for (const o of g.eyes) (o.userData.level as { value: number }).value = 1 + 2.5 * twitch * (0.6 + 0.4 * Math.random());
+    return true;
+  }
+  function release() { const g = grabbed; grabbed = undefined; if (!g) return; g.grab = false; if (g.busy) { leave(g); g.busy = false; g.group.visible = false; } }
   (globalThis as any).NEON_GHOSTS = {
+    /** The security camera shot (drone.ts) has a ghost take hold of the lens, and lets it go. */ grab: grabEye, release, grabLook: GRAB,
     list: () => list.filter(g => g.busy), orbs, images, clouds, hexOrbs, spawn: (x: number, z: number, kind?: "echo" | "hexer") => spawn(x, z, kind), /** An Echo fires, or with a spell named, a hexer casts it. */ castNow: (which?: "miasma" | "whisper") => castNow(which), clear, resume: () => { want = 4; }, hurt: 0, cursed: 0,
     /** For testing: makes ghost `i` of list() blink (all of them with no `i`), or lunge. */
     dash: (i?: number, lunge = false) => { const busy = list.filter(g => g.busy && g.dying < 0); let n = 0; for (const g of i === undefined ? busy : busy.slice(i, i + 1)) { if (g.bound > 0 || g.cast >= 0 || g.t >= 0) continue; const to = place(g, lunge); if (to) { dash(g, to, lunge); n++; } } return n; },
@@ -701,7 +723,7 @@ export async function ghosts(town: Town): Promise<System> {
       }
 
       for (const g of list) {
-        if (!g.busy) continue;
+        if (!g.busy || g.grab) continue;
         const p = g.group.position, look = g.look; g.age += dt; g.tear = Math.max(0, g.tear - dt * 2.4); g.jolt = Math.max(0, g.jolt - dt * 3);
         if (g.dying >= 0) {
           g.dying += dt; const k = Math.min(1, g.dying / DYING); look.gone = k; look.glitch = 1; look.fade = 1 - k * k; look.charge = 0; p.y += dt * 0.35;
