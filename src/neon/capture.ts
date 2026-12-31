@@ -61,3 +61,15 @@ export async function startCapture(canvas: HTMLCanvasElement) {
   show(said, false); setTimeout(() => show(""), 7000); stopping = false;
 }
 export function stopCapture() { CAPTURE.on = false; }
+
+/** Called once each, by game.ts, right after the next picture is drawn: in the same task, while the canvas still holds it. */
+export const AFTER_FRAME: (() => void)[] = [];
+/** A still for the game's page (development builds; the dev server saves it as captures/stills/<name>.png): the picture as it is
+ *  drawn, cut to `aspect` (16:9 by default) round its middle and scaled to `width` (2560). */
+export async function still(canvas: HTMLCanvasElement, name: string, width = 2560, aspect = 16 / 9): Promise<string | undefined> {
+  const frame = await new Promise<VideoFrame>(r => AFTER_FRAME.push(() => r(new VideoFrame(canvas, { timestamp: 0 }))));
+  const W = frame.displayWidth, H = frame.displayHeight, cw = Math.min(W, H * aspect), ch = cw / aspect, out = new OffscreenCanvas(width, Math.round(width / aspect));
+  out.getContext("2d")!.drawImage(frame, (W - cw) / 2, (H - ch) / 2, cw, ch, 0, 0, out.width, out.height); frame.close();
+  const blob = await out.convertToBlob({ type: "image/png" }), r = await fetch(`/still?name=${encodeURIComponent(name)}`, { method: "POST", body: blob }).then(r => r.json()).catch(() => undefined);
+  return r?.file;
+}

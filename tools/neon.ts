@@ -55,7 +55,9 @@ function serve() {
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(ok ? { mp4 } : { error: r.error?.message ?? r.stderr?.slice(0, 200) }));
   };
   const server = createServer((req, res) => {
-    { const url = new URL(req.url ?? "/", "http://x"); if (req.method === "POST" && (url.pathname === "/capture" || url.pathname === "/capture/done")) { capture(req, res, url); return; } }
+    { const url = new URL(req.url ?? "/", "http://x"); if (req.method === "POST" && (url.pathname === "/capture" || url.pathname === "/capture/done")) { capture(req, res, url); return; }
+      /* A still (src/neon/capture.ts, NEON_STILL): one picture of the game, as a PNG, into captures/stills. */
+      if (req.method === "POST" && url.pathname === "/still") { const name = url.searchParams.get("name") ?? ""; if (!/^[\w-]{1,60}$/.test(name)) { res.writeHead(400).end("bad name"); return; } const dir = join(captures, "stills"); mkdirSync(dir, { recursive: true }); const parts: Buffer[] = []; req.on("data", d => parts.push(d)); req.on("end", () => { const file = join(dir, `${name}.png`); writeFileSync(file, Buffer.concat(parts)); console.log(`still: ${file}`); res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ file })); }); return; } }
     let path = normalize(decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname)).replace(/^([/\\])+/, ""); if (path === "" || path.endsWith("/") || path.endsWith("\\")) path += "index.html";
     const file = join(out, path); if (relative(out, file).startsWith("..") || !existsSync(file) || statSync(file).isDirectory()) { res.writeHead(404, headers).end("Not found"); return; }
     const total = statSync(file).size, type = types[extname(file).toLowerCase()] ?? "application/octet-stream", m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");

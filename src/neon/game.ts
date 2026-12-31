@@ -6,7 +6,7 @@ import { CAPS, DETAIL, DISTANCE, LAMPS, SETTINGS, settings } from "./settings.ts
 import { Town } from "../town.ts";
 import { Walls } from "../walls.ts";
 import { ARENA } from "./arena.ts";
-import { AFFLICT, FX, HURT, IMPACT, INSPECT, KNOCK, SIGNAL, SOLIDS, afflict, hurt } from "./fx.ts";
+import { AFFLICT, FX, HELD, HURT, IMPACT, INSPECT, KNOCK, SIGNAL, SOLIDS, afflict, hurt } from "./fx.ts";
 import { CUT_SPHERES, CUT_TEARS, GLASS_WARP, SLICES, SWORD_SLICES, WARP } from "../picture.ts";
 import { GAIT, STUDIO, hands } from "./hands.ts";
 import { dashWhoosh, footstep, landing, setPaused, slowMotion } from "./sound.ts";
@@ -23,7 +23,7 @@ import { tanks } from "./tanks.ts";
 import { tune } from "./tune.ts";
 import { stepLoop } from "./studio.ts";
 import { rest, wake } from "./sleep.ts";
-import { CAPTURE, startCapture, stopCapture } from "./capture.ts";
+import { AFTER_FRAME, CAPTURE, startCapture, stopCapture, still } from "./capture.ts";
 import { DRONE, director, droneFrame, droneKey, droneLook, toggleDirector } from "./drone.ts";
 import { DEV } from "./dev.ts";
 import { loading, menu as menuPages, title } from "./menu.ts";
@@ -225,6 +225,7 @@ addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat && !game.p
 addEventListener("keyup", e => down.delete(e.code));
 /* Filming: F9 starts and stops a take (capture.ts). */ addEventListener("keydown", e => { if (e.code !== "F9" || e.repeat || !DEV) return; e.preventDefault(); if (CAPTURE.on) stopCapture(); else void startCapture(canvas); });
 director(camera, floor, () => SETTINGS.fov);
+/* For the game's page: NEON_STILL("name") saves a clean still (development builds). */ if (DEV) (globalThis as any).NEON_STILL = (name: string, width?: number, aspect?: number) => still(canvas, name, width, aspect);
 addEventListener("pointermove", e => { if (document.pointerLockElement !== canvas) return; if (DRONE.on) { droneLook(e.movementX, e.movementY); return; } const k = 0.0021 * Number(slider?.value ?? sensitivity) * (CAPTURE.on ? CAPTURE.look : 1) * /* zoomed in (aiming the bow), the look slows with it */ Math.min(1, camera.fov / SETTINGS.fov); heading += e.movementX * k; tilt = Math.max(-1.45, Math.min(1.45, tilt - e.movementY * k)); });
 addEventListener("resize", () => town.resize());
 let startPressed = false;
@@ -266,7 +267,8 @@ town.renderer.setAnimationLoop((time: number) => {
   // A dash's punch in the field of view, over what the hands have set, for this picture only.
   const fov = camera.fov, punch = DASH.fov * rush() - 6 * curse.slow /* slowed, the view narrows */ + (FX.recoil.age < 0.6 ? (2 + 6 * FX.recoil.power) * (1 - Math.exp(-FX.recoil.age * 60)) * Math.exp(-FX.recoil.age * 10) : 0) + (FX.punch.age < 0.4 ? FX.punch.fov * (1 - Math.exp(-FX.punch.age * 80)) * Math.exp(-FX.punch.age * 13) * 1.4 : 0); FX.punch.age += live; if (Math.abs(punch) > 0.01) { camera.fov = fov + punch; camera.updateProjectionMatrix(); }
   for (const f of FX.frame) f(); if (ready) rest(town.scene);
-  town.frame(dt, ready ? 2.5 : 30); if (Math.abs(punch) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  const hide = FX.director; if (hide) for (const o of HELD) { o.userData.shown = o.visible; o.visible = false; }
+  town.frame(dt, ready ? 2.5 : 30); for (const f of AFTER_FRAME.splice(0)) f(); if (hide) for (const o of HELD) o.visible = o.userData.shown; if (Math.abs(punch) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (!ready) { const st = city.stats, left = st.waiting + st.close * 4 + (town.there ? 0 : 1); streamPeak = Math.max(streamPeak, left, 1); loading(0.42 + 0.56 * (1 - left / streamPeak), st.close ? "STREAMING THE CITY" : "COMPILING SHADERS"); }
   if (!ready && f > 8 && (studio || town.there || now - opened > 90000)) {
     ready = true; town.complete(); if (studio) { $("#wait")?.setAttribute("hidden", ""); pause(false); $("#pause")?.setAttribute("hidden", ""); } else { pause(true); title(() => void play()); } console.log(`ready after ${((now - opened) / 1000).toFixed(1)} s`);

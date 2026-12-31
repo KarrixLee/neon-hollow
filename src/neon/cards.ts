@@ -10,7 +10,7 @@ import * as THREE from "three/webgpu";
 import { abs, atan, attribute, exp, float, floor, fract, max, mix, normalLocal, positionLocal, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3 } from "three/tsl";
 import type { Town } from "../town.ts";
 import { rand } from "./effects.ts";
-import { FX, INSPECT, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
+import { FX, HELD, INSPECT, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, RIGHT, TINT } from "./hands.ts";
 import { mixer, play } from "./sound.ts";
@@ -311,7 +311,7 @@ export async function sakuraCards(town: Town): Promise<System> {
   const base = face(false), lit = face(true), shape = cardShape();
   const uHeld = uniform(1.1);
   const heldMaterial = cardMaterial(base, lit, false, uHeld as N), flyMaterial = cardMaterial(base, lit, true, float(2.4));
-  const held = Array.from({ length: 5 }, (_, i) => { const m = plain(new THREE.Mesh(shape, heldMaterial), 990 + i); m.scale.setScalar(1e-4); scene.add(m); return m; });
+  const held = Array.from({ length: 5 }, (_, i) => { const m = plain(new THREE.Mesh(shape, heldMaterial), 990 + i); m.scale.setScalar(1e-4); scene.add(m); HELD.push(m); return m; });
   const shots: Shot[] = Array.from({ length: 16 }, () => {
     const mesh = plain(new THREE.Mesh(shape, flyMaterial), 996); mesh.scale.setScalar(1e-4); scene.add(mesh);
     return { mesh, state: "", p: v3(), dir: v3(0, 0, -1), normal: v3(0, 1, 0), goal: v3(), power: 0, age: 0, gone: 0, spin: 0, shed: 0, broke: 0, offset: v3(), ground: false, lead: false, size: 1, path: new Float32Array(PATH * 4), count: 0 };

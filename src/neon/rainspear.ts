@@ -9,7 +9,7 @@ import { abs, attribute, dot, exp, float, floor as floorN, hash as hash0, mix, n
 import type { Town } from "../town.ts";
 import { WARP } from "../picture.ts";
 import { noise, rand } from "./effects.ts";
-import { FX, KNOCK, SPELL, TARGETS, hit, impact, quake, inWall, type Target } from "./fx.ts";
+import { FX, HELD, KNOCK, SPELL, TARGETS, hit, impact, quake, inWall, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, RIGHT, SPEAR_GRAB, TINT } from "./hands.ts";
 import { ARROW_DRAW, ARROW_FIT, ARROW_NOCK, BOW, BOW_GRIP, BOW_HOLD, BOW_RELEASE, BOW_STATE, arrowPlace, bowAxes, bowCast, bowMeshes, limb, stepBow, type Axes } from "./bow.ts";
@@ -400,7 +400,7 @@ export async function rainSpear(town: Town): Promise<System> {
   const halo: N = exp(q.length().mul(-7));
   const glints = pool(new THREE.PlaneGeometry(2, 2), GLINTS, high.mul(1.5).mul(halo.add(ray(q.x, q.y)).add(ray(q.y, q.x))).add(glow.mul(1.2)), ray(q.x, q.y).add(ray(q.y, q.x)).add(halo.mul(1.3)).clamp(0, 1), 1004);
   const trails = ribbons(900), strung = ribbons(160, 0.04), bow = bowMeshes(deep, glow, high);
-  scene.add(bow.mesh, strung.mesh); strung.mesh.renderOrder = 998;
+  scene.add(bow.mesh, strung.mesh); strung.mesh.renderOrder = 998; HELD.push(bow.mesh, strung.mesh, held);
   scene.add(drops.mesh, mist.mesh, ripples.mesh, hoops.mesh, spikes.mesh, columns.mesh, glints.mesh, trails.mesh);
   // There from the start, dark: a light that comes and goes would make every material of the city again.
   const light = new THREE.PointLight(GLOW, 0, 24, 2); light.castShadow = false; scene.add(light); let flash = 0;

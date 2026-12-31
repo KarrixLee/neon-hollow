@@ -10,7 +10,7 @@ import { abs, atan, attribute, dot, exp, float, floor, fract, mix, normalView, n
 import type { Town } from "../town.ts";
 import { CUT_SPHERES, CUT_TEARS, GLASS_WARP, SWORD_SLICES, WARP } from "../picture.ts";
 import { rand } from "./effects.ts";
-import { FX, INSPECT, SOLIDS, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
+import { FX, HELD, INSPECT, SOLIDS, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, TINT, type Fingers } from "./hands.ts";
 import { styled, weight } from "./style.ts";
@@ -479,7 +479,7 @@ export async function sword(town: Town): Promise<System> {
   const ringOf = still_(new THREE.Mesh(new THREE.TorusGeometry(0.037, 0.0036, 8, 32).rotateX(Math.PI / 2), fitting), 997);
   const habaki = still_(new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.03, 0.033).translate(0, 0.018, 0), fitting), 997);
   const pommel = still_(new THREE.Mesh(new THREE.CylinderGeometry(0.0165, 0.0135, 0.018, 20).translate(0, -0.262, 0), fitting), 997);
-  const parts = [handle, blade, guard, ringOf, habaki, pommel];
+  const parts = [handle, blade, guard, ringOf, habaki, pommel]; HELD.push(...parts);
   const flames = motes(150, 1000, false), embers = motes(420, 1001, true), bits = motes(240, 1001, true, true);
   const trails = [trail(), trail(), trail()], rings = Array.from({ length: 14 }, ring);
   const shape = waveShape(), waves = [0, 1, 2, 3].map(() => wave(shape));

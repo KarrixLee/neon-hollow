@@ -112,3 +112,9 @@ export function droneFrame(dt: number, down: Set<string>) {
   if (Math.abs(cam.fov - fov) > 1e-3) { cam.fov = fov; cam.updateProjectionMatrix(); }
   if (DRONE.slow) FX.slow = DRONE.slowDepth;
 }
+
+/* For testing and for framing stills: put the drone at a place and heading at once (yaw and pitch in radians, fov in degrees). */
+(globalThis as any).NEON_DRONE = {
+  look: droneLook, get pose() { return { x: pos.x, y: pos.y, z: pos.z, yaw, pitch, fov }; },
+  set(x: number, y: number, z: number, yaw_: number, pitch_: number, fov_ = fov) { pos.set(x, y, z); vel.set(0, 0, 0); yaw = wantYaw = yaw_; pitch = wantPitch = pitch_; fov = wantFov = fov_; DRONE.orbit = false; },
+};
