@@ -116,7 +116,7 @@ export const RIDES = 24;
  *  underside) covers the square `area.xy` to `area.xy + area.z` in x and z; `area.w` is how bright, `tint` their colour. Filled in by the game (neon/underpass.ts). */
 export const UNDER = { map: (() => { const t = new THREE.DataTexture(new Uint16Array(192 * 192 * 4), 192, 192, THREE.RGBAFormat, THREE.HalfFloatType); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; })(), area: uniform(new THREE.Vector4(0, 0, 1, 0)), tint: uniform(new THREE.Color(0.82, 0.9, 1)) };
 /** How much a tree takes of the street lamps by night (0 none): the lamps under it light its crown from below, most of all its lowest leaves. */
-export const TREES = { night: uniform(1) };
+export const TREES = { night: uniform(0.22) };
 /** The light the big screens and lit boards throw on what is before them, which rays would carry (neon/spill.ts makes it): `map` holds it
  *  2 m over the street in its lower half and 18 m over it in its upper half, over the square `area.xy` to `area.xy + area.z`; `area.w` is how much. */
 export const SPILL = { map: (() => { const t = new THREE.DataTexture(new Uint16Array(128 * 256 * 4), 128, 256, THREE.RGBAFormat, THREE.HalfFloatType); t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true; return t; })(), area: uniform(new THREE.Vector4(0, 0, 1, 0)) };

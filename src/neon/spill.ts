@@ -8,7 +8,7 @@ import { SPILL } from "../material.ts";
 import type { Board } from "../screens.ts";
 
 /** How much (0 none), how far it carries (m: half of it is gone by then), and the colour of screens and of boards. */
-export const SPILLED = { strength: 0.6, reach: 22, screen: [0.62, 0.72, 1], board: [1, 0.86, 0.7] };
+export const SPILLED = { strength: 0.05, reach: 22, screen: [0.62, 0.72, 1], board: [1, 0.86, 0.7] };
 
 const N = 128, SIZE = 384, HEIGHTS = [2, 18];
 

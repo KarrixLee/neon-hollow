@@ -8,7 +8,7 @@ import { UNDER } from "../material.ts";
 
 /** How bright the light under the deck is (0 none), its colour, how wide the deck is taken to be either side of a track (m), how far
  *  below the sleepers its underside is (m), how high a track must be over the street to count as on a viaduct (m), and the tubes. */
-export const UNDERPASS = { strength: 0.55, half: 7.5, deck: 1.6, over: 3.5, tubes: true, tubeEvery: 9, tubeGlow: 3 };
+export const UNDERPASS = { strength: 0.04, half: 6, deck: 1.6, over: 3.5, tubes: true, tubeEvery: 9, tubeGlow: 3 };
 
 /** The picture of the viaduct is made in material.ts at this size. */ const N = 192, SIZE = 384, TUBES = 64;
 
