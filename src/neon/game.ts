@@ -6,7 +6,7 @@ import { CAPS, DETAIL, DISTANCE, LAMPS, SETTINGS, settings } from "./settings.ts
 import { Town } from "../town.ts";
 import { Walls } from "../walls.ts";
 import { ARENA } from "./arena.ts";
-import { AFFLICT, FX, HELD, HURT, IMPACT, INSPECT, KNOCK, SIGNAL, SOLIDS, afflict, hurt } from "./fx.ts";
+import { AFFLICT, EYE, FX, HELD, HURT, IMPACT, INSPECT, KNOCK, SIGNAL, SOLIDS, afflict, hurt } from "./fx.ts";
 import { CUT_SPHERES, CUT_TEARS, GLASS_WARP, SLICES, SWORD_SLICES, WARP } from "../picture.ts";
 import { GAIT, STUDIO, hands } from "./hands.ts";
 import { dashWhoosh, footstep, landing, setPaused, slowMotion } from "./sound.ts";
@@ -24,7 +24,7 @@ import { tune } from "./tune.ts";
 import { stepLoop } from "./studio.ts";
 import { rest, wake } from "./sleep.ts";
 import { AFTER_FRAME, CAPTURE, startCapture, stopCapture, still } from "./capture.ts";
-import { DRONE, director, droneFrame, droneKey, droneLook, toggleDirector } from "./drone.ts";
+import { DRONE, director, directorFree, droneFrame, droneKey, droneLook, toggleDirector } from "./drone.ts";
 import { DEV } from "./dev.ts";
 import { loading, menu as menuPages, title } from "./menu.ts";
 
@@ -209,18 +209,19 @@ function feel(dt: number) {
 }
 function pause(on: boolean) { /* The studio never pauses: the hands are tried while the panel is open. */ if (studio && on) { down.clear(); return; } game.paused = on; setPaused(on); menu?.toggleAttribute("hidden", !on); if (on) down.clear(); }
 async function play() { try { await canvas.requestPointerLock(); pause(false); } catch { /* the browser said no; stay paused */ } }
-document.addEventListener("pointerlockchange", () => { if (document.pointerLockElement !== canvas && ready) pause(true); });
+/* In director mode a free mouse does not pause: the shot panel shows and the scene runs on (drone.ts). */
+document.addEventListener("pointerlockchange", () => { const locked = document.pointerLockElement === canvas; if (DRONE.on) { directorFree(!locked); if (!locked) down.clear(); return; } if (!locked && ready) pause(true); });
 addEventListener("blur", () => { if (ready) pause(true); });
 $("#resume")?.addEventListener("click", () => void play());
 $("#restart")?.addEventListener("click", () => { at.set(ARENA.eye.x, floor(ARENA.eye.x, ARENA.eye.z) + 1.64, ARENA.eye.z); vel.set(0, 0, 0); heading = Math.atan2(ARENA.look.z - ARENA.eye.z, ARENA.look.x - ARENA.eye.x); tilt = 0; dash.left = 0; dash.stock = DASH.charges; AFFLICT.poison = AFFLICT.slow = AFFLICT.dizzy = 0; KNOCK.set(0, 0, 0); void play(); });
 const slider = $("#sensitivity") as HTMLInputElement | null; if (slider) { slider.value = String(sensitivity); slider.addEventListener("input", () => localStorage.setItem("neon.sensitivity", slider.value)); }
-canvas.addEventListener("click", () => { if (game.paused && ready) void play(); });
+canvas.addEventListener("click", () => { if (game.paused && ready) void play(); else if (DRONE.on && document.pointerLockElement !== canvas) void canvas.requestPointerLock()?.catch?.(() => undefined); });
 /* In the studio the pointer is free, for the panel: a press on the picture casts (hands.ts hears it let go). */
 if (studio) canvas.addEventListener("mousedown", e => { if (e.button === 0 && !document.pointerLockElement) (globalThis as any).NEON_HOLD?.(true); });
 /* Natively F11 takes the whole screen and gives it back (a browser does so by itself). */
 if (native) addEventListener("keydown", e => { if (e.code === "F11" && !e.repeat) void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(err => console.warn(err)); });
 addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat && !game.paused) INSPECT.want = true; if (e.code === "Space") e.preventDefault(); if (e.code === "F2" && DEV) { e.preventDefault(); looks.toggle(); if (!game.paused) { pause(true); void document.exitPointerLock?.(); } return; } if (game.paused) return;
-  /* Director mode (F8, drone.ts): a filming drone; its keys are its own. */ if (e.code === "F8" && DEV && !e.repeat) { e.preventDefault(); if (!toggleDirector()) dash.wanted = false; down.clear(); return; } if (DRONE.on) { if (!e.repeat) droneKey(e.code); down.add(e.code); return; }
+  /* Director mode (F8, drone.ts): a filming drone; its keys are its own. */ if (e.code === "F8" && DEV && !e.repeat) { e.preventDefault(); if (!toggleDirector()) { dash.wanted = false; if (document.pointerLockElement !== canvas) pause(true); } down.clear(); return; } if (DRONE.on) { if (!e.repeat) droneKey(e.code); down.add(e.code); return; }
   down.add(e.code); if (e.code === "KeyQ" && !e.repeat) dash.wanted = true; if (e.code === "KeyH") $("#stats")?.toggleAttribute("hidden"); });
 addEventListener("keyup", e => down.delete(e.code));
 /* Filming: F9 starts and stops a take (capture.ts). */ addEventListener("keydown", e => { if (e.code !== "F9" || e.repeat || !DEV) return; e.preventDefault(); if (CAPTURE.on) stopCapture(); else void startCapture(canvas); });
@@ -263,7 +264,7 @@ town.renderer.setAnimationLoop((time: number) => {
   if (start && !startPressed && ready) pause(!game.paused); startPressed = start; if (game.paused && ready && pad?.buttons[0]?.pressed) pause(false);
   const live = ready && !game.paused ? dt : 0;
   /* A hit stops the world (not the eye) for a moment; a spell that gathers slows it. */ slow += (Math.min(0.95, FX.slow) - slow) * (1 - Math.exp(-live * 20)); const world = (FX.stop > 0 ? live * 0.07 : live) * (1 - slow); slowMotion(slow); FX.stop = Math.max(0, FX.stop - live);
-  if (DRONE.on) droneFrame(live, down); else move(live); around(); wake(); if (wipe) { wipe = false; clearAll(); } stepLoop(live); for (const s of systems) s.update(s.live ? live : world, game); INSPECT.want = false; feel(live);
+  if (DRONE.on) droneFrame(live, down); else move(live); EYE.copy(DRONE.on && DRONE.follow ? at : camera.position); around(); wake(); if (wipe) { wipe = false; clearAll(); } stepLoop(live); for (const s of systems) s.update(s.live ? live : world, game); INSPECT.want = false; feel(live);
   // A dash's punch in the field of view, over what the hands have set, for this picture only.
   const fov = camera.fov, punch = DASH.fov * rush() - 6 * curse.slow /* slowed, the view narrows */ + (FX.recoil.age < 0.6 ? (2 + 6 * FX.recoil.power) * (1 - Math.exp(-FX.recoil.age * 60)) * Math.exp(-FX.recoil.age * 10) : 0) + (FX.punch.age < 0.4 ? FX.punch.fov * (1 - Math.exp(-FX.punch.age * 80)) * Math.exp(-FX.punch.age * 13) * 1.4 : 0); FX.punch.age += live; if (Math.abs(punch) > 0.01) { camera.fov = fov + punch; camera.updateProjectionMatrix(); }
   for (const f of FX.frame) f(); if (ready) rest(town.scene);

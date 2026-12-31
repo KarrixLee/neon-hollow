@@ -10,7 +10,7 @@ import type { Town } from "../town.ts";
 import type { Board } from "../screens.ts";
 import { BOARD_BREAK, boardBreaker } from "./boards.ts";
 import { Effects, noise, rand } from "./effects.ts";
-import { FX, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
+import { FX, HELD, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { APPEAR, BACK, BURST, IDLE_AT, KNUCKLE, ROLL, SNAP, SPARK_IDLE, TURN, sparkAt } from "./idle.ts";
 import { boom, boxBurst, crackle, hum, lampCrash, ready, swordGlass, wallBlast, warm, zap } from "./sound.ts";
@@ -245,7 +245,7 @@ export async function lightning(town: Town): Promise<System> {
   // The ball itself: a bright core in a soft halo, and a light that goes with it.
   const glowOf = (k: number) => { const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }); m.colorNode = vec3(0.55, 0.9, 1.3).mul(k); return m; };
   const ball = new THREE.Group(), core = plain(new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), glowOf(6))), halo = plain(new THREE.Mesh(new THREE.SphereGeometry(2.4, 16, 12), glowOf(0.35)));
-  ball.add(core, halo); ball.scale.setScalar(1e-4); scene.add(ball); /* left in sight, tiny, so that it is ready when first thrown */
+  ball.add(core, halo); ball.scale.setScalar(1e-4); scene.add(ball); HELD.push(ball); /* left in sight, tiny, so that it is ready when first thrown */
   const shots: { from: THREE.Vector3; to: THREE.Vector3; thing?: Thing; target?: Target; board?: Board; wall?: boolean; power: number; age: number; time: number; arcAt: number }[] = [];
   // Letting go: the ball leaves the hand for where it is aimed, fast and faster, a thread of lightning back to the hand; there it bursts.
   FX.casts.push(power => { if (SPELL.current !== 0) return; warm(); FX.shake = Math.min(1, FX.shake + 0.08 + 0.22 * power); if (power > 0.5) FX.stop = Math.max(FX.stop, 0.03 + 0.03 * power);
@@ -306,12 +306,12 @@ export async function lightning(town: Town): Promise<System> {
 
   // The idle knuckle roll (idle.ts): a little ball as the one that is thrown, and small arcs of its own, filled into one mesh.
   const small = (k: number, size: number) => { const m = glowOf(k); m.depthTest = false; const mesh = plain(new THREE.Mesh(new THREE.SphereGeometry(size, 12, 8), m)); mesh.renderOrder = 1001; mesh.frustumCulled = false; return mesh; };
-  const coin = new THREE.Group(); coin.add(small(5, 1), small(0.3, 2.3)); coin.renderOrder = 1001; coin.scale.setScalar(1e-4); scene.add(coin);
+  const coin = new THREE.Group(); coin.add(small(5, 1), small(0.3, 2.3)); coin.renderOrder = 1001; coin.scale.setScalar(1e-4); scene.add(coin); HELD.push(coin);
   const ARCS = 14, KNOTS = 6, arcPos = new Float32Array(ARCS * (KNOTS - 1) * 12), arcGeometry = new THREE.BufferGeometry(), arcIndex = new Uint16Array(ARCS * (KNOTS - 1) * 6);
   for (let i = 0; i < ARCS * (KNOTS - 1); i++) arcIndex.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6);
   const arcAttr = new THREE.BufferAttribute(arcPos, 3).setUsage(THREE.DynamicDrawUsage); arcGeometry.setAttribute("position", arcAttr); arcGeometry.setIndex(new THREE.BufferAttribute(arcIndex, 1));
   const arcMaterial = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide, forceSinglePass: true }); arcMaterial.colorNode = vec3(0.45, 0.8, 1.0).mul(3.4);
-  const arcs = plain(new THREE.Mesh(arcGeometry, arcMaterial)); arcs.renderOrder = 1001; arcs.frustumCulled = false; arcs.scale.setScalar(1e-4); scene.add(arcs);
+  const arcs = plain(new THREE.Mesh(arcGeometry, arcMaterial)); arcs.renderOrder = 1001; arcs.frustumCulled = false; arcs.scale.setScalar(1e-4); scene.add(arcs); HELD.push(arcs);
   const at = new THREE.Vector3(), from = new THREE.Vector3(), to = new THREE.Vector3(), p0 = new THREE.Vector3(), p1 = new THREE.Vector3(), seg = new THREE.Vector3(), side = new THREE.Vector3(), view = new THREE.Vector3(), end = new THREE.Vector3();
   let arcCount = 0, arcNext = 0, lastSpark = -1, lastPart = -1;
   /** A jagged line from a to b, w wide at its root. */

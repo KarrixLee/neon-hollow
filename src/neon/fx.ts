@@ -107,6 +107,8 @@ export function hurt(from: THREE.Vector3, strength: number) {
 /** What a curse does to the player, each 0 to 1, falling by itself (in game.ts): poison (a sick tint that throbs at the edges), slow (walking slows), dizzy (the view sways and doubles). A ghost adds to them with afflict(). */
 /** A shove of the player, metres a second along the ground (x, z), added by a blow; game.ts adds it to walking and lets it die away. */
 export const KNOCK = new THREE.Vector3();
+/** Where the flyers take the player's eye to be (game.ts sets it each frame): the camera, except while the director's drone follows a flyer, when it is where the player stands, so that the flyer does not turn on the drone. */
+export const EYE = new THREE.Vector3();
 /** What the hands hold, that stands in the scene by itself rather than in the hands' group (the bow and its string, the spear, the cards, the blade): director mode (drone.ts) hides it while the picture is drawn. */
 export const HELD: THREE.Object3D[] = [];
 /** Bodies the player cannot walk, dash or lunge through (the Hulk): game.ts pushes the player out of each that is on. */

@@ -15,7 +15,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { abs, attribute, cos, dot, exp, float, floor, fract, hash as hash0, max, mix, normalView, normalize, positionView, positionWorld, pow, sin, smoothstep, step, time, uniform, uv, vec3 } from "three/tsl";
 import type { Town } from "../town.ts";
 import { rand } from "./effects.ts";
-import { FX, SIGNAL, TARGETS, afflict, hit, hurt, impact, inWall, type Target } from "./fx.ts";
+import { EYE, FX, SIGNAL, TARGETS, afflict, hit, hurt, impact, inWall, type Target } from "./fx.ts";
 import { mixer, play } from "./sound.ts";
 import { ARENA } from "./arena.ts";
 import type { Game, System } from "./game.ts";
@@ -52,9 +52,9 @@ function surface(u: number, v: number, L: Look, out: THREE.Vector3) {
   return out.set(u * SPAN / 2 * (1 - 0.28 * L.fold), wave + L.raise * Math.pow(a, 1.3) * 1.7 + 0.22 * Math.pow(1 - a, 3) * Math.sin(Math.PI * v), lead(a) - v * chord(a) - L.fold * a * a * 1.7);
 }
 
-type State = "arrive" | "glide" | "lineup" | "dive" | "rise" | "scream" | "climb" | "dying";
+type State = "arrive" | "glide" | "lineup" | "dive" | "rise" | "scream" | "climb" | "dying" | /** Director mode's giant flyover: a straight line from `from` to `to` over `long` seconds, and gone at its end. */ "pass";
 type Flyer = {
-  group: THREE.Group; look: Look; busy: boolean; target: Target; state: State; t: number; wait: number; hp: number; harm: number;
+  group: THREE.Group; /** How many times its usual size (the director's giant: more than 1). */ big?: number; look: Look; busy: boolean; target: Target; state: State; t: number; wait: number; hp: number; harm: number;
   at: THREE.Vector3; vel: THREE.Vector3; goal: THREE.Vector3; yaw: number; pitch: number; roll: number; jolt: number; tear: number; rest: number;
   /** The dive: the line's start and end, and where its drops will fall. */ from: THREE.Vector3; to: THREE.Vector3; spots: THREE.Vector3[]; dropped: number; u: number; long: number;
   pulses: number; images: number; /** Torn ribbons behind it, 0 to 1. */ streak: number; /** Its light parted into red and blue layers, 0 to 1. */ part: number; layers: { mesh: THREE.Mesh; look: Look; side: number }[];
@@ -379,7 +379,7 @@ export async function flyers(town: Town): Promise<System> {
   };
   /** A new place to glide to: round the middle of the fight, drawn towards the player, mostly where they look. */
   const wander = (f: Flyer) => {
-    const eye = camera.position, B = FLYER.body, dir = camera.getWorldDirection(p_.clone()), facingA = Math.atan2(dir.z, dir.x);
+    const eye = EYE, B = FLYER.body, dir = camera.getWorldDirection(p_.clone()), facingA = Math.atan2(dir.z, dir.x);
     const cx = ARENA.centre.x * 0.4 + eye.x * 0.6, cz = ARENA.centre.z * 0.4 + eye.z * 0.6;
     for (let n = 0; n < 30; n++) {
       const a = Math.random() < 0.55 ? facingA + rand(-1, 1) : rand(0, Math.PI * 2), r = rand(12, B.roam), x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
@@ -404,13 +404,13 @@ export async function flyers(town: Town): Promise<System> {
     const f = list.find(f => !f.busy); if (!f) return;
     if (x !== undefined && z !== undefined) f.at.set(x, y ?? floorAt(x, z) + FLYER.body.high, z);
     else {
-      const eye = camera.position, dir = camera.getWorldDirection(V(0, 0, 0)), facingA = Math.atan2(dir.z, dir.x);
+      const eye = EYE, dir = camera.getWorldDirection(V(0, 0, 0)), facingA = Math.atan2(dir.z, dir.x);
       let found = false;
       for (let n = 0; n < 24 && !found; n++) { const a = facingA + rand(-0.9, 0.9), r = rand(28, 40); f.at.set(eye.x + Math.cos(a) * r, 0, eye.z + Math.sin(a) * r); f.at.y = floorAt(f.at.x, f.at.z) + FLYER.body.high + 9; found = airy(f.at, 5); }
       if (!found) f.at.set(ARENA.centre.x, floorAt(ARENA.centre.x, ARENA.centre.z) + FLYER.body.high + 9, ARENA.centre.z);
     }
-    f.busy = true; f.hp = FLYER.body.health; f.harm = 0; f.jolt = 0; f.tear = 1.3; f.roll = f.pitch = 0; f.head = f.filled = f.sampled = 0; f.rest = rand(3.5, 5.5);
-    f.vel.set(camera.position.x - f.at.x, 0, camera.position.z - f.at.z).normalize().multiplyScalar(FLYER.body.speed); f.yaw = Math.atan2(f.vel.x, f.vel.z);
+    f.big = 1; f.busy = true; f.hp = FLYER.body.health; f.harm = 0; f.jolt = 0; f.tear = 1.3; f.roll = f.pitch = 0; f.head = f.filled = f.sampled = 0; f.rest = rand(3.5, 5.5);
+    f.vel.set(EYE.x - f.at.x, 0, EYE.z - f.at.z).normalize().multiplyScalar(FLYER.body.speed); f.yaw = Math.atan2(f.vel.x, f.vel.z);
     Object.assign(f.look, look0(), { phase: rand(0, 6) }); become(f, "arrive"); wander(f);
     f.group.position.copy(f.at); f.group.visible = true; f.target.at.copy(f.at); f.target.alive = true; TARGETS.push(f.target);
     beams(f.at, 14, 14, 0.9, true); shatter(f.at, 24, 9, 1.1, 0.8, 0); spray(f.at, 60, 2, 6, 0, 0.07, 3, true, 1.2); sound("arrive", f.at); return f;
@@ -456,7 +456,7 @@ export async function flyers(town: Town): Promise<System> {
   // ---------------------------------------------------------------- what it does
   /** Picks a line across the player's place that is clear of walls, and flies to its start. */
   function strafe(f: Flyer): boolean {
-    const eye = camera.position, D = FLYER.dive, ground = floorAt(eye.x, eye.z);
+    const eye = EYE, D = FLYER.dive, ground = floorAt(eye.x, eye.z);
     // Across the view rather than straight at the eye, so that the row is seen coming.
     const dir = camera.getWorldDirection(V(0, 0, 0)), across = Math.atan2(dir.z, dir.x) + Math.PI / 2;
     for (let n = 0; n < 16; n++) {
@@ -474,7 +474,7 @@ export async function flyers(town: Town): Promise<System> {
   }
   /** The run itself: along the line, dipping over the player, letting the drops fall ahead of it. */
   function diving(f: Flyer, dt: number) {
-    const D = FLYER.dive, ground = floorAt(camera.position.x, camera.position.z);
+    const D = FLYER.dive, ground = floorAt(EYE.x, EYE.z);
     f.u += dt * D.speed / f.long;
     const u = Math.min(1, f.u), dip = Math.pow(Math.sin(Math.PI * u), 1.4);
     p_.lerpVectors(f.from, f.to, u); p_.y += (ground + D.height - f.from.y) * dip;
@@ -496,7 +496,7 @@ export async function flyers(town: Town): Promise<System> {
   }
   /** A charged drop meets the street. */
   function burst(d: Drop) {
-    const D = FLYER.dive, eye = camera.position; d.on = false;
+    const D = FLYER.dive, eye = EYE; d.on = false;
     const at = d.at.clone(); at.y += 0.08;
     const k = strikes[nextStrike]; nextStrike = (nextStrike + 1) % strikes.length; k.from.copy(d.from); k.to.copy(at); k.age = 0; k.life = 0.34; k.tick = -1;
     const m = scorches[nextScorch]; nextScorch = (nextScorch + 1) % scorches.length; m.at.copy(at); m.age = 0; m.life = Math.max(0.8, D.scorch); m.seed = d.seed;
@@ -511,7 +511,7 @@ export async function flyers(town: Town): Promise<System> {
   /** It stops, rears up and calls: static is drawn into it while it gathers, then wedges of torn signal run at the player. */
   function scream(f: Flyer) { become(f, "scream"); f.pulses = 0; tally.screams++; sound("charge", f.at); }
   function screaming(f: Flyer, dt: number) {
-    const S = FLYER.scream, eye = camera.position, gather = f.t < S.charge;
+    const S = FLYER.scream, eye = EYE, gather = f.t < S.charge;
     f.vel.multiplyScalar(Math.exp(-dt * 3)); f.vel.y += Math.sin(f.t * 3) * dt * 0.5;
     f.at.addScaledVector(f.vel, dt);
     f.look.charge = gather ? f.t / S.charge : Math.max(0.3, f.look.charge - dt * 1.2);
@@ -537,7 +537,7 @@ export async function flyers(town: Town): Promise<System> {
 
   /** Hit hard: up and away, fast, leaving copies of itself. */
   function climb(f: Flyer) {
-    const C = FLYER.climb, eye = camera.position;
+    const C = FLYER.climb, eye = EYE;
     become(f, "climb", C.time); f.harm = 0; f.images = 0; f.tear = 1.5; tally.climbs++;
     const away = V(f.at.x - eye.x, 0, f.at.z - eye.z).normalize();
     f.goal.set(f.at.x + away.x * 8, floorAt(f.at.x, f.at.z) + C.height, f.at.z + away.z * 8);
@@ -558,7 +558,7 @@ export async function flyers(town: Town): Promise<System> {
   }
 
   const update1 = (f: Flyer, dt: number) => {
-    const L = f.look, B = FLYER.body, eye = camera.position; f.t += dt;
+    const L = f.look, B = FLYER.body, eye = EYE; f.t += dt;
     f.jolt = Math.max(0, f.jolt - dt * 2.5); f.tear = Math.max(0, f.tear - dt * 2); L.flash = Math.max(0, L.flash - dt * 5); f.harm = Math.max(0, f.harm - dt * FLYER.climb.harm / 2);
     old.copy(f.vel);
     let amp = 0.75, raise = 0.05, fold = 0, flap = B.flap;
@@ -576,6 +576,13 @@ export async function flyers(town: Town): Promise<System> {
         if (far < 60) { if (Math.random() < FLYER.brain.dives) { if (!strafe(f)) scream(f); } else scream(f); }
         else f.rest = 1;
       }
+    } else if (f.state === "pass") {
+      // The giant: on its line, slow beats of its great wings; a roar as it comes over, and a cry over the head.
+      f.u = Math.min(1, f.u + dt / f.long); f.vel.subVectors(f.to, f.from).divideScalar(f.long); f.at.lerpVectors(f.from, f.to, f.u); f.at.y += Math.sin(f.u * Math.PI * 3) * 1.2;
+      amp = 1.1; flap = B.flap * 0.35; raise = 0.15;
+      const near = f.at.distanceTo(camera.position);
+      if (f.dropped === 0 && near < 45) { f.dropped = 1; sound("dive", f.at); } else if (f.dropped === 1 && near < 18) { f.dropped = 2; sound("scream", f.at); }
+      if (f.u >= 1) { remove(f); return; }
     } else if (f.state === "lineup") {
       const d = fly(f, dt, B.speed * 1.7, 2.6);
       amp = 1; flap = B.flap * 1.4;
@@ -627,7 +634,7 @@ export async function flyers(town: Town): Promise<System> {
     f.streak = f.state === "climb" ? 1 : Math.max(0, f.streak - dt * 0.7);
     L.glitch = Math.min(1.5, Math.max(f.tear, f.state === "arrive" ? 1 - f.t / APPEAR : 0));
 
-    const s = B.size / SPAN;
+    const s = B.size / SPAN * (f.big ?? 1);
     f.group.scale.setScalar(s); f.group.position.copy(f.at); f.group.position.y += 0.25 * Math.sin(L.phase - 1.2) * L.amp * s;
     if (f.jolt > 0.6) { f.group.position.x += rand(-0.15, 0.15); f.group.position.y += rand(-0.15, 0.15); f.group.position.z += rand(-0.15, 0.15); }
     f.group.rotation.set(-f.pitch, f.yaw, f.roll + (f.jolt > 0 ? Math.sin(f.t * 30) * f.jolt * 0.08 : 0));
@@ -725,7 +732,7 @@ export async function flyers(town: Town): Promise<System> {
       from.copy(at).addScaledVector(right, x); from.y += y; from.z += Math.sin(a) * far * 0.3; to.copy(from).addScaledVector(right, l * (1 - run * 0.6));
       const hue = i % 3; strip(from, to, 0.028, 0.028, hue === 1 ? 2.6 : 0.4, hue === 1 ? 0.2 : 2, hue === 2 ? 3.6 : 2.2, k * Math.min(1, run * 3));
     }
-    const eye = camera.position, tick = Math.floor(clock * 14), dist = at.distanceTo(eye), open = Math.tan(S.cone * Math.PI / 180) * dist;
+    const eye = EYE, tick = Math.floor(clock * 14), dist = at.distanceTo(eye), open = Math.tan(S.cone * Math.PI / 180) * dist;
     for (const sx of [-1, 1]) {
       from.copy(at);
       for (let i = 1; i <= 10; i++) {
@@ -883,7 +890,7 @@ export async function flyers(town: Town): Promise<System> {
   };
   /** The scream's wedges: fragments of picture and scan lines running at the player, bars of light left standing, static. */
   const wedges = (dt: number) => {
-    const S = FLYER.scream, eye = camera.position, open = Math.tan(S.cone * Math.PI / 180), at = V(0, 0, 0), to = V(0, 0, 0);
+    const S = FLYER.scream, eye = EYE, open = Math.tan(S.cone * Math.PI / 180), at = V(0, 0, 0), to = V(0, 0, 0);
     for (const k of blasts) {
       if (!k.on) continue;
       k.age += dt; const life = S.far / S.wave + 0.45; if (k.age >= life) { k.on = false; continue; }
@@ -1046,6 +1053,8 @@ export async function flyers(town: Town): Promise<System> {
     dive: () => { const f = first("dive"); return !!f && strafe(f); },
     scream: () => { const f = first(); if (!f) return false; scream(f); return true; },
     climb: () => { const f = first(); if (!f) return false; climb(f); return true; },
+    /** Director mode: a giant (`big` times its size) flies straight from `from` to `to` in `seconds`, and is gone at the end. */
+    pass: (from: THREE.Vector3, to: THREE.Vector3, seconds: number, big = 7) => { const f = spawn(from.x, from.y, from.z); if (!f) return undefined; f.big = big; f.from.copy(from); f.to.copy(to); f.long = seconds; f.u = 0; f.dropped = 0; f.tear = 0; become(f, "pass"); return f; },
     kill: () => { const f = first(); if (!f) return false; die(f); return true; },
     tally, FLYER,
   };
