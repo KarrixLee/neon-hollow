@@ -260,7 +260,7 @@ export function droneKey(code: string): boolean {
       tracked = G().NEON_FLYERS?.pass(lane.from, lane.to, DRONE.giantTime * (lane.big < DRONE.giant ? 0.8 : 1), lane.big); DRONE.orbit = false; return true;
     }
     case "Digit5": DRONE.slow = !DRONE.slow; say(DRONE.slow ? "SLOW MOTION ON" : "SLOW MOTION OFF"); if (!DRONE.slow) FX.slow = 0; return true;
-    case "Digit0": say("CLEARED"); clearAll(); return true;
+    case "Digit0": /* Back to a calm street: no enemies, and no slow motion, orbit or shake left over from a shot. */ say("CLEARED"); clearAll(); DRONE.slow = false; FX.slow = 0; DRONE.orbit = false; FX.shake = 0; tracked = undefined; return true;
     case "BracketLeft": DRONE.speed = Math.max(0.5, DRONE.speed / 1.5); say(`SPEED ${DRONE.speed.toFixed(1)} m/s`); return true;
     case "BracketRight": DRONE.speed = Math.min(60, DRONE.speed * 1.5); say(`SPEED ${DRONE.speed.toFixed(1)} m/s`); return true;
   }
