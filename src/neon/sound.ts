@@ -11,6 +11,8 @@ let ctx: AudioContext | undefined, out: GainNode | undefined, noise: AudioBuffer
 let musicBus: GainNode | undefined, airBus: GainNode | undefined, master: GainNode | undefined;
 /** What the loud blows dip: the music's loops (not its stings) and the air. */
 let musicDuck: GainNode | undefined, airDuck: GainNode | undefined;
+/** Slow motion (slowMotion()): the effects and the air go through this, muffled as the world slows; and how slow it is now. */
+let slowMuffle: BiquadFilterNode | undefined, slowNow = 0;
 const samples = new Map<string, Promise<AudioBuffer | undefined>>(), loaded = new Map<string, AudioBuffer>(), files = new Map<string, Promise<ArrayBuffer | undefined>>();
 
 /** The volumes, 0 to 1. The settings page hands over its own (it is not imported here: it would pull the whole game in
@@ -31,8 +33,9 @@ function audio(): AudioContext | undefined {
     const half = ctx.createGain(), ceiling = ctx.createWaveShaper(); half.gain.value = 0.5;
     ceiling.curve = Float32Array.from({ length: 2049 }, (_, i) => { const x = (i / 1024 - 1) * 2, a = Math.abs(x); return a < 0.7 ? x : Math.sign(x) * (0.7 + 0.28 * Math.tanh((a - 0.7) / 0.28)); });
     master = ctx.createGain(); mixed.connect(squash).connect(half).connect(ceiling).connect(master).connect(ctx.destination);
-    out = ctx.createGain(); musicBus = ctx.createGain(); airBus = ctx.createGain(); for (const bus of [out, musicBus]) bus.connect(mixed);
-    musicDuck = ctx.createGain(); musicDuck.connect(musicBus); airDuck = ctx.createGain(); airBus.connect(airDuck).connect(mixed);
+    out = ctx.createGain(); musicBus = ctx.createGain(); airBus = ctx.createGain(); musicBus.connect(mixed);
+    slowMuffle = ctx.createBiquadFilter(); slowMuffle.type = "lowpass"; slowMuffle.frequency.value = 20000; slowMuffle.Q.value = 0.9; out.connect(slowMuffle).connect(mixed);
+    musicDuck = ctx.createGain(); musicDuck.connect(musicBus); airDuck = ctx.createGain(); airBus.connect(airDuck).connect(slowMuffle);
     master.gain.value = SETTINGS.master; out.gain.value = SETTINGS.effects; musicBus.gain.value = SETTINGS.music; airBus.gain.value = SETTINGS.ambience;
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noise.getChannelData(0); let brown = 0;
     for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; brown = (brown + 0.02 * w) / 1.02; d[i] = i % 2 ? w : brown * 3.5; }
@@ -61,7 +64,7 @@ const KINDS: [RegExp, string, number][] = [
   [/^wall-blast/, "wall", 2], [/^explosion-/, "boom", 4],
 ];
 export const VOICES = { /** Effects in all: past this the quietest (the farthest) is dropped. */ most: 12, /** Seconds before the same recording may start again. */ again: 0.08 };
-type Voice = { name: string; kind: string; src: AudioBufferSourceNode; level: GainNode; loud: number; at: number; ends: number };
+type Voice = { name: string; kind: string; src: AudioBufferSourceNode; rate: number; level: GainNode; loud: number; at: number; ends: number };
 const voices: Voice[] = [], last = new Map<string, number>();
 /** The blows that dip the music and the air. */
 const HEAVY = /^(wall-blast|hulk-slam|hulk-death|blade-wave|lamp-crash)/;
@@ -78,9 +81,18 @@ function room(kind: string, most: number, loud: number, at: number): boolean {
 function voice(c: AudioContext, name: string, b: AudioBuffer, to: AudioNode, gain: number, rate: number, at: number, pan = 0) {
   const [, kind, most] = KINDS.find(k => k[0].test(name)) ?? [0, name, 2];
   if (!room(kind, most, gain, at)) return;
-  const src = c.createBufferSource(), level = c.createGain(); src.buffer = b; src.playbackRate.value = rate; level.gain.value = gain;
+  const src = c.createBufferSource(), level = c.createGain(); src.buffer = b; src.playbackRate.value = rate * (1 - SLOW_SOUND.pitch * slowNow); level.gain.value = gain;
   if (pan) { const p = c.createStereoPanner(); p.pan.value = Math.max(-0.8, Math.min(0.8, pan)); src.connect(level).connect(p).connect(to); } else src.connect(level).connect(to);
-  src.start(at); voices.push({ name, kind, src, level, loud: gain, at, ends: at + b.duration / rate });
+  src.start(at); voices.push({ name, kind, src, rate, level, loud: gain, at, ends: at + b.duration / rate });
+}
+/** How slow motion sounds: recordings drop this share of their speed (and pitch) at the slowest, and the effects are muffled down to this (Hz). */
+export const SLOW_SOUND = { pitch: 0.45, muffle: 900 };
+/** The world is `k` slow (0 not, 1 all but stopped; game.ts, each frame): what sounds now and what starts slows and deepens with it, and the effects are muffled. The music keeps time. */
+export function slowMotion(k: number) {
+  k = Math.max(0, Math.min(1, k)); if (Math.abs(k - slowNow) < 0.02 && !(k === 0 && slowNow > 0)) return; slowNow = k;
+  const c = ctx; if (!c || !slowMuffle) return; const t = c.currentTime;
+  slowMuffle.frequency.setTargetAtTime(20000 * Math.pow(SLOW_SOUND.muffle / 20000, k), t, 0.04);
+  for (const v of voices) v.src.playbackRate.setTargetAtTime(v.rate * (1 - SLOW_SOUND.pitch * k), t, 0.04);
 }
 /** Stops what is sounding of this name. */
 export function stop(name: string, at = ctx?.currentTime ?? 0) { for (const v of [...voices]) if (v.name === name) drop(v, at); }

@@ -9,11 +9,12 @@ import { ARENA } from "./arena.ts";
 import { AFFLICT, FX, HURT, IMPACT, INSPECT, KNOCK, SIGNAL, SOLIDS, afflict, hurt } from "./fx.ts";
 import { CUT_SPHERES, CUT_TEARS, GLASS_WARP, SLICES, SWORD_SLICES, WARP } from "../picture.ts";
 import { GAIT, STUDIO, hands } from "./hands.ts";
-import { dashWhoosh, footstep, landing, setPaused } from "./sound.ts";
+import { dashWhoosh, footstep, landing, setPaused, slowMotion } from "./sound.ts";
 import { lightning } from "./lightning.ts";
 import { ghosts } from "./ghosts.ts";
 import { rainSpear } from "./rainspear.ts";
 import { hud } from "./hud.ts";
+import { style } from "./style.ts";
 import { sakuraCards } from "./cards.ts";
 import { sword } from "./sword.ts";
 import { brutes } from "./brutes.ts";
@@ -63,7 +64,7 @@ const { camera, net, city } = town, canvas = town.renderer.domElement, looks = t
 /* The Shutter Hulk, the tank. */ tanks(town).then(s => { systems.push(s); if (studio) (globalThis as any).NEON_TANKS.clear(); }, e => console.warn("no tanks:", e));
 /* Sakura Cards, the third spell. */ sakuraCards(town).then(s => systems.push(s), e => console.warn("no sakura cards:", e));
 /* Spirit Blade, the fourth spell. */ sword(town).then(s => systems.push(s), e => console.warn("no sword:", e));
-/* The heads-up display. */ hud(town).then(s => systems.push(s), e => console.warn("no hud:", e));
+/* The heads-up display, and the blade's style rank in it. */ hud(town).then(s => systems.push(s, style()), e => console.warn("no hud:", e));
 
 // The steps the frame rate may take, from sharpest to coarsest; a lower quality on patch begins further down.
 // Less detail first, which costs nothing to change; fewer pixels only after that, as a change of size stops the picture for most of a second.
@@ -251,7 +252,7 @@ town.renderer.setAnimationLoop((time: number) => {
   const pad = navigator.getGamepads?.().find(p => p?.mapping === "standard"), start = !!pad?.buttons[9]?.pressed;
   if (start && !startPressed && ready) pause(!game.paused); startPressed = start; if (game.paused && ready && pad?.buttons[0]?.pressed) pause(false);
   const live = ready && !game.paused ? dt : 0;
-  /* A hit stops the world (not the eye) for a moment; a spell that gathers slows it. */ slow += (Math.min(0.95, FX.slow) - slow) * (1 - Math.exp(-live * 20)); const world = (FX.stop > 0 ? live * 0.07 : live) * (1 - slow); FX.stop = Math.max(0, FX.stop - live);
+  /* A hit stops the world (not the eye) for a moment; a spell that gathers slows it. */ slow += (Math.min(0.95, FX.slow) - slow) * (1 - Math.exp(-live * 20)); const world = (FX.stop > 0 ? live * 0.07 : live) * (1 - slow); slowMotion(slow); FX.stop = Math.max(0, FX.stop - live);
   move(live); around(); wake(); if (wipe) { wipe = false; clearAll(); } stepLoop(live); for (const s of systems) s.update(s.live ? live : world, game); INSPECT.want = false; feel(live);
   // A dash's punch in the field of view, over what the hands have set, for this picture only.
   const fov = camera.fov, punch = DASH.fov * rush() - 6 * curse.slow /* slowed, the view narrows */ + (FX.recoil.age < 0.6 ? (2 + 6 * FX.recoil.power) * (1 - Math.exp(-FX.recoil.age * 60)) * Math.exp(-FX.recoil.age * 10) : 0) + (FX.punch.age < 0.4 ? FX.punch.fov * (1 - Math.exp(-FX.punch.age * 80)) * Math.exp(-FX.punch.age * 13) * 1.4 : 0); FX.punch.age += live; if (Math.abs(punch) > 0.01) { camera.fov = fov + punch; camera.updateProjectionMatrix(); }

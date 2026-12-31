@@ -656,7 +656,11 @@ export async function tanks(town: Town): Promise<System> {
 
   const untarget = () => { const i = TARGETS.indexOf(target); if (i >= 0) TARGETS.splice(i, 1); target.alive = false; };
   const hideWarnings = () => { strip.visible = false; warnAt.value = 0; dropCrack(warnCrack); unmark(); };
-  function spawn(x: number, z: number) {
+  /** A training Hulk (F2): it stands where it came, never attacks and never falls: its health stays full, and its plates
+   *  grow back a few seconds after the last is knocked off. */
+  let still = false, stillAgain = false, regrowAt = 0; const stillAt = new THREE.Vector2();
+  function spawn(x: number, z: number, standStill = false) {
+    still = standStill; stillAgain = false; regrowAt = 0; if (still) stillAt.set(x, z);
     restore(); busy = true; hp = T.hp; chain = 0; rock = rockV = sway = swayV = slide = 0; speed = walk = stride = 0;
     at.set(x, floorAt(x, z), z); yaw = Math.atan2(camera.position.x - x, camera.position.z - z); now_.set(STAND); become("appear"); nextSlam = clock + 3; nextCharge = clock + 4; lastShot = -9;
     root.visible = true; for (const l of lamps) l.visible = true;
@@ -669,6 +673,7 @@ export async function tanks(town: Town): Promise<System> {
 
   function die() {
     become("dying"); untarget(); hideWarnings(); tally.kills++; hp = 0; sound("break", target.at); nextAt = clock + rand(0.85, 1.3) * T.again;
+    if (still) { stillAgain = true; nextAt = clock + 3; }
     FX.stop = Math.max(FX.stop, 0.16); FX.busy = Math.max(FX.busy, 3);
   }
   /** The core bursts: everything it held together goes flying. */
@@ -766,6 +771,7 @@ export async function tanks(town: Town): Promise<System> {
       }
     }
     hp -= damage;
+    if (still) { hp = T.hp; if (!regrowAt && platesLeft() === 0) regrowAt = clock + 4; }
     if (hp <= 0.001) { die(); return; }
     if (how === "melee" && chain >= 3) breakGuard(where);
   }
@@ -920,6 +926,9 @@ export async function tanks(town: Town): Promise<System> {
       ease(STAND, 6, dt);
       if (Math.random() < dt * 50) { a.set(at.x + rand(-1.5, 1.5), at.y + rand(0, 2.6), at.z + rand(-1.5, 1.5)); spray(a, 3, 0.1, 2, 0.5, true); }
       if (k >= 1) { for (const p of pieces) { p.mesh.position.copy(p.at); p.mesh.quaternion.copy(p.turn); p.look.crack = 0; } become("walk"); hit(eye, at, 0.3, 0); quake(eye, at, 0.35, 10); }
+    } else if (state === "walk" && still) { ease(STAND, 5, dt);
+      /* Knocked back by blows, it walks back to its spot, but never into the player. */ if (slide < 0.05 && Math.hypot(camera.position.x - at.x, camera.position.z - at.z) > 3.2 && Math.hypot(camera.position.x - stillAt.x, camera.position.z - stillAt.y) > 3.2) { const k = 1 - Math.exp(-dt * 1.2), x = at.x + (stillAt.x - at.x) * k, z = at.z + (stillAt.y - at.z) * k; if (open(x, z, 0.7)) { at.x = x; at.z = z; } }
+      if (regrowAt && clock >= regrowAt) { regrowAt = 0; restore(); flash.value = Math.max(flash.value, 0.6); for (let i = 0; i < 6; i++) { a.set(at.x + rand(-1.2, 1.2), at.y + rand(0.5, 2.6), at.z + rand(-1.2, 1.2)); spray(a, 4, 0.1, 2, 0.5, true); } }
     } else if (state === "walk") {
       ease(STAND, 5, dt);
       // Just come into reach: it does not strike at once.
@@ -992,12 +1001,13 @@ export async function tanks(town: Town): Promise<System> {
     for (const x of blowCracks) dropCrack(x);
     dropGouges(); dropGhosts();
   };
-  const clear = () => { remove(); sweep(); want = 0; };
+  const clear = () => { remove(); sweep(); want = 0; still = stillAgain = false; };
   (globalThis as any).NEON_TANKS = {
     list: () => busy ? [{ state, hp, plates: platesLeft(), chain, at: at.toArray(), yaw }] : [], spawn, clear, resume: () => { want = 1; nextAt = clock + TANK.first; }, tally, TANK,
     /** For testing: begins an attack now, or takes a blow. */
     slamNow: () => { if (busy && state !== "dying") slamBegin(); }, chargeNow: () => { if (busy && state !== "dying") { dirC.set(camera.position.x - at.x, 0, camera.position.z - at.z).normalize(); chargeBegin(); } },
     hit: (how: "melee" | "shot" | "blast", power = 0.25) => { if (busy) struck(power, target.at.clone(), camera.position.clone(), how); },
+    /** A training Hulk `far` metres ahead, that stands still and never attacks. */ dummy: (far = 6) => { if (busy) remove(); camera.getWorldDirection(a); a.y = 0; a.normalize(); spawn(camera.position.x + a.x * far, camera.position.z + a.z * far, true); },
     /** For testing: no attacks of its own for `seconds`. */ hold: (seconds: number) => { nextSlam = nextCharge = clock + seconds; },
   };
 
@@ -1024,7 +1034,8 @@ export async function tanks(town: Town): Promise<System> {
       if (dt <= 0) return;
       clock += dt;
       flash.value = Math.max(0, flash.value - dt * 7);
-      if (!busy && want > 0 && clock >= nextAt) { const s = spot(); if (s) spawn(s[0], s[1]); else nextAt = clock + 3; }
+      if (!busy && stillAgain && clock >= nextAt) spawn(stillAt.x, stillAt.y, true);
+      else if (!busy && want > 0 && clock >= nextAt) { const s = spot(); if (s) spawn(s[0], s[1]); else nextAt = clock + 3; }
       if (busy) update1(dt);
       updatePieces(dt); updateWaves(dt); updateCracks(dt); updateBits(dt); updateTrails(dt); updateSparks(dt);
     },

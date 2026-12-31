@@ -10,9 +10,10 @@ import { abs, atan, attribute, dot, exp, float, floor, fract, mix, normalView, n
 import type { Town } from "../town.ts";
 import { CUT_SPHERES, CUT_TEARS, GLASS_WARP, SWORD_SLICES, WARP } from "../picture.ts";
 import { rand } from "./effects.ts";
-import { FX, INSPECT, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
+import { FX, INSPECT, SOLIDS, SPELL, TARGETS, hit, impact, inWall, type Target } from "./fx.ts";
 import type { Game, System } from "./game.ts";
 import { PREVIEW, TINT, type Fingers } from "./hands.ts";
+import { styled, weight } from "./style.ts";
 import { swordClank, swordGlass, swordHit, swordHum, swordSwish, ready as chime, play } from "./sound.ts";
 
 type N = any;
@@ -52,7 +53,7 @@ export const SWORD_TIMING = { windup: 0.15, beat: 0.1, swing: 0.065, follow: 0.2
 /** Which cut of the three (0 to 2) is landing, for whoever it lands on. */
 export const SWORD_HIT = { index: 0 };
 /** The weight of a cut: the world's stop on a hit (s), the eye's nudge (degrees), the smear's width and the warped air. */
-export const SWORD_FEEL = { hitStop: 0.07, nudge: 2.6, smear: 1, warp: 1, /** How long the air a cut warped stays warped (s), well after its smear is gone. */ air: 0.6 };
+export const SWORD_FEEL = { hitStop: 0.07, /** The third cut of the combo holds it this many times as long. */ finisher: 1.8, /** A cut that fells what it hits holds the world at least this long (s). */ killStop: 0.16, /** A charged wave that lands, or a cut that kills, slows the world: for this long at full charge (s), this deep (0 to 1). */ slowmo: 0.7, slowmoDepth: 0.8, /** A kill with a cut slows it this long (s). */ killSlow: 0.3, nudge: 2.6, smear: 1, warp: 1, /** How long the air a cut warped stays warped (s), well after its smear is gone. */ air: 0.6 };
 /** The world cut of a full release: how many cuts to each enemy (4 to 7), how many enemies (to 4), how wide the burst of
  *  cuts is and how far ahead one can be caught (m), the seconds between cuts and after the last before the picture breaks,
  *  how much the space is bent, how far the shards part, seconds they hang, the whole's strength, and how long the scar the
@@ -358,13 +359,17 @@ function wave(shape: THREE.BufferGeometry) {
   const flame: N = sin(u.x.mul(47).add(u.y.mul(8)).sub(t.mul(31))).mul(sin(u.x.mul(23).sub(t.mul(17)).sub(u.y.mul(13)))).mul(0.5).add(0.5);
   m.colorNode = deep.mul(2.5).add(glow.mul(pow(u.y, 1.6).mul(3.5).add(flame.mul(1.6)))).add(hot.mul(pow(u.y, 6).mul(7)));
   m.opacityNode = pow(u.y, 0.75).add(flame.mul(0.35).mul(u.y)).mul(pow(ends, 0.45)).mul(fade).clamp(0, 1);
-  return { mesh: still_(new THREE.Mesh(shape, m), 1002), fade, on: false, gone: 0, power: 0, width: 1, pos: v3(), dir: v3(0, 0, -1), struck: new Set<Target>(), broke: 0, walled: false };
+  return { mesh: still_(new THREE.Mesh(shape, m), 1002), fade, on: false, gone: 0, power: 0, width: 1, pos: v3(), dir: v3(0, 0, -1), struck: new Set<Target>(), broke: 0, walled: false, roll: 0 };
 }
-/** A ring of sparks where a cut lands. */
+/** Where a cut lands: a stroke of light along the cut, a thin lens sharp at both ends (white-hot in its middle line), facing
+ *  the eye and rolled the way the cut went on the screen. It shoots out to its length and thins as it goes. */
 function ring() {
-  const fade = uniform(0), m = basic(true), u: N = uv(), teeth: N = pow(sin(u.x.mul(Math.PI * 34)).mul(0.5).add(0.5), 3);
-  m.colorNode = glow.mul(3).add(hot.mul(teeth.mul(2.5))); m.opacityNode = fade.mul(teeth.mul(0.6).add(0.4));
-  return { mesh: still_(new THREE.Mesh(new THREE.RingGeometry(0.78, 1, 56, 1), m), 1003), fade, age: 9, at: v3() };
+  const fade = uniform(0), m = basic(true), u: N = uv();
+  const across: N = abs(u.y.mul(2).sub(1)), width: N = pow(sin(u.x.mul(Math.PI)).clamp(0, 1), 1.6), edge: N = across.div(width.max(0.001));
+  const core: N = smoothstep(0.3, 0.0, edge), halo: N = smoothstep(1, 0.15, edge);
+  m.colorNode = glow.mul(halo.mul(2.6)).add(hot.mul(core.mul(7)));
+  m.opacityNode = core.add(halo.mul(0.5)).mul(fade).clamp(0, 1);
+  return { mesh: still_(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m), 1003), fade, age: 9, at: v3(), roll: 0, len: 2, thick: 0.2, life: 0.22 };
 }
 
 /** One cut of the full release, out in the world: a long thin blade of light drawn from one end to the other (uv.y 0 to 1
@@ -476,7 +481,7 @@ export async function sword(town: Town): Promise<System> {
   const pommel = still_(new THREE.Mesh(new THREE.CylinderGeometry(0.0165, 0.0135, 0.018, 20).translate(0, -0.262, 0), fitting), 997);
   const parts = [handle, blade, guard, ringOf, habaki, pommel];
   const flames = motes(150, 1000, false), embers = motes(420, 1001, true), bits = motes(240, 1001, true, true);
-  const trails = [trail(), trail(), trail()], rings = [ring(), ring(), ring(), ring()];
+  const trails = [trail(), trail(), trail()], rings = Array.from({ length: 14 }, ring);
   const shape = waveShape(), waves = [0, 1, 2, 3].map(() => wave(shape));
   const looks = Array.from({ length: BURSTS * EACH }, slashMaterial), slashes = Array.from({ length: BURSTS * EACH }, (_, i) => slash(looks[i])), scars = Array.from({ length: 4 }, scar), fields = Array.from({ length: BURSTS }, field);
   let nextScar = 0;
@@ -487,7 +492,9 @@ export async function sword(town: Town): Promise<System> {
   scene.add(embers.mesh, bits.mesh);
   const light = new THREE.PointLight(0xff8a20, 0, 16, 2); light.castShadow = false; scene.add(light);
 
+  const lineOf = v3(), rollQ = new THREE.Quaternion(), zAxis = v3(0, 0, 1);
   const eye = camera.position, a = v3(), b = v3(), c = v3(), dir = v3(), q = new THREE.Quaternion(), camQ = new THREE.Quaternion(), S = v3(), P = v3(), f = frame(), held = frame();
+  /** Seconds (real) of slow motion left after a charged hit or a kill. */ let slowmo = 0;
   let nextTrail = 0, nextRing = 0, flash = 0, flameClock = 0, emberClock = 0, full = false, tint = 0, before = performance.now();
   /** The world cut under way: seconds since the release (-1: none), the bursts (their middles), the cuts in each, and
    *  what has happened of it. */
@@ -495,10 +502,20 @@ export async function sword(town: Town): Promise<System> {
 
   const park = (m: THREE.Mesh) => { m.matrix.makeScale(1e-4, 1e-4, 1e-4); m.matrixWorldNeedsUpdate = true; };
   /** Sparks where it lands. */
-  function sparks(at: THREE.Vector3, n: number, speed: number) {
-    for (let i = 0; i < n; i++) { a.set(rand(-1, 1), rand(-0.7, 1), rand(-1, 1)).normalize().multiplyScalar(speed * rand(0.3, 1)); const s = rand(0.012, 0.05); embers.put(at.x, at.y, at.z, a.x, a.y + 1, a.z, rand(0.18, 0.55), s, s, 8); }
+  function sparks(at: THREE.Vector3, n: number, speed: number, along?: THREE.Vector3) {
+    for (let i = 0; i < n; i++) { if (along && i % 4) a.copy(along).multiplyScalar(rand(0.55, 1.5) * (i % 2 ? 1 : -0.35)).add(c.set(rand(-1, 1), rand(-0.5, 1), rand(-1, 1)).multiplyScalar(0.28)).normalize().multiplyScalar(speed * rand(0.6, 1.5)); else a.set(rand(-1, 1), rand(-0.7, 1), rand(-1, 1)).normalize().multiplyScalar(speed * rand(0.3, 1)); const s = rand(0.012, 0.05); embers.put(at.x, at.y, at.z, a.x, a.y + 1, a.z, rand(0.18, 0.55), s, s, 8); }
   }
-  function burstRing(at: THREE.Vector3) { const r = rings[nextRing]; nextRing = (nextRing + 1) % rings.length; r.age = 0; r.at.copy(at); }
+  function stroke(at: THREE.Vector3, roll: number, len: number, thick: number, life: number) { const r = rings[nextRing]; nextRing = (nextRing + 1) % rings.length; Object.assign(r, { age: 0, roll, len, thick, life }); r.at.copy(at); }
+  /** A hit's mark at `at`: a long stroke the way the cut went (`roll`, radians on the screen; left out, any way), a short one
+   *  across it, and, `big`, a third that crosses it; and the line in the world the cut went along, for sparks. */
+  function burstRing(at: THREE.Vector3, roll = rand(0, Math.PI), big = false) {
+    stroke(at, roll, big ? 3.4 : 2.3, big ? 0.3 : 0.2, big ? 0.3 : 0.22);
+    stroke(at, roll + Math.PI / 2 + rand(-0.4, 0.4), big ? 1.3 : 0.75, big ? 0.13 : 0.08, 0.15);
+    if (big) stroke(at, roll + rand(0.45, 0.8) * (Math.random() < 0.5 ? 1 : -1), 2.6, 0.12, 0.28);
+    camera.getWorldQuaternion(camQ); return lineOf.set(Math.cos(roll), Math.sin(roll), 0).applyQuaternion(camQ);
+  }
+  /** The way each cut goes on the screen (radians), from its start to its end. */
+  const cutRoll = (index: number) => { const K = SWORD_CUTS[index] ?? SWORD_CUTS[0]; return Math.atan2(K.to.at.y - K.from.at.y, K.to.at.x - K.from.at.x); };
 
   events.swing = index => {
     swordSwish(index);
@@ -526,13 +543,17 @@ export async function sword(town: Town): Promise<System> {
       if (!t.alive) continue; const dx = t.at.x - eye.x, dz = t.at.z - eye.z, d = Math.hypot(dx, dz);
       if (d - t.reach * 0.5 > 3 || Math.abs(t.at.y - eye.y) > 2.2 || (d > 0.6 && (dx * fx + dz * fz) / d < 0.5)) continue;
       const at = t.at.clone(); at.x -= dx / (d || 1) * 0.35; at.z -= dz / (d || 1) * 0.35; at.y += rand(-0.2, 0.3);
-      t.struck(0.25, at, eye.clone(), "melee"); if (!t.alive) killed = true; sparks(at, 44, 6.5); burstRing(at); struck = true; near = Math.min(near, d);
-      hit(eye, at, 0.5, SWORD_FEEL.hitStop, 10); flash = Math.max(flash, 70); light.position.copy(at);
+      t.struck(0.25, at, eye.clone(), "melee"); const fell = !t.alive; if (fell) killed = true; { const line = burstRing(at, cutRoll(index) + rand(-0.15, 0.15), index === 2 || !t.alive).clone(); sparks(at, 44, 6.5, line); } struck = true;
+      /* The lunge stops short of it: of its body, if it has one the player cannot walk into (the Hulk), else a step from its middle. */ let stopAt = 1.1; for (const o of SOLIDS) if (o.on && Math.hypot(o.at.x - t.at.x, o.at.z - t.at.z) < 1.5) stopAt = Math.max(stopAt, o.radius + 0.5);
+      near = Math.min(near, d - stopAt);
+      /* The hit holds the world: longer for the combo's last cut, for a kill, and the higher the style rank (style.ts). */
+      hit(eye, at, 0.5, SWORD_FEEL.hitStop * weight() * (index === 2 ? SWORD_FEEL.finisher : 1), 10); if (fell) { FX.stop = Math.max(FX.stop, SWORD_FEEL.killStop * weight()); slowmo = Math.max(slowmo, SWORD_FEEL.killSlow); }
+      styled(index === 2 ? "finisher" : "cut", 1, fell); flash = Math.max(flash, 70); light.position.copy(at);
     }
     // And what of the street is within its reach.
     a.copy(eye).addScaledVector(dir, 3.2); if (FX.boardLine?.(eye.clone(), a.clone(), 0.5) && !struck) swordClank();
     a.copy(eye).addScaledVector(dir, 2); FX.breakAt?.(a.clone(), 0.8, 0.2);
-    if (struck) { swordHit(); FX.lunge = Math.max(0, Math.min(SWORD_TIMING.lunge, near - 1.1)); uFlash.value = 0.5; if (index === 2 || killed) impact(2, undefined, 0.8); }
+    if (struck) { swordHit(); FX.lunge = Math.max(0, Math.min(SWORD_TIMING.lunge, near)); uFlash.value = 0.5; if (index === 2 || killed) impact(2, undefined, 0.8); }
   };
   events.ready = () => { if (!SWORD.preview) document.querySelector("#hud .h-slot:nth-child(4)")?.animate([{ filter: "brightness(2.6)", transform: "scale(1.09)" }, { filter: "brightness(1)", transform: "none" }], { duration: 220, easing: "ease-out" }); };
 
@@ -540,7 +561,7 @@ export async function sword(town: Town): Promise<System> {
   function launch(power: number, roll: number, width: number) {
     const w = waves.find(x => !x.on) ?? waves[0]; camera.getWorldDirection(w.dir);
     camera.getWorldQuaternion(q); w.mesh.quaternion.copy(q).multiply(camQ.setFromAxisAngle(a.set(0, 0, 1), roll));
-    w.pos.copy(eye).addScaledVector(w.dir, 1.4).y -= 0.2; w.on = true; w.gone = 0; w.power = power; w.width = width; w.struck.clear(); w.broke = 0; w.walled = false;
+    w.pos.copy(eye).addScaledVector(w.dir, 1.4).y -= 0.2; w.on = true; w.gone = 0; w.power = power; w.width = width; w.struck.clear(); w.broke = 0; w.walled = false; w.roll = roll;
   }
   events.release = power => {
     const whole = power >= 0.99;
@@ -673,7 +694,7 @@ export async function sword(town: Town): Promise<System> {
         if (!k.alive) continue; b.subVectors(k.at, s.from); const on = Math.min(long, Math.max(0, b.dot(way))); b.addScaledVector(way, -on);
         if (b.length() > 0.6 + k.reach * 0.5) continue;
         const at = v3().copy(s.from).addScaledVector(way, on);
-        sparks(at, 14, 6); k.bind?.(1.2, eye); k.struck(0.3, at, eye.clone(), "blast"); hit(eye, at, 0.18, 0.02, 25);
+        sparks(at, 14, 6); k.bind?.(1.2, eye); k.struck(0.3, at, eye.clone(), "blast"); hit(eye, at, 0.18, 0.02, 25); styled("burst", 1, !k.alive);
       }
     }
   }
@@ -730,7 +751,7 @@ export async function sword(town: Town): Promise<System> {
       glass.fell = true; let any = false;
       for (const k of TARGETS.slice()) {
         if (!k.alive || !glass.at.some((at, i) => i < glass.bursts && at.distanceTo(k.at) < G.size / 2 + k.reach * 0.5)) continue;
-        const at = k.at.clone(); sparks(at, 40, 7); burstRing(at); any = true; k.struck(1, at, eye.clone(), "blast"); hit(eye, at, 0.5, 0.06, 30);
+        const at = k.at.clone(); sparks(at, 40, 7, burstRing(at, undefined, true).clone()); any = true; k.struck(1, at, eye.clone(), "blast"); hit(eye, at, 0.5, 0.06, 30); styled("finisher", 1, !k.alive);
       }
       if (any) impact(4, undefined, 1);
       swordClank();
@@ -739,7 +760,7 @@ export async function sword(town: Town): Promise<System> {
   }
 
   FX.casts.push(power => { if (SPELL.current !== ME) return; if (power < 0.25) cut(); else release(power); });
-  /* For testing. */ (globalThis as any).NEON_SWORD = { SWORD, fields, READY: SWORD_READY, IDLE: SWORD_IDLE, waves, glass: shatter, cut, release, GLASS: SWORD_GLASS, FEEL: SWORD_FEEL, TIMING: SWORD_TIMING,
+  /* For testing. */ (globalThis as any).NEON_SWORD = { mark: (x: number, y: number, z: number, roll?: number, big = false) => burstRing(v3(x, y, z), roll, big), SWORD, fields, READY: SWORD_READY, IDLE: SWORD_IDLE, waves, glass: shatter, cut, release, GLASS: SWORD_GLASS, FEEL: SWORD_FEEL, TIMING: SWORD_TIMING,
     state: () => ({ act: act && { index: act.index, t: act.t, queued: act.queued }, combo, glass: glass.t, bursts: glass.t < 0 ? [] : glass.at.slice(0, glass.bursts).map(v => v.toArray().map(x => +x.toFixed(1))), targets: TARGETS.map(k => k.at.toArray().map(x => +x.toFixed(1))), idle: idleClock }),
     /** Holds the cut `index` (0 to 2, 3 the release) at `t` seconds of it, with its smear; false to let go. */
     freeze: (index: number | false, t = 0) => { if (index === false) { SWORD.frozen = false; act = undefined; for (const x of trails) x.age = 9; return; } act = start(index, 1); act.hit = true; act.t = t; SWORD.frozen = true; for (const x of trails) x.age = 9; if (t >= swingStart(index)) { events.swing(index); trails[(nextTrail + trails.length - 1) % trails.length].age = Math.min(t, swingEnd(index) + 0.02) - swingStart(index); } },
@@ -821,6 +842,7 @@ export async function sword(town: Town): Promise<System> {
     update(dt: number, g: Game) {
       const now = performance.now(), passed = Math.min(0.05, (now - before) / 1000) * FX.speed; before = now;
       const real = g.paused && !PREVIEW.state ? 0 : passed, mine = SPELL.current === ME; if (!mine) SWORD.shown = 0;
+      /* The slow motion of a charged hit (the world cut's own, when it runs, wins). */ if (slowmo > 0 && real > 0) { slowmo = Math.max(0, slowmo - real); if (!glass.slowing) FX.slow = slowmo > 0 ? SWORD_FEEL.slowmoDepth * Math.min(1, slowmo / 0.15) : 0; }
       // Taken up: the blade is heard leaving its sheath of light.
       if (mine && !taken && !g.paused) play("blade-draw", { gain: 0.45 }); taken = mine; const shown = SWORD.shown;
       camera.updateMatrixWorld(); palette(SWORD_GRIP.hue); light.color.copy(GLOW);
@@ -864,9 +886,11 @@ export async function sword(town: Town): Promise<System> {
       }
       camera.getWorldQuaternion(camQ);
       for (const r of rings) {
-        r.age += real * (FX.stop > 0 ? 0.35 : 1); const k = r.age / 0.24;
+        r.age += real * (FX.stop > 0 ? 0.15 : 1); const k = r.age / r.life;
         if (k >= 1) { r.mesh.scale.setScalar(1e-4); r.fade.value = 0; continue; }
-        r.mesh.position.copy(r.at); r.mesh.quaternion.copy(camQ); r.mesh.scale.setScalar(0.08 + 0.75 * (1 - (1 - k) ** 3)); r.fade.value = (1 - k) ** 1.4;
+        const out_ = 1 - (1 - Math.min(1, k * 2.2)) ** 4;
+        r.mesh.position.copy(r.at); r.mesh.quaternion.copy(camQ).multiply(rollQ.setFromAxisAngle(zAxis, r.roll));
+        r.mesh.scale.set(r.len * (0.2 + 0.8 * out_), r.thick * (1 - 0.8 * k), 1); r.fade.value = (1 - k) ** 1.3;
       }
 
       // Waves in flight, on the world's time.
@@ -878,7 +902,7 @@ export async function sword(town: Town): Promise<System> {
         if (dt > 0) for (const t of TARGETS.slice()) {
           if (!t.alive || w.struck.has(t)) continue; a.subVectors(t.at, from); const along = a.dot(w.dir); if (along < -0.8 || along > step_ + 0.8) continue;
           a.addScaledVector(w.dir, -along); if (a.length() > half + t.reach) continue;
-          w.struck.add(t); const at = t.at.clone(); t.struck(w.power, at, eye.clone(), "blast"); sparks(at, 30 + Math.round(30 * w.power), 7); burstRing(at); swordClank();
+          w.struck.add(t); const at = t.at.clone(); t.struck(w.power, at, eye.clone(), "blast"); styled("wave", w.power, !t.alive); if (w.power >= 0.4) slowmo = Math.max(slowmo, SWORD_FEEL.slowmo * w.power); { const line = burstRing(at, w.roll, !t.alive || w.power >= 0.99).clone(); sparks(at, 30 + Math.round(30 * w.power), 7, line); } swordClank();
           hit(eye, at, 0.35 + 0.35 * w.power, 0.03 + 0.04 * w.power, 25); flash = Math.max(flash, 160);
           if (w.power >= 0.99) { b.copy(at).project(camera); impact(3, new THREE.Vector2((b.x + 1) / 2, (1 - b.y) / 2)); }
         }
