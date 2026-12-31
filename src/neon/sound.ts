@@ -15,6 +15,8 @@ let musicDuck: GainNode | undefined, airDuck: GainNode | undefined;
 let slowMuffle: BiquadFilterNode | undefined, slowNow = 0;
 /** The zone (zoneSound()): how deep in it, the music's own dip for it, and the bus the heartbeat goes on (past the muffle). */
 let zoneNow = 0, musicZone: GainNode | undefined, heartBus: GainNode | undefined;
+/** The music's own gentle dip for a near thunderclap. */
+let stormDuck: GainNode | undefined;
 const samples = new Map<string, Promise<AudioBuffer | undefined>>(), loaded = new Map<string, AudioBuffer>(), files = new Map<string, Promise<ArrayBuffer | undefined>>();
 
 /** The volumes, 0 to 1. The settings page hands over its own (it is not imported here: it would pull the whole game in
@@ -38,7 +40,7 @@ function audio(): AudioContext | undefined {
     out = ctx.createGain(); musicBus = ctx.createGain(); airBus = ctx.createGain(); musicBus.connect(mixed);
     slowMuffle = ctx.createBiquadFilter(); slowMuffle.type = "lowpass"; slowMuffle.frequency.value = 20000; slowMuffle.Q.value = 0.9; out.connect(slowMuffle).connect(mixed);
     musicZone = ctx.createGain(); musicZone.connect(musicBus); heartBus = ctx.createGain(); heartBus.connect(mixed);
-    musicDuck = ctx.createGain(); musicDuck.connect(musicZone); airDuck = ctx.createGain(); airBus.connect(airDuck).connect(slowMuffle);
+    stormDuck = ctx.createGain(); stormDuck.connect(musicZone); musicDuck = ctx.createGain(); musicDuck.connect(stormDuck); airDuck = ctx.createGain(); airBus.connect(airDuck).connect(slowMuffle);
     master.gain.value = SETTINGS.master; out.gain.value = SETTINGS.effects; musicBus.gain.value = SETTINGS.music; airBus.gain.value = SETTINGS.ambience;
     noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = noise.getChannelData(0); let brown = 0;
     for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; brown = (brown + 0.02 * w) / 1.02; d[i] = i % 2 ? w : brown * 3.5; }
@@ -272,6 +274,30 @@ export function boardShatter(distance: number, big: number): boolean {
   void boom(distance + 12, ok ? 0.5 : 1); return ok;
 }
 
+// --- Weather: thunder ---
+/** Weather lightning (storm.ts) brings its own thunder: then none comes by itself. */
+let stormy = false;
+export function ownThunder(on: boolean) { stormy = on; }
+let clapped = -99;
+/** A strike's thunder, as it arrives: `near` 0 (a far rumble) to 1 (a crack first), `volume` times. One at a time, not again within 5 s, and lower in a hard fight. */
+export function thunderClap(near: number, volume: number) {
+  const c = audio(); if (!c || !airBus || !noise || volume <= 0) return; const t = c.currentTime; if (t - clapped < 5) return; clapped = t;
+  const to = airBus, k = volume * (HURT.amount > 0.05 || ducked > t ? 0.6 : 1);
+  /** Noise through a falling filter, on the air's bus. */
+  const roll = (type: BiquadFilterType, from: number, end: number, peak: number, attack: number, long: number) => {
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = noise!; s.loop = true; f.type = type; f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(end, t + long);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + long); s.connect(f).connect(g).connect(to); s.start(t, Math.random()); s.stop(t + long + 0.05);
+  };
+  if (!play(`thunder-${1 + Math.floor(Math.random() * 3)}`, { gain: (0.24 + 0.24 * near) * k, air: true, solo: true, rate: 0.75 + 0.2 * near })) roll("lowpass", 420, 90, (0.3 + 0.3 * near) * k, 0.12, 2.6);
+  // The weight under it.
+  const o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(58, t); o.frequency.exponentialRampToValueAtTime(28, t + 1.6);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime((0.08 + 0.14 * near) * k, t + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.7); o.connect(g).connect(to); o.start(t); o.stop(t + 1.75);
+  if (near > 0.6) {
+    roll("bandpass", 3200, 600, 0.45 * near * k, 0.006, 0.4);
+    if (stormDuck) { stormDuck.gain.setTargetAtTime(0.7, t, 0.08); stormDuck.gain.setTargetAtTime(1, t + 1, 0.5); }
+  }
+}
+
 // --- The air and the music ---
 const AMBIENCE = [["rain-loop", 0.42], ["rain-awning-loop", 0.16], ["city-hum-loop", 0.3], ["neon-buzz-loop", 0.045]] as const;
 /** Thunder far off: now and then (s between, and up to so much more), never over a hard fight. */
@@ -332,7 +358,7 @@ function tick() {
   track(c, "calm", SOUND.music === "calm"); track(c, "combat", SOUND.music === "combat"); track(c, "menu", SOUND.music === "menu");
   // Thunder far off, only when no hard fight is on: nobody close, nothing just hit, no blast just gone off.
   if (!thunderAt) thunderAt = now + 8;
-  if (!paused && now >= thunderAt) {
+  if (!paused && !stormy && now >= thunderAt) {
     const hard = HURT.amount > 0.05 || c.currentTime < ducked + 3 || TARGETS.some(t => t.alive && t.at.distanceTo(eye) < MUSIC.near);
     if (hard) thunderAt = now + 5; else { next("thunder", 3, { gain: THUNDER.gain, air: true }); thunderAt = now + THUNDER.every + Math.random() * THUNDER.more; }
   }

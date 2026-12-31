@@ -91,6 +91,8 @@ export class Sky {
       // Light scattered more than once is paler than what is computed here, and there is more of it. Under cloud there is little colour left.
       const grey: N = dot(seen, vec3(0.3, 0.59, 0.11)); seen.assign(mix(seen, vec3(grey), cover.mul(cover).mul(0.35).add((this as N).pale)).mul((this as N).more));
       seen.addAssign(glow.mul(exp(abs(y).mul(-7)).add(0.06)).add(vec3(0.0016, 0.0026, 0.0052).mul(night)));
+      // Weather lightning (neon/storm.ts): the clouds lit from within, most where it struck. Only what the eye sees: the picture that lights the scene stays as it is.
+      if (fine) { const toward: N = max(dot(d, world.flashFrom), 0); seen.addAssign((world.flashSky as N).mul(smoothstep(0.35, 0.75, shape).mul(0.7).add(0.3)).mul(toward.pow(6).add(toward.pow(40).mul(1.4)).add(0.45)).mul(smoothstep(0, 0.12, y).mul(0.75).add(0.25))); }
       // Under the horizon lies haze, and further down nothing but the ground: whoever looks through a joint between two stones sees no sky.
       const deep: N = smoothstep(0.085, 0.165, y.negate()); return min(seen.mul(mix(float(1), y.mul(1.6).add(1).mul(deep.mul(-0.97).add(1)), step(y, 0))), 60);
     })();

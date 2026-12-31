@@ -135,6 +135,7 @@ export const world = {
   /** 1 while the indicators of cars are lit. */ blink: uniform(0), /** The number of the frame, 0 to 63. */ grain: uniform(0),
   /** The shade that rays gather over many frames comes too late under vehicles that move. Of the nearest: middle and way, half its length and width, the height of its road, how much of it there is. */ rides: uniformArray(Array.from({ length: RIDES * 2 }, () => new THREE.Vector4()), "vec4"), riding: uniform(0, "int"),
   /** For what no ray lights: to the sun, its light, and that of the sky on level ground. */ toSun: uniform(new THREE.Vector3(0, 1, 0)), sunlight: uniform(new THREE.Color()), skylight: uniform(new THREE.Color()),
+  /** A strike of weather lightning (neon/storm.ts), black between them: its light on the city, what it brightens the sky by, and to it. */ flash: uniform(new THREE.Color(0, 0, 0)), flashSky: uniform(new THREE.Color(0, 0, 0)), flashFrom: uniform(new THREE.Vector3(0, 1, 0)),
 };
 
 /** Of a place: the ground's height there, and how bright the street lamps make it, 0 to 1. */
@@ -158,7 +159,7 @@ export const ROOFS = 24, LANE = 13;
 export const airTo = (P: N): N => Fn(() => {
   const way: N = P.sub(cameraPosition).toVar(), share: N = exp(length(way).mul(world.thick).negate()).oneMinus().toVar(), top: N = P.y.sub(ground(P).x), from: N = world.eye;
   const lit = (t: number): N => clamp((world.reach as N).div(max(float(ROOFS).sub(mix(from, top, t)), 0.1)), 0, 1), sunny: N = max(lit(1 / 6).add(lit(1 / 2)).add(lit(5 / 6)).div(3), max(smoothstep(0.35, 0.8, share), world.night));
-  return vec4(mix((world.skylight as N).mul(/* Of the sky a third is seen from down there. */ 0.2 / Math.PI), airlight(way), sunny), share);
+  return vec4(mix((world.skylight as N).mul(/* Of the sky a third is seen from down there. */ 0.2 / Math.PI), airlight(way), sunny).add((world.flash as N).mul(0.08)), share);
 })();
 
 /** A picture of how things are drawn: 1 a colour to each cluster of at most 64 triangles, 2 one to each triangle, 3 one to each size of the pieces that are streamed. Left of
@@ -560,6 +561,11 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
     if (showing.on) If((showing.now as N).add(showing.next).greaterThan(0), () => { const { tint: t, is } = shown(base, instanced ? float(0) : attribute("span", "float")); base.assign(t); glow.assign(select(is, t.mul(showing.light).mul(0.12), glow)); rough.assign(select(is, float(0.85), rough)); metal.assign(select(is, float(0), metal)); normal.assign(select(is, nw, normal)); });
     // The lamps that are no lights, from the bake (lampbake.ts): their light on what is here, as a light would leave it.
     if (can.baked && !lamps) { const gy: N = ground(positionWorld).x; glow.addAssign(bakedLight(positionWorld, normal, gy).mul(base).mul(metal.oneMinus()).mul(0.96 / Math.PI)); /* And their shine on what is wet. */ if (!instanced) glow.addAssign(bakedShine(positionWorld, normal, gy, rough)); }
+    // Weather lightning: cold light on what faces up and towards the strike, and its glancing shine on what is wet. Nothing between strikes.
+    If((world.flash as N).b.greaterThan(0), () => {
+      const facing: N = max(nw.y, 0).mul(0.45).add(max(dot(nw, world.flashFrom), 0).mul(0.4)).add(0.25), glance: N = max(dot(normalize(cameraPosition.sub(positionWorld)), normal), 0).oneMinus().pow(4);
+      glow.addAssign((world.flash as N).mul(base.mul(metal.oneMinus()).mul(facing).mul(ao).add(soaked.mul(up).mul(glance.mul(0.4).add(0.012)))));
+    });
     return Surface(vec4(base, ao), vec4(glow, rough), vec4(normal, metal));
   });
   // Read through one struct, so that the body runs once.

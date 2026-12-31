@@ -23,6 +23,7 @@ import { brutes } from "./brutes.ts";
 import { flyers } from "./flyers.ts";
 import { tanks } from "./tanks.ts";
 import { tune } from "./tune.ts";
+import { storm } from "./storm.ts";
 import { stepLoop } from "./studio.ts";
 import { rest, wake } from "./sleep.ts";
 import { AFTER_FRAME, CAPTURE, startCapture, stopCapture, still } from "./capture.ts";
@@ -63,6 +64,7 @@ loading(0.06, "STARTING THE RENDERER");
 const town = await Town.load({ ...options, studio }, what => { const [k, label] = STEPS[what] ?? [0.3, "LOADING"]; loading(k, label); });
 loading(0.42, "STREAMING THE CITY"); menuPages();
 const { camera, net, city } = town, canvas = town.renderer.domElement, looks = tune(town);
+/* Weather: lightning and its thunder. */ const weather = storm(town);
 /* The hands come a moment after the city; till then there are none. */ hands(town.scene).then(s => systems.unshift(s), e => console.warn("no hands:", e));
 /* Lightning Arc, the first spell. */ lightning(town).then(s => systems.push(s), e => console.warn("no lightning:", e));
 /* Rain Spear, the second spell. */ rainSpear(town).then(s => systems.push(s), e => console.warn("no rain spear:", e));
@@ -259,7 +261,7 @@ let drawnAt = 0;
 town.renderer.setAnimationLoop((time: number) => {
   /* A frame rate limit (Settings): frames come at the display's pace, and those too soon are let go by. Filming has its own clock. */
   /* Paused (which leaving the window also does): a few frames a second are enough, and the GPU is left to the rest of the PC. */
-  const idle = !CAPTURE.on && !studio && ready && game.paused;
+  const idle = !CAPTURE.on && !studio && ready && game.paused && !weather.busy;
   const cap: number = CAPTURE.on ? 0 : idle ? IDLE_FPS : CAPS[SETTINGS.cap]?.[1] ?? 0;
   if (cap && ready) { const every = 1000 / cap; if (time - drawnAt < every - 2) return; drawnAt = Math.max(drawnAt + every, time - every); }
   const now = performance.now(), took = now - last, dt = Math.min(0.1, Math.max(0, Number.isNaN(meant) ? 0 : time - meant) / 1000) * FX.speed; meant = time; last = now; f++;
@@ -273,6 +275,7 @@ town.renderer.setAnimationLoop((time: number) => {
   const fov = camera.fov, punch = DASH.fov * rush() - 6 * curse.slow /* slowed, the view narrows */ + (FX.recoil.age < 0.6 ? (2 + 6 * FX.recoil.power) * (1 - Math.exp(-FX.recoil.age * 60)) * Math.exp(-FX.recoil.age * 10) : 0) + (FX.punch.age < 0.4 ? FX.punch.fov * (1 - Math.exp(-FX.punch.age * 80)) * Math.exp(-FX.punch.age * 13) * 1.4 : 0); FX.punch.age += live; if (Math.abs(punch) > 0.01) { camera.fov = fov + punch; camera.updateProjectionMatrix(); }
   for (const f of FX.frame) f(); if (ready) rest(town.scene);
   const hide = FX.director; if (hide) for (const o of HELD) { o.userData.shown = o.visible; o.visible = false; }
+  weather.update(dt, !ready || studio || game.paused);
   screenLight.update(performance.now()); under.update(performance.now(), (town as any).clock?.night ?? 1); town.frame(dt, ready ? 2.5 : 30); for (const f of AFTER_FRAME.splice(0)) f(); if (hide) for (const o of HELD) o.visible = o.userData.shown; if (Math.abs(punch) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (!ready) { const st = city.stats, left = st.waiting + st.close * 4 + (town.there ? 0 : 1); streamPeak = Math.max(streamPeak, left, 1); loading(0.42 + 0.56 * (1 - left / streamPeak), st.close ? "STREAMING THE CITY" : "COMPILING SHADERS"); }
   if (!ready && f > 8 && (studio || town.there || now - opened > 90000)) {

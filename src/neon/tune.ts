@@ -3,6 +3,7 @@
 // The numbers are kept in localStorage, and "Copy" puts them on the clipboard to paste back as new defaults.
 import * as THREE from "three/webgpu";
 import { RAIN } from "../rain.ts";
+import { STORM } from "./storm.ts";
 import { SKY } from "../sky.ts";
 import { BLUR, GRADE, REFLECT } from "../picture.ts";
 import { world } from "../material.ts";
@@ -23,10 +24,11 @@ import type { Town } from "../town.ts";
 import { BAKED } from "../lampbake.ts";
 
 /** Our own night: darker than TokyoRT's photographic one, with rain that shows mostly where light catches it. */
-export const LOOK = { exposure: 0.73, neon: 2.2, boards: 0.35, cityGlow: 0.2, rainOpacity: 0.09, rainBright: 0.28, cyber: 0.45, blur: 0.35, hands: 3, handsApart: 1.17, handsReach: 0.81, handsSize: 0.87, reflect: 0.08, reflectBlur: 0.26, baked: 1 };
+export const LOOK = { exposure: 0.73, neon: 2.2, boards: 0.35, cityGlow: 0.2, rainOpacity: 0.09, rainBright: 0.28, cyber: 0.45, blur: 0.35, hands: 3, handsApart: 1.17, handsReach: 0.81, handsSize: 0.87, reflect: 0.08, reflectBlur: 0.26, baked: 1, storm: 1, stormMin: 15, stormMax: 40, stormFlash: 1, stormBolt: 1, thunder: 1 };
 type Key = keyof typeof LOOK;
 export const RANGES: Record<Key, [label: string, min: number, max: number, step: number]> = {
   baked: ["Baked lamp light (lamps far off)", 0, 3, 0.01],
+  storm: ["Strikes come by themselves (0 off, 1 on)", 0, 1, 1], stormMin: ["Seconds between strikes: least", 3, 120, 1], stormMax: ["Seconds between strikes: most", 3, 180, 1], stormFlash: ["Flash brightness", 0, 3, 0.05], stormBolt: ["Bolt brightness", 0, 3, 0.05], thunder: ["Thunder volume", 0, 2, 0.05],
   reflect: ["Reflection", 0, 1.5, 0.01], reflectBlur: ["Reflection blur", 0.02, 0.6, 0.01],
   exposure: ["Night exposure", 0.1, 1.2, 0.01], neon: ["Neon brightness (signs, screens, lamps)", 0.5, 5, 0.05], boards: ["Ad boards and sign faces", 0, 2, 0.01], cityGlow: ["Glow of the clouds", 0, 1.5, 0.01],
   rainOpacity: ["Rain: how much it shows", 0, 0.9, 0.01], rainBright: ["Rain: brightness", 0, 1.5, 0.01], cyber: ["Cyberpunk grade (teal shadows, magenta lights)", 0, 1, 0.01], blur: ["Motion blur", 0, 1, 0.01], hands: ["Brightness", 0, 10, 0.05], handsApart: ["Apart", 0.5, 1.6, 0.01], handsReach: ["How far forward", 0.6, 1.8, 0.01], handsSize: ["Size", 0.6, 1.6, 0.01],
@@ -34,6 +36,7 @@ export const RANGES: Record<Key, [label: string, min: number, max: number, step:
 const GROUPS: [title: string, keys: Key[]][] = [
   ["Night & light", ["exposure", "neon", "boards", "baked", "cityGlow", "cyber"]],
   ["Rain & wet ground", ["rainOpacity", "rainBright", "reflect", "reflectBlur"]],
+  ["Weather: lightning", ["storm", "stormMin", "stormMax", "stormFlash", "stormBolt", "thunder"]],
   ["Camera", ["blur"]],
   ["Hands", ["hands", "handsApart", "handsReach", "handsSize"]],
 ];
@@ -199,7 +202,7 @@ export function loadPoses() {
 
 export function tune(town: Town) {
   const look = { ...LOOK, ...(() => { try { return JSON.parse(localStorage.getItem(STORE) ?? "{}"); } catch { return {}; } })() } as typeof LOOK;
-  const apply = () => { REFLECT.strength.value = look.reflect; REFLECT.rough.value = look.reflectBlur; BAKED.strength.value = look.baked; town.exposure = look.exposure; (world.lamps as any).value = look.neon; (world.boards as any).value = look.boards; HANDS.bright.value = look.hands; HANDS.apart = look.handsApart; HANDS.reach = look.handsReach; HANDS.size.value = look.handsSize; SKY.cityGlow = look.cityGlow; RAIN.opacity.value = look.rainOpacity; RAIN.bright.value = look.rainBright; GRADE.amount.value = look.cyber; BLUR.amount.value = look.blur; localStorage.setItem(STORE, JSON.stringify(look)); };
+  const apply = () => { REFLECT.strength.value = look.reflect; REFLECT.rough.value = look.reflectBlur; BAKED.strength.value = look.baked; Object.assign(STORM, { on: look.storm, min: look.stormMin, max: look.stormMax, flash: look.stormFlash, bolt: look.stormBolt, thunder: look.thunder }); town.exposure = look.exposure; (world.lamps as any).value = look.neon; (world.boards as any).value = look.boards; HANDS.bright.value = look.hands; HANDS.apart = look.handsApart; HANDS.reach = look.handsReach; HANDS.size.value = look.handsSize; SKY.cityGlow = look.cityGlow; RAIN.opacity.value = look.rainOpacity; RAIN.bright.value = look.rainBright; GRADE.amount.value = look.cyber; BLUR.amount.value = look.blur; localStorage.setItem(STORE, JSON.stringify(look)); };
   apply();
   const poseDefaults = loadPoses();
   const savePose = () => { localStorage.setItem(POSE_STORE, savedJSON()); };
@@ -227,6 +230,7 @@ export function tune(town: Town) {
   GROUPS.forEach(([title, keys]) => {
     const box = section(title, "g:" + title);
     for (const k of keys) slider(box, RANGES[k][0], RANGES[k].slice(1) as Range, () => look[k], x => { look[k] = x; apply(); show(); });
+    /* The pause menu steps aside, so that it is seen. */ if (keys.includes("storm")) box.append(button("Strike now", () => { const menu = document.querySelector<HTMLElement>("#pause"); if (menu) { menu.style.visibility = "hidden"; setTimeout(() => { if (!PREVIEW.state) menu.style.visibility = ""; }, 6000); } (globalThis as any).NEON_STORM?.strike(); }));
   });
   // Holding the hands in one state while they are tuned: the pause menu steps aside so they can be seen.
   const holds: HTMLButtonElement[] = [], hold = (state: typeof PREVIEW.state, shown?: HTMLButtonElement) => { stopLoop(); PREVIEW.state = state; if (!state) SWORD.preview = ""; if (!state) { BOW_STATE.freeze = BOW_STATE.freezeLoose = -1; BOW_STATE.show = -1; CARD.scrub = -1; CARD.moment = -1; CARD.looping = false; SPEAR_IDLE.scrub = SPARK_IDLE.scrub = -1; } const menu = document.querySelector<HTMLElement>("#pause"); if (menu) menu.style.visibility = state ? "hidden" : ""; for (const b of holds) b.classList.toggle("on", shown ? b === shown : !state && b.dataset.state === ""); };
