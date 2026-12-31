@@ -285,11 +285,12 @@ export class Picture {
   /** Up, as the camera sees it: for what faces up. */ private readonly up = uniform(new THREE.Vector3(0, 1, 0)); private camera!: THREE.Camera;
   /** Draws the scene with a share of the window's pixels along each edge, where nothing else does that. What is put together over time still has all of them. */
   set share(s: number) { this.view.setResolutionScale(s); }
+  /** The exposure and white stay as they are (a flash of lightning, neon/storm.ts): it is not made up for, and leaves nothing behind. */ still = false;
   /** After a cut: nothing of the last picture is worth keeping. */
   reset() { this.meter.reset(); this.balance.reset(); this.resolve.reset(); }
   /** `light`: what falls on open ground. */
   render(dt: number, level: number, bias: number, night = 0, light?: THREE.Color) {
     if (light) { const grey = Math.max(1e-6, 0.2126 * light.r + 0.7152 * light.g + 0.0722 * light.b), /* A camera takes the colour of a day's light for white, and half of what the evening adds to it. */ to = (v: number) => { const e = Math.log(Math.max(1e-3, v / grey)), all = Math.max(-0.18, Math.min(0.18, e)); return Math.exp((all + (e - all) * 0.45) * (1 - night)); }; this.white.value.set(to(light.r), to(light.g), to(light.b)); }
-    this.up.value.set(0, 1, 0).transformDirection(this.camera.matrixWorldInverse); this.frame.value = (this.frame.value + 1) % 65536; this.level.value = level; this.day.value = 1 - night; this.bias.value = bias; this.meter.advance(dt); this.balance.advance(dt); this.pipeline.render();
+    this.up.value.set(0, 1, 0).transformDirection(this.camera.matrixWorldInverse); this.frame.value = (this.frame.value + 1) % 65536; this.level.value = level; this.day.value = 1 - night; this.bias.value = bias; this.meter.advance(this.still ? 0 : dt); this.balance.advance(this.still ? 0 : dt); this.pipeline.render();
   }
 }

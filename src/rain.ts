@@ -20,6 +20,6 @@ export function rain(net: Net): THREE.Mesh {
     seen.assign(float(0.0016).div(wide).mul(smoothstep(0.35, 1.4, d)).mul(smoothstep(BOX[0] * 0.5, BOX[0] * 0.3, d)).mul(step(float(i).div(COUNT), world.rain)).mul(dry.oneMinus())); night.assign(g0.y.mul(0.8).add(0.2));
     return (cameraProjectionMatrix as N).mul(cameraViewMatrix).mul(vec4(p.add(side.mul(positionGeometry.x).mul(wide)).sub(fall.mul(positionGeometry.y).mul(OPEN)), 1));
   })();
-  m.colorNode = world.skylight.mul(0.42).add(vec3(1, 0.9, 0.78).mul(world.night).mul(world.lamps).mul(night).mul(0.35)).mul(RAIN.bright as N); m.opacityNode = seen.mul(RAIN.opacity as N);
+  m.colorNode = world.skylight.mul(0.42).add(vec3(1, 0.9, 0.78).mul(world.night).mul(world.lamps).mul(night).mul(0.35)).add((world.flash as N).mul(0.5)).mul(RAIN.bright as N); m.opacityNode = seen.mul(RAIN.opacity as N);
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = mesh.matrixAutoUpdate = mesh.castShadow = mesh.receiveShadow = false; mesh.userData.threeRTComposite = true; mesh.userData.threeRTTraced = false; mesh.renderOrder = 9; mesh.visible = false; return mesh;
 }
