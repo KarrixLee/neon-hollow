@@ -112,6 +112,9 @@ export async function folkMaterial(base: string, size: number, people: readonly 
 }
 /** What the time of day and the weather change. */
 export const RIDES = 24;
+/** Under a railway on its viaduct no street lamp reaches: the lights fixed under the deck do. `map` (r: how far under it, g: the height of the deck’s
+ *  underside) covers the square `area.xy` to `area.xy + area.z` in x and z; `area.w` is how bright, `tint` their colour. Filled in by the game (neon/underpass.ts). */
+export const UNDER = { map: (() => { const t = new THREE.DataTexture(new Uint16Array(192 * 192 * 4), 192, 192, THREE.RGBAFormat, THREE.HalfFloatType); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; })(), area: uniform(new THREE.Vector4(0, 0, 1, 0)), tint: uniform(new THREE.Color(0.82, 0.9, 1)) };
 export const world = {
   /** 0 by day, 1 at night. */ night: uniform(0),
   /** 0 dry, 1 after rain. */ wet: uniform(0),
@@ -496,6 +499,13 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
       const off: N = length(cameraPosition.sub(positionWorld)).toVar(), from: N = max(smoothstep(70, 150, off), world.unlit).mul(/* From afar one sees less of the ground between the houses, and what one sees is the orange of many lamps. */ mix(float(1), float(0.14), smoothstep(150, 3000, off))).toVar(), here: N = ground(positionWorld).toVar(), high: N = positionWorld.y.sub(here.x), street: N = tex.equal(int(layer.asphalt)).or(tex.equal(int(layer.asphaltWorn))).or(tex.equal(int(layer.paverBlock))).or(tex.equal(int(layer.paverSlab))).or(tex.equal(int(layer.stonePave))).or(id.equal(int(MARKING))).or(id.equal(int(STREET))).and(nw.y.greaterThan(0.8));
       const lamps: N = (texture(layers.a, st.div(83)) as N).depth(int(layer.sheet)).grad(gx.div(83), gy.div(83)).a, warm: N = smoothstep(0.35, 0.65, vast), pools: N = smoothstep(0.25, 0.75, lamps).mul(0.3).add(0.12).mul(here.y.mul(1.25).add(0.12)), /* Lamps light the lowest storeys most, but the street and the houses across hand it on; and what no lamp reaches has the glow of all of the city. */ over: N = mix(float(0.026), float(0.017), smoothstep(0.3, 0.8, nw.y)).mul(dot(nw, vec3(0.62, 0.2, -0.45)).mul(0.5).add(0.85)), walls: N = exp(max(high.sub(3), 0).div(-26)).mul(here.y.mul(0.13).add(0.015)).mul(select(nw.y.greaterThan(0.8), smoothstep(5, 2, high), select(nw.y.lessThan(-0.5), float(0.35), float(1))));
       glow.addAssign(base.mul(metal.oneMinus()).mul(mix(mix(vec3(1, 0.93, 0.8), vec3(1, 0.74, 0.46), warm), vec3(1, 0.7, 0.42), smoothstep(400, 3000, off).mul(0.8)).mul(select(street, pools, walls)).mul((world.night as N).mul(world.night)).mul(can.baked ? bakedCover(positionWorld, off).oneMinus() : float(1)).add(vec3(0.86, 0.88, 1).mul(over).mul((world.night as N).pow(3)))).mul(world.lamps).mul(from));
+    });
+    // Under the viaduct: the street, the piers and the walls under the deck have the light of the tubes fixed to it; the deck itself the light
+    // the street gives back. Nothing at all where there is no viaduct, and none of it by day.
+    if (!leaves) If(UNDER.area.w.greaterThan(0).and(world.night.greaterThan(0.01)), () => {
+      const at: N = positionWorld.xz.sub(UNDER.area.xy).div(UNDER.area.z), inside: N = step(0, min(at.x, at.y)).mul(step(max(at.x, at.y), 1)), m: N = (texture(UNDER.map, at.clamp(0, 1)) as N).level(0);
+      const under: N = m.r.mul(inside).mul(smoothstep(m.g.add(0.7), m.g.sub(0.3), positionWorld.y)), facing: N = select(nw.y.greaterThan(0.6), float(1), select(nw.y.lessThan(-0.6), float(0.4), float(0.75)));
+      glow.addAssign(base.mul(metal.mul(-0.7).add(1)).mul(UNDER.tint).mul(under.mul(facing).mul(UNDER.area.w).mul(world.night).mul(world.lamps)));
     });
     // Nothing out of doors stays as white as paper: old paint, tiles and boards send back two thirds of the light, not nine tenths.
     if (!leaves) base.mulAssign(select(indoor, float(1), smoothstep(0.42, 0.95, dot(base, vec3(0.3, 0.59, 0.11))).mul(-0.33).add(1)));
