@@ -3,6 +3,8 @@
 import * as THREE from "three/webgpu";
 
 export const FX = {
+  /** Director mode (drone.ts, F8): the eye is a filming drone; nothing hurts or curses the player, the hands are hidden and cast nothing. */
+  director: false,
   /** How much the camera shakes, 0 to 1. It falls off by itself; the shake goes with its square, so small hits stay small. */
   shake: 0,
   /** A heavier, slower shake on top, 0 to 1, for blows that shake the whole street (game.ts). */
@@ -97,6 +99,7 @@ export const TARGETS: Target[] = [];
 /** The player is hit (there are no hit points): `strength` 0 to 1, from `from` in the world. The picture reddens and warps
  *  from that side, and the view jolts; it fades over a second or two. */
 export function hurt(from: THREE.Vector3, strength: number) {
+  if (FX.director) return;
   HURT.amount = Math.min(1.5, HURT.amount + strength); HURT.from.copy(from); HURT.age = 0; HURT.kick = Math.min(1.2, HURT.kick + strength); FX.shake = Math.min(1, FX.shake + 0.6 * strength); FX.stop = Math.max(FX.stop, 0.05 + 0.06 * strength); FX.busy = Math.max(FX.busy, 2);
   impact(strength > 0.5 ? 4 : 3, undefined, 1);
 }
@@ -109,7 +112,7 @@ export const SOLIDS: { at: THREE.Vector3; radius: number; on: boolean }[] = [];
 /** F (inspect): true for one frame when the player asks the spell in hand to play its idle animation. Each spell that has one starts it when it sees this with itself in hand. */
 export const INSPECT = { want: false };
 export const AFFLICT = { poison: 0, slow: 0, dizzy: 0 };
-export function afflict(kind: "poison" | "slow" | "dizzy", amount: number) { AFFLICT[kind] = Math.min(1, AFFLICT[kind] + amount); }
+export function afflict(kind: "poison" | "slow" | "dizzy", amount: number) { if (FX.director) return; AFFLICT[kind] = Math.min(1, AFFLICT[kind] + amount); }
 export const HURT = { amount: 0, from: new THREE.Vector3(), age: 0, /** The jolt of the head, away from the hit: falls fast. */ kick: 0 };
 
 /** A broadcast that gets into the picture (the Static Ray's scream): `glitch` tears the whole of it (0 to 1), and `warp` (1 as a

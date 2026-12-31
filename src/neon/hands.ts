@@ -263,11 +263,11 @@ export async function hands(scene: THREE.Scene): Promise<System> {
   apply();
   // The look's name shows for a moment when it changes.
   const label = document.createElement("div"); label.id = "look"; label.hidden = true; document.body.append(label); let hide = 0;
-  let game: Game | undefined, cast = -9, clock = 0, holding = false, charge = 0, held = 0, fov0: number | undefined; const cup = new THREE.Vector3(), m3v = new THREE.Vector3(), rightAt = new THREE.Vector3(); let lastPower = 0, previewAt = 0, castSpell = 0;
+  let game: Game | undefined, cast = -9, clock = 0, holding = false, charge = 0, held = 0, fov0: number | undefined, /** The aim's last tightening at the full draw, eased in and out (0 to 1). */ fullK = 0, /** How far the aim has closed the view in (degrees): in with the draw, out fast but not in one frame; below 0, the kick out as the arrow goes. */ aimZoom = 0; const cup = new THREE.Vector3(), m3v = new THREE.Vector3(), rightAt = new THREE.Vector3(); let lastPower = 0, previewAt = 0, castSpell = 0;
   /** The flourish as the hands have it: how far through, and how much of it shows (it lets go over a moment when cut short). */ let flourishAt = 0, flourishing = 0;
   // Casting time: holding gathers the spell (full in CHARGE seconds); letting go casts it, as strong as it was gathered.
   /* A click that comes too soon after the last cast is kept, not lost: it starts the moment the hands are ready (and if already let go, casts as a tap). */ let early = false, earlyUp = false; const rested = () => clock - cast > (SPELL.current === 3 ? 0.03 : 0.3);
-  const press = () => { if (!game || game.paused) return; if (rested()) holding = true; else { early = true; earlyUp = false; } };
+  const press = () => { if (!game || game.paused || FX.director) return; if (rested()) holding = true; else { early = true; earlyUp = false; } };
   const release = () => { if (early && !holding) { earlyUp = true; return; } if (!holding) return; holding = false; const power = charge; lastPower = power; castSpell = SPELL.current; held = 0; charge = 0; FX.charge = 0; cast = clock; for (const f of FX.casts) f(power); };
   const fire = (power = 0) => { press(); if (holding) { charge = power; release(); } };
   /* The studio's loop, stopped: a charge it holds is dropped, not cast. */ (globalThis as any).NEON_DROP = () => { holding = early = false; charge = 0; FX.charge = 0; };
@@ -285,9 +285,9 @@ export async function hands(scene: THREE.Scene): Promise<System> {
     if (!game || game.paused || holding || FX.charge > 0) return; const next = ((n % SPELL.count) + SPELL.count) % SPELL.count; if (next === SPELL.current) return;
     SPELL.current = next; announce(`Spell · ${SPELL_NAMES[next] ?? next + 1}`);
   };
-  addEventListener("keydown", e => { const n = ["Digit1", "Digit2", "Digit3", "Digit4"].indexOf(e.code); if (n >= 0 && n < SPELL.count && !e.repeat) choose(n); });
+  addEventListener("keydown", e => { const n = ["Digit1", "Digit2", "Digit3", "Digit4"].indexOf(e.code); if (n >= 0 && !FX.director && n < SPELL.count && !e.repeat) choose(n); });
   let wheeled = 0, bumpers = 0;
-  addEventListener("wheel", e => { if (!e.deltaY || performance.now() - wheeled < 160) return; wheeled = performance.now(); choose(SPELL.current + Math.sign(e.deltaY)); }, { passive: true });
+  addEventListener("wheel", e => { if (!e.deltaY || FX.director || performance.now() - wheeled < 160) return; wheeled = performance.now(); choose(SPELL.current + Math.sign(e.deltaY)); }, { passive: true });
   let trigger = false, heading = NaN, tilt = 0; const sway = new THREE.Vector2(), last = new THREE.Vector3();
   // The gait: smoothed speed, the phase of the stride, how much in the air, and the dip of a landing (a spring).
   let speed = 0, phase = 0, air = 0, rise = 0, dip = 0, dipV = 0, swayV = new THREE.Vector2(), kick = 0, kickV = 0, wasRunning = 0; const lagR = { at: new THREE.Vector3(), curl: [] as number[], ready: false, extra: new Float32Array(LAYER) }, lagL = { at: new THREE.Vector3(), curl: [] as number[], ready: false, extra: new Float32Array(LAYER) };
@@ -448,7 +448,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
         const placed = lag.at.clone().add(v(sway.x, sway.y, 0)).multiply(v(HANDS.apart, 1, HANDS.reach)); if (side > 0) rightAt.copy(placed); place(h, placed, F, P); pose(h, { curl: lag.curl, spread, thumb, across }, lag.extra);
         if (side > 0 && drawn > 0) swordHeld(h, drawn);
       }
-      backdrop.scale.setScalar(STUDIO.on ? 1 : 1e-4); view.matrix.copy(g.camera.matrixWorld); view.updateMatrixWorld(true);
+      backdrop.scale.setScalar(STUDIO.on ? 1 : 1e-4); view.matrix.copy(g.camera.matrixWorld); view.visible = !FX.director; view.updateMatrixWorld(true);
       // Where the left fist holds the bow, and where the right hand's thumb and first finger meet (the arrow's nock).
       if (BOW_STATE.up > 0.001) { view.worldToLocal(fistAt(L, HANDS.size.value as number, BOW_STATE.grip)); view.worldToLocal(pinchAt(R, BOW_STATE.nock)); }
       for (const h of [L, R]) { h.own.wrist.value.copy(h.wristRest).applyMatrix4(h.group.matrixWorld); h.own.along.value.copy(h.f).transformDirection(h.group.matrixWorld); h.own.side.value.copy(h.across).transformDirection(h.group.matrixWorld); }
@@ -468,7 +468,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       orb.getWorldPosition(FX.palm); R.tips.forEach((b, i) => b.getWorldPosition(FX.tips[i]));
       L.tips.forEach((b, i) => b.getWorldPosition(CARD_LEFT.tips[i])); CARD_LEFT.seen = true;
       // The view closes in a little as it gathers, and kicks back out as it lets go.
-      { const cam = g.camera as THREE.PerspectiveCamera; fov0 ??= cam.fov; const want = spear ? fov0 - BOW.zoom * ch ** 1.6 - (charge >= 1 ? BOW.zoomFull * (1 + 0.08 * Math.sin(t * 5)) : 0) + 2.2 * BOW.zoomKick * pulse : fov0 - 3 * ch + 2.2 * pulse; if (Math.abs(cam.fov - want) > 1e-3) { cam.fov = want; cam.updateProjectionMatrix(); } WARP.focus.value = ch; const aim = spear ? ch ** 1.6 : 0; WARP.aim.value = aim * BOW.distort * (charge >= 1 ? 1.15 + 0.1 * Math.sin(t * 5) : 1); aimSound(aim); } const seen = FX.palm.clone().project(g.camera), ring = !dealt && !thrown && as !== 3 && cs >= 0 && cs < 0.55 ? (1 - cs / 0.55) ** 2 : 0;
+      if (!FX.director) { const cam = g.camera as THREE.PerspectiveCamera; fov0 ??= cam.fov; fullK += ((spear && charge >= 1 ? 1 : 0) - fullK) * (1 - Math.exp(-dt * 6)); { const to = spear ? BOW.zoom * ch ** 1.6 + BOW.zoomFull * fullK * (1 + 0.08 * Math.sin(t * 5)) - 2.2 * BOW.zoomKick * pulse : 0; aimZoom += (to - aimZoom) * (1 - Math.exp(-dt * 14)); } const want = spear || Math.abs(aimZoom) > 0.01 ? fov0 - aimZoom : fov0 - 3 * ch + 2.2 * pulse; if (Math.abs(cam.fov - want) > 1e-3) { cam.fov = want; cam.updateProjectionMatrix(); } WARP.focus.value = ch; const aim = spear ? ch ** 1.6 : 0; WARP.aim.value = aim * BOW.distort * (1 + fullK * (0.15 + 0.1 * Math.sin(t * 5))); aimSound(aim); } const seen = FX.palm.clone().project(g.camera), ring = !dealt && !thrown && as !== 3 && cs >= 0 && cs < 0.55 ? (1 - cs / 0.55) ** 2 : 0;
       (WARP.at.value as THREE.Vector2).set((seen.x + 1) / 2, WARP_UP ? (seen.y + 1) / 2 : (1 - seen.y) / 2); WARP.haze.value = ch * 0.15 + pulse * 0.7 + ring * 0.35; WARP.suck.value = (blade ? 0 : ch) * grab.pull * (charge >= 1 ? 1 + 0.15 * Math.sin(t * 31.4) : 1); WARP.suckSize.value = grab.pullSize; { const cam = g.camera as THREE.PerspectiveCamera, deep = Math.max(0.05, -orb.position.z); WARP.ballR.value = orb.visible ? 0.011 * orb.scale.x / (deep * 2 * Math.tan(cam.fov * DEG / 2)) : 0; }; WARP.ring.value = ring; WARP.radius.value = Math.max(0, cs) * 1.5; WARP.split.value = ch * 0.55 + pulse * 0.6 + ring * 0.4;
     },
   };

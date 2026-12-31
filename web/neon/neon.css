@@ -353,3 +353,8 @@ body:has(#settings:not([hidden])) #pause .p-page { display: none; }
 #hud .s-meter.s-zone .s-rank { animation: s-beat 0.55s ease-in-out infinite; }
 @keyframes s-beat { 50% { transform: scale(1.06); } }
 body:has(#pause:not([hidden])) #stats, body:has(#wait:not([hidden])) #stats { display: none; }
+
+/* Director mode (F8): no HUD; a line that says what a key did, fading. */
+body.director #hud, body.director #stats { display: none !important; }
+#director { position: fixed; left: 50%; bottom: 4vh; translate: -50% 0; z-index: 30; padding: 8px 16px; font: 600 12px/1.4 ui-monospace, Consolas, monospace; letter-spacing: 0.08em; color: #cfefff; background: rgba(6, 14, 24, 0.72); border: 1px solid rgba(120, 220, 255, 0.35); pointer-events: none; opacity: 0; transition: opacity 0.4s; max-width: 92vw; text-align: center; }
+#director.on { opacity: 1; }

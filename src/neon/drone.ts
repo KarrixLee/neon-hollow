@@ -1,0 +1,114 @@
+// Director mode (F8, development builds only): a drone camera for filming the trailer, and shots it can call. The camera flies
+// free and smooth (it eases into and out of every move and turn, as a drone does), the hands and the HUD go, nothing hurts the
+// player, and the enemies, who go for the eye wherever it is, play to the lens:
+//   WASD fly · E / Q up and down · Shift faster · [ and ] slower and faster · mouse turns · wheel zooms (a long lens or a wide one)
+//   1 flyover: flyers come in and dive across, right over the camera · 2 arrival: a wave comes in before the camera
+//   3 jump scare: a flyer bursts out right before the lens and screams into it · 4 orbit: circles the spot ahead, slowly · 5 slow motion on and off
+//   0 clears the enemies · F8 back to the player · F9 still films a take
+import * as THREE from "three/webgpu";
+import { FX } from "./fx.ts";
+
+/** How the drone flies; all of it smoothed, so that no move starts or stops at once. */
+export const DRONE = {
+  on: false, /** Metres a second (Shift: three times). */ speed: 6, /** How quickly it takes up a new speed and a new heading, per second: lower is heavier and smoother. */ ease: 2.2, turnEase: 5,
+  /** Look: radians per pixel of mouse. */ look: 0.0016, /** Orbit: radians a second, and on or off. */ orbitSpeed: 0.12, orbit: false, /** Slow motion for the shot (FX.slow while it is on). */ slow: false, slowDepth: 0.7,
+};
+
+const pos = new THREE.Vector3(), vel = new THREE.Vector3(), centre = new THREE.Vector3(), tmp = new THREE.Vector3();
+let yaw = 0, pitch = 0, wantYaw = 0, wantPitch = 0, fov = 72, wantFov = 72, orbitR = 20, orbitA = 0, orbitH = 6, label: HTMLElement | undefined, labelTimer = 0;
+let ctx: { camera: THREE.PerspectiveCamera; floor: (x: number, z: number) => number; fov: () => number } | undefined;
+
+/** Puts the director's camera on the game's camera; called once, by game.ts. */
+export function director(camera: THREE.PerspectiveCamera, floor: (x: number, z: number) => number, baseFov: () => number) {
+  ctx = { camera, floor, fov: baseFov };
+  addEventListener("wheel", e => { if (!DRONE.on || !e.deltaY) return; wantFov = Math.max(14, Math.min(100, wantFov * Math.exp(e.deltaY * 0.0012))); }, { passive: true });
+}
+
+const say = (text: string, ms = 1600) => {
+  label ??= Object.assign(document.createElement("div"), { id: "director" }); if (!label.isConnected) document.body.append(label);
+  label.textContent = text; label.classList.add("on"); clearTimeout(labelTimer); labelTimer = window.setTimeout(() => label?.classList.remove("on"), ms);
+};
+const HELP = "DIRECTOR · WASD fly · E/Q up, down · Shift fast · [ ] speed · wheel zoom · 1 flyover · 2 arrival · 3 jump scare · 4 orbit · 5 slow-mo · 0 clear · F8 exit · F9 film";
+
+/** F8: in and out. Going in, the drone starts where the eye is; going out, the eye is the player's again. */
+export function toggleDirector(): boolean {
+  if (!ctx) return false; const cam = ctx.camera;
+  DRONE.on = !DRONE.on; FX.director = DRONE.on; document.body.classList.toggle("director", DRONE.on);
+  if (DRONE.on) {
+    pos.copy(cam.position); vel.set(0, 0, 0); const d = cam.getWorldDirection(tmp); wantYaw = yaw = Math.atan2(d.z, d.x); wantPitch = pitch = Math.asin(Math.max(-1, Math.min(1, d.y)));
+    wantFov = fov = ctx.fov(); DRONE.orbit = false; DRONE.slow = false; say(HELP, 7000);
+  } else { cam.fov = ctx.fov(); cam.updateProjectionMatrix(); FX.slow = 0; label?.classList.remove("on"); }
+  return DRONE.on;
+}
+
+/** The mouse, while the director is on. */
+export function droneLook(dx: number, dy: number) {
+  const k = DRONE.look * (fov / 72); /* zoomed in, the turn is finer */ wantYaw += dx * k; wantPitch = Math.max(-1.5, Math.min(1.5, wantPitch - dy * k));
+  if (DRONE.orbit && Math.abs(dx) + Math.abs(dy) > 2) { DRONE.orbit = false; say("ORBIT OFF"); }
+}
+
+/** The point on the ground straight ahead (or 25 m ahead along the ground, looking up or level). */
+function ahead(far = 25): THREE.Vector3 {
+  const c = ctx!.camera, d = c.getWorldDirection(new THREE.Vector3()), g = ctx!.floor(c.position.x, c.position.z);
+  if (d.y < -0.08) { const t = Math.min(80, (c.position.y - g) / -d.y); return new THREE.Vector3(c.position.x + d.x * t, 0, c.position.z + d.z * t); }
+  const h = Math.hypot(d.x, d.z) || 1; return new THREE.Vector3(c.position.x + d.x / h * far, 0, c.position.z + d.z / h * far);
+}
+const G = () => globalThis as any;
+const later = (ms: number, f: () => void) => window.setTimeout(() => { if (DRONE.on) f(); }, ms);
+
+/** The shots, on the number keys while the director is on. */
+export function droneKey(code: string): boolean {
+  if (!DRONE.on || !ctx) return false; const cam = ctx.camera, d = cam.getWorldDirection(new THREE.Vector3()), h = Math.hypot(d.x, d.z) || 1, fx = d.x / h, fz = d.z / h;
+  switch (code) {
+    case "Digit1": { // Flyover: three come in ahead, then each dives across the camera's place in turn.
+      say("SHOT · FLYOVER");
+      for (let i = 0; i < 3; i++) later(i * 350, () => { const a = (i - 1) * 0.5, x = cam.position.x + (fx * Math.cos(a) - fz * Math.sin(a)) * 32, z = cam.position.z + (fz * Math.cos(a) + fx * Math.sin(a)) * 32; G().NEON_FLYERS?.spawn(x, ctx!.floor(x, z) + 12, z); });
+      for (let i = 0; i < 3; i++) later(2200 + i * 900, () => G().NEON_FLYERS?.dive());
+      return true;
+    }
+    case "Digit2": { // Arrival: a wave comes up before the camera, one after another, in an arc.
+      say("SHOT · ARRIVAL"); const c = ahead(18), sx = -fz, sz = fx;
+      const wave: [string, number, number, number][] = [["ghost", -6, 2, 0], ["ghost", 6, 1, 300], ["brute", -3, -2, 700], ["brute", 4, -3, 1000], ["ghost", -9, 5, 1300], ["ghost", 9, 4, 1500], ["tank", 0, 7, 2000]];
+      for (const [kind, side, back, ms] of wave) later(ms, () => { const x = c.x + sx * side + fx * back, z = c.z + sz * side + fz * back; kind === "ghost" ? G().NEON_GHOSTS?.spawn(x, z) : kind === "brute" ? G().NEON_BRUTES?.spawn(x, z) : G().NEON_TANKS?.spawn?.(x, z); });
+      return true;
+    }
+    case "Digit3": { // Jump scare: a flyer bursts into being just before the lens, at its height, and screams straight into it.
+      say("SHOT · JUMP SCARE"); const x = cam.position.x + fx * 5, z = cam.position.z + fz * 5; G().NEON_FLYERS?.spawn(x, cam.position.y + d.y * 5, z);
+      FX.shake = Math.max(FX.shake, 0.55); later(250, () => G().NEON_FLYERS?.scream()); later(450, () => { FX.shake = Math.max(FX.shake, 0.8); });
+      return true;
+    }
+    case "Digit4": { // Orbit: round the spot ahead, at the height the camera is now.
+      DRONE.orbit = !DRONE.orbit;
+      if (DRONE.orbit) { centre.copy(ahead(18)); centre.y = ctx.floor(centre.x, centre.z) + 1.5; orbitR = Math.max(4, Math.hypot(pos.x - centre.x, pos.z - centre.z)); orbitA = Math.atan2(pos.z - centre.z, pos.x - centre.x); orbitH = pos.y - centre.y; vel.set(0, 0, 0); }
+      say(DRONE.orbit ? "ORBIT ON · WASD or mouse to stop" : "ORBIT OFF"); return true;
+    }
+    case "Digit5": DRONE.slow = !DRONE.slow; say(DRONE.slow ? "SLOW MOTION ON" : "SLOW MOTION OFF"); if (!DRONE.slow) FX.slow = 0; return true;
+    case "Digit0": say("CLEARED"); for (const n of ["NEON_GHOSTS", "NEON_BRUTES", "NEON_FLYERS", "NEON_TANKS"]) G()[n]?.clear?.(); return true;
+    case "BracketLeft": DRONE.speed = Math.max(0.5, DRONE.speed / 1.5); say(`SPEED ${DRONE.speed.toFixed(1)} m/s`); return true;
+    case "BracketRight": DRONE.speed = Math.min(60, DRONE.speed * 1.5); say(`SPEED ${DRONE.speed.toFixed(1)} m/s`); return true;
+  }
+  return false;
+}
+
+/** Each frame while on, in place of the player's walk: flies, turns and zooms, all eased, and puts the camera there. */
+export function droneFrame(dt: number, down: Set<string>) {
+  if (!ctx || !DRONE.on) return; const cam = ctx.camera, key = (c: string) => (down.has(c) ? 1 : 0);
+  const f = key("KeyW") - key("KeyS"), s = key("KeyD") - key("KeyA"), u = key("KeyE") - key("KeyQ"), fast = down.has("ShiftLeft") || down.has("ShiftRight") ? 3 : 1;
+  if (DRONE.orbit && (f || s)) { DRONE.orbit = false; say("ORBIT OFF"); }
+  if (DRONE.orbit) {
+    orbitA += DRONE.orbitSpeed * dt; orbitH += u * DRONE.speed * 0.5 * dt;
+    const to = tmp.set(centre.x + Math.cos(orbitA) * orbitR, centre.y + orbitH, centre.z + Math.sin(orbitA) * orbitR); pos.lerp(to, 1 - Math.exp(-dt * 3));
+    const dx = centre.x - pos.x, dy = centre.y - pos.y, dz = centre.z - pos.z; wantYaw = Math.atan2(dz, dx); wantPitch = Math.atan2(dy, Math.hypot(dx, dz));
+    // The shortest way round to the heading it wants.
+    yaw += Math.atan2(Math.sin(wantYaw - yaw), Math.cos(wantYaw - yaw)) * (1 - Math.exp(-dt * 4)); wantYaw = yaw + Math.atan2(Math.sin(wantYaw - yaw), Math.cos(wantYaw - yaw));
+  } else {
+    const c = Math.cos(yaw), sn = Math.sin(yaw), v = DRONE.speed * fast, n = Math.max(1, Math.hypot(f, s));
+    tmp.set((c * f - sn * s) / n * v, u * v * 0.6, (sn * f + c * s) / n * v); vel.lerp(tmp, 1 - Math.exp(-dt * DRONE.ease)); pos.addScaledVector(vel, dt);
+    const g = ctx.floor(pos.x, pos.z) + 0.4; if (pos.y < g) { pos.y = g; vel.y = Math.max(0, vel.y); }
+  }
+  const k = 1 - Math.exp(-dt * DRONE.turnEase); yaw += (wantYaw - yaw) * k; pitch += (wantPitch - pitch) * k; fov += (wantFov - fov) * (1 - Math.exp(-dt * 4));
+  cam.position.copy(pos); const e = Math.cos(pitch); cam.lookAt(pos.x + Math.cos(yaw) * e, pos.y + Math.sin(pitch), pos.z + Math.sin(yaw) * e);
+  if (FX.shake > 0.001) { const k = FX.shake * FX.shake, t = performance.now() / 1000, n = (a: number, b: number) => Math.sin(t * a) * Math.sin(t * b + 1.7); cam.updateMatrix(); cam.position.addScaledVector(tmp.setFromMatrixColumn(cam.matrix, 0), n(53, 17) * 0.05 * k).y += n(47, 23) * 0.04 * k; cam.rotateX(n(41, 13) * 0.025 * k); cam.rotateY(n(37, 19) * 0.025 * k); cam.rotateZ(n(29, 11) * 0.035 * k); FX.shake = Math.max(0, FX.shake - dt * 1.4); }
+  if (Math.abs(cam.fov - fov) > 1e-3) { cam.fov = fov; cam.updateProjectionMatrix(); }
+  if (DRONE.slow) FX.slow = DRONE.slowDepth;
+}
