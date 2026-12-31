@@ -117,6 +117,9 @@ export const RIDES = 24;
 export const UNDER = { map: (() => { const t = new THREE.DataTexture(new Uint16Array(192 * 192 * 4), 192, 192, THREE.RGBAFormat, THREE.HalfFloatType); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; })(), area: uniform(new THREE.Vector4(0, 0, 1, 0)), tint: uniform(new THREE.Color(0.82, 0.9, 1)) };
 /** How much a tree takes of the street lamps by night (0 none): the lamps under it light its crown from below, most of all its lowest leaves. */
 export const TREES = { night: uniform(1) };
+/** The light the big screens and lit boards throw on what is before them, which rays would carry (neon/spill.ts makes it): `map` holds it
+ *  2 m over the street in its lower half and 18 m over it in its upper half, over the square `area.xy` to `area.xy + area.z`; `area.w` is how much. */
+export const SPILL = { map: (() => { const t = new THREE.DataTexture(new Uint16Array(128 * 256 * 4), 128, 256, THREE.RGBAFormat, THREE.HalfFloatType); t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true; return t; })(), area: uniform(new THREE.Vector4(0, 0, 1, 0)) };
 /** The lamps of the streets on houses far off, by night: how much of it is kept 3 km away (it was 0.14), and how much the glow of all of the city lights what no lamp reaches. */
 export const FAR = { keep: uniform(0.3), fill: uniform(1.6) };
 export const world = {
@@ -510,6 +513,12 @@ export function cityMaterial(layers: Layers, { instanced = false, leaves = false
       const at: N = positionWorld.xz.sub(UNDER.area.xy).div(UNDER.area.z), inside: N = step(0, min(at.x, at.y)).mul(step(max(at.x, at.y), 1)), m: N = (texture(UNDER.map, at.clamp(0, 1)) as N).level(0);
       const under: N = m.r.mul(inside).mul(smoothstep(m.g.add(0.7), m.g.sub(0.3), positionWorld.y)), facing: N = select(nw.y.greaterThan(0.6), float(1), select(nw.y.lessThan(-0.6), float(0.4), float(0.75)));
       glow.addAssign(base.mul(metal.mul(-0.7).add(1)).mul(UNDER.tint).mul(under.mul(facing).mul(UNDER.area.w).mul(world.night).mul(world.lamps)));
+    });
+    // What the screens and boards throw on the street, the walls and the trees before them: two looks, low and high, and between them by height.
+    If(SPILL.area.w.greaterThan(0).and(world.night.greaterThan(0.01)), () => {
+      const at: N = positionWorld.xz.sub(SPILL.area.xy).div(SPILL.area.z), inside: N = step(0, min(at.x, at.y)).mul(step(max(at.x, at.y), 1)), u: N = at.x.clamp(0, 1), v: N = at.y.clamp(0, 1).mul(127 / 128).add(0.5 / 128).mul(0.5);
+      const low: N = (texture(SPILL.map, vec2(u, v)) as N).level(0).rgb, high: N = (texture(SPILL.map, vec2(u, v.add(0.5))) as N).level(0).rgb, h: N = positionWorld.y.sub(ground(positionWorld).x);
+      glow.addAssign(base.mul(metal.mul(-0.6).add(1)).mul(mix(low, high, smoothstep(2, 18, h))).mul(inside.mul(SPILL.area.w).mul(world.night).mul(world.lamps)));
     });
     // Nothing out of doors stays as white as paper: old paint, tiles and boards send back two thirds of the light, not nine tenths.
     if (!leaves) base.mulAssign(select(indoor, float(1), smoothstep(0.42, 0.95, dot(base, vec3(0.3, 0.59, 0.11))).mul(-0.33).add(1)));

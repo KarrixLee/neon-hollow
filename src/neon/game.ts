@@ -7,6 +7,7 @@ import { Town } from "../town.ts";
 import { Walls } from "../walls.ts";
 import { ARENA } from "./arena.ts";
 import { UNDERPASS, underpass } from "./underpass.ts";
+import { SPILLED, spill } from "./spill.ts";
 import { AFFLICT, EYE, FX, HELD, HURT, IMPACT, INSPECT, KNOCK, SIGNAL, SOLIDS, afflict, hurt } from "./fx.ts";
 import { CUT_SPHERES, CUT_TEARS, GLASS_WARP, SLICES, SWORD_SLICES, WARP } from "../picture.ts";
 import { GAIT, STUDIO, hands } from "./hands.ts";
@@ -227,7 +228,7 @@ addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat && !game.p
 addEventListener("keyup", e => down.delete(e.code));
 /* Filming: F9 starts and stops a take (capture.ts). */ addEventListener("keydown", e => { if (e.code !== "F9" || e.repeat || !DEV) return; e.preventDefault(); if (CAPTURE.on) stopCapture(); else void startCapture(canvas); });
 director(camera, floor, () => SETTINGS.fov);
-/* Light under the railway’s viaduct (underpass.ts). */ const under = underpass(town.scene, () => (town as any).city, floor, ARENA.centre); if (DEV) (globalThis as any).NEON_UNDER = { tune: UNDERPASS, rebuild: under.rebuild, get tubes() { return under.tubes; } };
+/* Light under the railway’s viaduct (underpass.ts). */ const under = underpass(town.scene, () => (town as any).city, floor, ARENA.centre), screenLight = spill(town.scene, floor, ARENA.centre); if (DEV) (globalThis as any).NEON_SPILL = { tune: SPILLED, rebuild: screenLight.rebuild }; if (DEV) (globalThis as any).NEON_UNDER = { tune: UNDERPASS, rebuild: under.rebuild, get tubes() { return under.tubes; } };
 /* The city's light and weather, to look at (development builds). */ if (DEV) import("../material.ts").then(m => { (globalThis as any).NEON_WORLD = m.world; (globalThis as any).NEON_TREES = m.TREES; (globalThis as any).NEON_FAR = m.FAR; });
 /* For the game's page: NEON_STILL("name") saves a clean still (development builds). */ if (DEV) (globalThis as any).NEON_STILL = (name: string, width?: number, aspect?: number) => still(canvas, name, width, aspect);
 addEventListener("pointermove", e => { if (document.pointerLockElement !== canvas) return; if (DRONE.on) { droneLook(e.movementX, e.movementY); return; } const k = 0.0021 * Number(slider?.value ?? sensitivity) * (CAPTURE.on ? CAPTURE.look : 1) * /* zoomed in (aiming the bow), the look slows with it */ Math.min(1, camera.fov / SETTINGS.fov); heading += e.movementX * k; tilt = Math.max(-1.45, Math.min(1.45, tilt - e.movementY * k)); });
@@ -272,7 +273,7 @@ town.renderer.setAnimationLoop((time: number) => {
   const fov = camera.fov, punch = DASH.fov * rush() - 6 * curse.slow /* slowed, the view narrows */ + (FX.recoil.age < 0.6 ? (2 + 6 * FX.recoil.power) * (1 - Math.exp(-FX.recoil.age * 60)) * Math.exp(-FX.recoil.age * 10) : 0) + (FX.punch.age < 0.4 ? FX.punch.fov * (1 - Math.exp(-FX.punch.age * 80)) * Math.exp(-FX.punch.age * 13) * 1.4 : 0); FX.punch.age += live; if (Math.abs(punch) > 0.01) { camera.fov = fov + punch; camera.updateProjectionMatrix(); }
   for (const f of FX.frame) f(); if (ready) rest(town.scene);
   const hide = FX.director; if (hide) for (const o of HELD) { o.userData.shown = o.visible; o.visible = false; }
-  under.update(performance.now(), (town as any).clock?.night ?? 1); town.frame(dt, ready ? 2.5 : 30); for (const f of AFTER_FRAME.splice(0)) f(); if (hide) for (const o of HELD) o.visible = o.userData.shown; if (Math.abs(punch) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  screenLight.update(performance.now()); under.update(performance.now(), (town as any).clock?.night ?? 1); town.frame(dt, ready ? 2.5 : 30); for (const f of AFTER_FRAME.splice(0)) f(); if (hide) for (const o of HELD) o.visible = o.userData.shown; if (Math.abs(punch) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (!ready) { const st = city.stats, left = st.waiting + st.close * 4 + (town.there ? 0 : 1); streamPeak = Math.max(streamPeak, left, 1); loading(0.42 + 0.56 * (1 - left / streamPeak), st.close ? "STREAMING THE CITY" : "COMPILING SHADERS"); }
   if (!ready && f > 8 && (studio || town.there || now - opened > 90000)) {
     ready = true; town.complete(); if (studio) { $("#wait")?.setAttribute("hidden", ""); pause(false); $("#pause")?.setAttribute("hidden", ""); } else { pause(true); title(() => void play()); } console.log(`ready after ${((now - opened) / 1000).toFixed(1)} s`);
