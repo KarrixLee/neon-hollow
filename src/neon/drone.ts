@@ -87,7 +87,10 @@ function ahead(far = 25): THREE.Vector3 {
 const G = () => globalThis as any;
 /** Counts the takes of the security camera: what a shot before one still had to come is dropped. */
 let take = 0;
-const later = (ms: number, f: () => void) => { const mine = take; window.setTimeout(() => { if (DRONE.on && mine === take) f(); }, ms); };
+/** Things a shot has to do later, on the game’s clock (a take (F9) runs it slower than real time, and they must come when the picture does). */
+const timers: { at: number; take: number; f: () => void }[] = []; let shotClock = 0;
+const later = (ms: number, f: () => void) => { timers.push({ at: shotClock + ms / 1000, take, f }); };
+function runTimers(dt: number) { shotClock += dt; for (let i = timers.length - 1; i >= 0; i--) { const t = timers[i]; if (t.take !== take || !DRONE.on) timers.splice(i, 1); else if (t.at <= shotClock) { timers.splice(i, 1); t.f(); } } }
 const clearAll = () => { for (const n of ["NEON_GHOSTS", "NEON_BRUTES", "NEON_FLYERS", "NEON_TANKS"]) G()[n]?.clear?.(); };
 
 /** The CCTV shot's timings (seconds from its start) and strengths. */
@@ -266,7 +269,7 @@ export function droneKey(code: string): boolean {
 
 /** Each frame while on, in place of the player's walk: flies, turns and zooms, all eased, and puts the camera there. */
 export function droneFrame(dt: number, down: Set<string>) {
-  if (!ctx || !DRONE.on) return; if (cctv) { cctvFrame(dt); return; } const cam = ctx.camera, key = (c: string) => (down.has(c) ? 1 : 0);
+  if (!ctx || !DRONE.on) return; runTimers(dt); if (cctv) { cctvFrame(dt); return; } const cam = ctx.camera, key = (c: string) => (down.has(c) ? 1 : 0);
   const f = key("KeyW") - key("KeyS"), s = key("KeyD") - key("KeyA"), u = key("KeyE") - key("KeyQ"), fast = down.has("ShiftLeft") || down.has("ShiftRight") ? 3 : 1;
   if (DRONE.orbit && (f || s)) { DRONE.orbit = false; say("ORBIT OFF"); }
   // The giant flyover: once it is ahead of the camera, the camera turns after it; and the ground shakes as it comes over.
