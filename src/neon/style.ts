@@ -19,7 +19,7 @@ export const STYLE = {
   /** Points where each rank begins, D to SSS: each needs more than the last. */
   at: [0, 80, 180, 300, 450, 620, 820], top: 1000,
   /** In the zone (S and up): walking, running and jumping are this much stronger at S, SS and SSS; and the edges close in this much. */
-  zoneMove: [1.12, 1.22, 1.32], zoneFocus: [0.45, 0.6, 0.75],
+  zoneMove: [1.12, 1.22, 1.32], zoneFocus: [0.6, 0.8, 1],
   /** A hit of another kind than the last two is worth this much more. */
   variety: 1.3,
   /** Seconds after the last hit before the meter drains; then points a second, plus this much more for each rank. */
@@ -71,6 +71,7 @@ export function styled(kind: "cut" | "finisher" | "wave" | "burst" | `spell${num
 export function rank() { if (points <= 0) return -1; let r = 0; while (r + 1 < STYLE.at.length && points >= STYLE.at[r + 1]) r++; return r; }
 export function weight() { const r = rank(); return r < 0 ? 1 : 1 + (STYLE.heavier - 1) * r / (RANKS.length - 1); }
 
+/* For testing: sets the points (rank) at once. */ (globalThis as any).NEON_STYLE = { set: (p: number) => { points = p; since = 0; }, ZONE, focus: () => WARP.zone.value };
 export function style(): System {
   let root: HTMLElement | null = null, letter: HTMLElement, jp: HTMLElement, name: HTMLElement, bar: HTMLElement, count: HTMLElement, label: HTMLElement;
   let shown = -1, fill = -1, counted = -1, on = false;
@@ -122,7 +123,7 @@ export function style(): System {
       // The zone: from S up, eased in fast and out slowly.
       { const r = rank(), z = r - 4, want = z >= 0 ? 1 : 0, k = 1 - Math.exp(-dt * (want ? 6 : 2)); ZONE.depth += (want - ZONE.depth) * k;
         const move = z >= 0 ? STYLE.zoneMove[z] : 1, focus = z >= 0 ? STYLE.zoneFocus[z] : 0; ZONE.move += (move - ZONE.move) * k; ZONE.jump = 1 + (ZONE.move - 1) * 0.8;
-        WARP.focus.value = focus * ZONE.depth; root!.classList.toggle("s-zone", ZONE.depth > 0.5); }
+        WARP.zone.value = focus * ZONE.depth; if (z >= 0) (WARP.zoneTint.value as any).set(RANKS[r].color); root!.classList.toggle("s-zone", ZONE.depth > 0.5); }
       if (game.paused) return;
 
       // A hit on the player costs style, and ends the count.
