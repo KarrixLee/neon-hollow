@@ -105,7 +105,7 @@ function slowed() {
   for (const v of voices) v.src.playbackRate.setTargetAtTime(v.rate * (1 - SLOW_SOUND.pitch * k), t, 0.04);
 }
 /** The muffle: as deep as slow motion or the zone asks, whichever asks more. */
-function muffle(t: number) { if (slowMuffle) slowMuffle.frequency.setTargetAtTime(20000 * Math.pow(SLOW_SOUND.muffle / 20000, Math.max(slowNow, zoneNow * ZONE_SOUND.muffle)), t, 0.08); }
+function muffle(t: number) { if (slowMuffle) slowMuffle.frequency.setTargetAtTime(20000 * Math.pow(SLOW_SOUND.muffle / 20000, Math.max(slowNow, zoneNow * ZONE_SOUND.muffle, camNow)), t, 0.08); }
 /** How the zone sounds: how far towards slow motion's muffle the world goes, how much the music dips, how loud the heart is. Kept light: the fight must still be heard. */
 export const ZONE_SOUND = { muffle: 0.4, music: 0.35, heart: 0.32 };
 /** The player is `depth` deep in the zone (style.ts, each frame; 0 out of it): the world is a little muffled and the music steps back. */
@@ -113,6 +113,21 @@ export function zoneSound(depth: number) {
   depth = Math.max(0, Math.min(1, depth)); if (Math.abs(depth - zoneNow) < 0.02 && !(depth === 0 && zoneNow > 0)) return; zoneNow = depth;
   const c = ctx; if (!c) return; const t = c.currentTime; muffle(t);
   musicZone?.gain.setTargetAtTime(1 - ZONE_SOUND.music * depth, t, 0.25);
+}
+/** The security camera's sound (director mode, drone.ts): how muffled the world is through it, its own faint hiss, the burst as it is destroyed and the hiss left under NO SIGNAL, which fades over `fade` seconds. */
+export const CCTV_SOUND = { muffle: 0.35, hum: 0.012, burst: 0.22, hiss: 0.04, fade: 2.6 };
+let camNow = 0, camHiss: { src: AudioBufferSourceNode; level: GainNode } | undefined, camBurst = -9;
+/** One source of static at most: "on" while the camera watches, "lost" as it breaks, "off". */
+export function cctvSound(state: "on" | "lost" | "off") {
+  const c = state === "off" ? ctx : audio(); if (!c || !heartBus || !noise) return; const t = c.currentTime;
+  camNow = state === "on" ? CCTV_SOUND.muffle : 0; muffle(t);
+  if (state === "off") { if (camHiss) { camHiss.level.gain.cancelScheduledValues(t); camHiss.level.gain.setTargetAtTime(0, t, 0.03); camHiss.src.stop(t + 0.2); camHiss = undefined; } return; }
+  if (!camHiss) { const src = c.createBufferSource(), high = c.createBiquadFilter(), level = c.createGain(); src.buffer = noise; src.loop = true; high.type = "highpass"; high.frequency.value = 2200; level.gain.value = 0; src.connect(high).connect(level).connect(heartBus); src.start(); camHiss = { src, level }; }
+  // (Past the muffle, so the effects' volume is put on it here.)
+  const g = camHiss.level.gain, v = out?.gain.value ?? 1; g.cancelScheduledValues(t);
+  if (state === "on") { g.setTargetAtTime(CCTV_SOUND.hum * v, t, 0.3); return; }
+  if (t - camBurst < 1) return; camBurst = t; duck(0.6);
+  g.setValueAtTime(CCTV_SOUND.burst * v, t); g.setValueAtTime(CCTV_SOUND.burst * v, t + 0.4); g.linearRampToValueAtTime(CCTV_SOUND.hiss * v, t + 0.5); g.linearRampToValueAtTime(0, t + 0.5 + CCTV_SOUND.fade);
 }
 /** One beat of the heart, lub-dub, `level` 0 to 1: low and soft, and not muffled, so that it is what one hears. */
 export function heartbeat(level: number) {
@@ -204,7 +219,7 @@ export function setPaused(on: boolean) {
   if (on === paused) return; paused = on;
   if (!ctx) return;
   swapUntil = ctx.currentTime + 0.5;
-  if (on) { for (const n of [...holds.keys()]) hold(n, 0); if (ctx.state === "running") play("ui-pause", { gain: 0.3 }); }
+  if (on) { cctvSound("off"); for (const n of [...holds.keys()]) hold(n, 0); if (ctx.state === "running") play("ui-pause", { gain: 0.3 }); }
   tick();
 }
 

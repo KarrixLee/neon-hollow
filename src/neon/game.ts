@@ -6,7 +6,7 @@ import { CAPS, DETAIL, DISTANCE, LAMPS, SETTINGS, settings } from "./settings.ts
 import { Town } from "../town.ts";
 import { Walls } from "../walls.ts";
 import { ARENA } from "./arena.ts";
-import { AFFLICT, EYE, FX, HELD, HURT, IMPACT, INSPECT, KNOCK, SIGNAL, SOLIDS, afflict, hurt } from "./fx.ts";
+import { AFFLICT, EYE, FX, HELD, HURT, IMPACT, INSPECT, KNOCK, SIGNAL, SOLIDS, afflict, hurt, inWall } from "./fx.ts";
 import { CUT_SPHERES, CUT_TEARS, GLASS_WARP, SLICES, SWORD_SLICES, WARP } from "../picture.ts";
 import { GAIT, STUDIO, hands } from "./hands.ts";
 import { dashWhoosh, footstep, landing, setPaused, slowMotion } from "./sound.ts";
@@ -225,7 +225,7 @@ addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat && !game.p
   down.add(e.code); if (e.code === "KeyQ" && !e.repeat) dash.wanted = true; if (e.code === "KeyH") $("#stats")?.toggleAttribute("hidden"); });
 addEventListener("keyup", e => down.delete(e.code));
 /* Filming: F9 starts and stops a take (capture.ts). */ addEventListener("keydown", e => { if (e.code !== "F9" || e.repeat || !DEV) return; e.preventDefault(); if (CAPTURE.on) stopCapture(); else void startCapture(canvas); });
-director(camera, floor, () => SETTINGS.fov);
+director(camera, floor, () => SETTINGS.fov, p => inWall(net, p));
 /* The city's light and weather, to look at (development builds). */ if (DEV) import("../material.ts").then(m => { (globalThis as any).NEON_WORLD = m.world; });
 /* For the game's page: NEON_STILL("name") saves a clean still (development builds). */ if (DEV) (globalThis as any).NEON_STILL = (name: string, width?: number, aspect?: number) => still(canvas, name, width, aspect);
 addEventListener("pointermove", e => { if (document.pointerLockElement !== canvas) return; if (DRONE.on) { droneLook(e.movementX, e.movementY); return; } const k = 0.0021 * Number(slider?.value ?? sensitivity) * (CAPTURE.on ? CAPTURE.look : 1) * /* zoomed in (aiming the bow), the look slows with it */ Math.min(1, camera.fov / SETTINGS.fov); heading += e.movementX * k; tilt = Math.max(-1.45, Math.min(1.45, tilt - e.movementY * k)); });
