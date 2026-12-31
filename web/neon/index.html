@@ -11,36 +11,64 @@
   <canvas id="scene"></canvas>
   <div id="cross" aria-hidden="true"></div>
   <pre id="stats" hidden></pre>
-  <div id="wait"><b>NEON HOLLOW</b><span>Loading</span><small>Shibuya Scramble Crossing · night · rain</small></div>
-  <section id="pause" class="panel" hidden>
-    <b>Paused</b>
-    <button type="button" id="resume">Resume</button>
-    <button type="button" id="restart">Restart</button>
-    <button type="button" id="open-settings">Settings</button>
-    <label>Look sensitivity <input type="range" id="sensitivity" min="0.3" max="2.5" step="0.05" value="1"></label>
-    <dl>
-      <dt>Mouse</dt><dd>look</dd>
-      <dt>WASD · Shift · Space</dt><dd>move · run · jump</dd>
-      <dt>Left click · V</dt><dd>cast (hold to charge) · change the hands' look</dd>
-      <dt>1 · 2 · 3 · 4 · wheel</dt><dd>change spell (controller: bumpers)</dd>
-      <dt>H · C · F2</dt><dd>frame rate · hide the HUD · look sliders</dd>
-      <dt>Spirit Blade (4)</dt><dd>click to cut (three in turn); hold and let go for a wave of sword qi</dd>
-      <dt>Q · controller B</dt><dd>dash</dd>
-      <dt>F</dt><dd>play the weapon's idle (card swap, blade wipe)</dd>
-      <dt>Controller</dt><dd>sticks to move and look, right trigger to cast (hold to charge), Start to pause</dd>
-    </dl>
-    <details id="credits">
-      <summary>Credits</summary>
+
+  <!-- Loading, then the title: src/neon/menu.ts fills the bar and the tips, and starts the game on a click. -->
+  <div id="wait">
+    <div class="w-rain" aria-hidden="true"></div>
+    <div class="w-frame" aria-hidden="true"></div>
+    <div class="w-logo"><b data-t="NEON HOLLOW">NEON HOLLOW</b><i>ネオン・ホロウ</i></div>
+    <div class="w-sub">渋谷スクランブル交差点 · 雨夜 <span>// SHIBUYA SCRAMBLE · NIGHT · RAIN</span></div>
+    <div class="w-load">
+      <div class="w-status"><span class="w-step">LOADING THE GAME</span><b class="w-pct">0%</b></div>
+      <div class="w-bar"><i></i></div>
+      <p class="w-tip"></p>
+    </div>
+    <button type="button" class="w-start" hidden><b>CLICK TO ENTER</b><small>クリックで開始</small></button>
+    <small class="w-foot">WEBGPU · CITY DATA: TOKYORT / PLATEAU · 2026</small>
+  </div>
+
+  <!-- The pause menu: the menu on the left, a page on the right; a click on the city itself resumes. -->
+  <section id="pause" hidden>
+    <div class="p-side">
+      <div class="p-logo"><b>NEON HOLLOW</b><i>一時停止 · PAUSED</i></div>
+      <nav>
+        <button type="button" id="resume" class="p-main"><span>再開</span>RESUME</button>
+        <button type="button" id="restart"><span>再起動</span>RESTART</button>
+        <button type="button" id="open-settings"><span>設定</span>SETTINGS</button>
+        <button type="button" data-page="controls" class="p-on"><span>操作</span>CONTROLS</button>
+        <button type="button" data-page="credits"><span>謝辞</span>CREDITS</button>
+      </nav>
+      <small class="p-hint">ESC TO PAUSE · CLICK THE CITY TO RESUME</small>
+    </div>
+    <div class="p-page" data-page="controls">
+      <h2><span>操作</span>CONTROLS</h2>
+      <div class="k-rows">
+        <div class="k-row"><span class="k-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move</span></div>
+        <div class="k-row"><span class="k-keys"><kbd>Shift</kbd><kbd>Space</kbd></span><span>Run · jump</span></div>
+        <div class="k-row"><span class="k-keys"><kbd>Q</kbd></span><span>Dash (two charges)</span></div>
+        <div class="k-row"><span class="k-keys"><kbd class="k-wide">Click</kbd></span><span>Cast · hold to charge, let go to release</span></div>
+        <div class="k-row"><span class="k-keys"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><kbd class="k-wide">Wheel</kbd></span><span>Lightning Arc · Rain Spear · Sakura Cards · Spirit Blade</span></div>
+        <div class="k-row"><span class="k-keys"><kbd>4</kbd></span><span>Spirit Blade: click for three cuts in turn; hold for a wave of sword qi; full charge cuts the world</span></div>
+        <div class="k-row"><span class="k-keys"><kbd>F</kbd><kbd>V</kbd></span><span>Weapon idle · change the hands' look</span></div>
+        <div class="k-row"><span class="k-keys"><kbd>H</kbd><kbd>C</kbd></span><span>Frame rate · hide the HUD</span></div>
+        <div class="k-row"><span class="k-keys"><kbd class="k-wide">Pad</kbd></span><span>Sticks move and look · right trigger casts · bumpers change spell · B dashes · Start pauses</span></div>
+        <div class="k-row dev"><span class="k-keys"><kbd>F2</kbd><kbd>F9</kbd></span><span>Tuning panel · film a take (development only)</span></div>
+      </div>
+      <label class="p-slider">Look sensitivity <input type="range" id="sensitivity" min="0.3" max="2.5" step="0.05" value="1"></label>
+    </div>
+    <div class="p-page" data-page="credits" id="credits" hidden>
+      <h2><span>謝辞</span>CREDITS</h2>
       <ul>
         <li>City by <a href="https://github.com/threert/TokyoRT">TokyoRT</a></li>
         <li>© MLIT Project PLATEAU</li>
         <li>Geospatial Information Authority of Japan</li>
         <li>© OpenStreetMap contributors</li>
         <li>Hands: WebXR Input Profiles generic hand, MIT © 2019 Amazon</li>
+        <li>Sound effects and music: made for this game with ElevenLabs</li>
         <li>Explosion sounds: <a href="https://kenney.nl/assets/sci-fi-sounds">Kenney</a>, CC0</li>
         <li>Ghost bodies: Patch, made with <a href="https://github.com/makehumancommunity/mpfb2">MPFB</a> from MakeHuman parts by the MakeHuman team, spamrakuen and MargaretToigo, CC0</li>
       </ul>
-    </details>
+    </div>
   </section>
   <div id="sorry" class="panel" hidden><b></b><p></p></div>
   <script type="module" src="start.js"></script>

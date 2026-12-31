@@ -5,17 +5,12 @@ canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: bl
 [hidden] { display: none !important; }
 #cross { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--glow); box-shadow: 0 0 8px var(--glow); pointer-events: none; opacity: 0.85; }
 #stats { position: fixed; left: 12px; top: 10px; margin: 0; padding: 6px 9px; background: var(--dim); border-radius: 6px; font: 12px/1.35 ui-monospace, Consolas, monospace; pointer-events: none; }
-#wait { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: radial-gradient(circle at 50% 45%, #10172a 0%, #05070b 70%); }
-#wait b { font-size: 44px; letter-spacing: 0.32em; color: var(--glow); text-shadow: 0 0 18px var(--glow), 0 0 42px var(--hot); }
-#wait span { opacity: 0.8; } #wait small { opacity: 0.55; letter-spacing: 0.08em; }
 .panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 300px; padding: 22px 26px; background: var(--dim); border: 1px solid rgba(95, 227, 255, 0.35); border-radius: 10px; box-shadow: 0 0 30px rgba(95, 227, 255, 0.18); display: flex; flex-direction: column; gap: 10px; backdrop-filter: blur(6px); }
 .panel > b { font-size: 22px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--glow); }
 .panel button { font: inherit; color: var(--ink); background: rgba(95, 227, 255, 0.08); border: 1px solid rgba(95, 227, 255, 0.4); border-radius: 6px; padding: 9px 14px; cursor: pointer; text-align: left; }
 .panel button:hover, .panel button:focus-visible { background: rgba(95, 227, 255, 0.22); outline: none; }
 .panel label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; opacity: 0.85; }
 .panel dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 6px 0 0; font-size: 13px; opacity: 0.8; } .panel dt { color: var(--glow); }
-/* Credits: in the pause menu, folded away until opened. */
-#credits { margin-top: 10px; font-size: 11px; } #credits summary { cursor: pointer; opacity: 0.8; } #credits ul { margin: 6px 0 0; padding-left: 16px; opacity: 0.7; line-height: 1.5; } #credits a { color: inherit; }
 .panel.side { left: auto; right: 16px; top: 16px; transform: none; min-width: 280px; z-index: 5; }
 .panel.side code { font: 11px/1.3 ui-monospace, Consolas, monospace; opacity: 0.7; word-break: break-all; }
 #tune { width: 360px; max-height: calc(100vh - 32px); overflow: hidden; padding: 12px 12px 10px; gap: 8px; }
@@ -263,3 +258,98 @@ body.clean #hud, body.clean #cross { display: none !important; }
 @keyframes s-burst { from { transform: rotate(45deg) scale(0.3); opacity: 1; } to { transform: rotate(45deg) scale(1.6); opacity: 0; } }
 @keyframes s-god { 0% { filter: hue-rotate(0deg) brightness(1.15); } 50% { filter: hue-rotate(-40deg) brightness(1.5); } 100% { filter: hue-rotate(0deg) brightness(1.15); } }
 @media (min-width: 1500px) { #hud .s-meter { zoom: 1.3; } }
+
+/* ==== Loading screen and title (src/neon/menu.ts) ==== */
+#wait { --w-c: #5fe3ff; --w-h: #ff2e88; position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; overflow: hidden; cursor: default;
+  background: radial-gradient(ellipse at 50% 120%, rgba(255, 46, 136, 0.28), transparent 55%), radial-gradient(ellipse at 50% -20%, rgba(95, 227, 255, 0.18), transparent 50%), #04060b;
+  font: 13px/1.4 ui-monospace, "Cascadia Mono", Consolas, "BIZ UDGothic", "Yu Gothic", Meiryo, monospace; letter-spacing: 0.12em; transition: opacity 0.45s, transform 0.45s; }
+#wait.w-ready { cursor: pointer; }
+#wait.w-out { opacity: 0; transform: scale(1.06); pointer-events: none; }
+/* Rain: two layers of thin streaks that fall; a gradient, not particles, so it costs nothing to speak of. */
+#wait .w-rain { position: absolute; inset: -20% 0 0; opacity: 0.35; background:
+  repeating-linear-gradient(100deg, transparent 0 46px, rgba(160, 220, 255, 0.22) 46px 47px, transparent 47px 91px),
+  repeating-linear-gradient(97deg, transparent 0 71px, rgba(255, 120, 200, 0.14) 71px 72px, transparent 72px 133px);
+  background-size: 100% 240px, 100% 330px; animation: w-fall 0.9s linear infinite; }
+#wait .w-frame { position: absolute; inset: 22px; pointer-events: none; border: 0; background: linear-gradient(var(--w-c), var(--w-c)) left top / 140px 2px no-repeat, linear-gradient(var(--w-c), var(--w-c)) left top / 2px 140px no-repeat,
+  linear-gradient(var(--w-h), var(--w-h)) right bottom / 140px 2px no-repeat, linear-gradient(var(--w-h), var(--w-h)) right bottom / 2px 140px no-repeat; clip-path: none; opacity: 0.8; }
+#wait .w-logo { position: relative; display: flex; flex-direction: column; align-items: center; }
+#wait .w-logo b { position: relative; font: italic 700 clamp(48px, 8.5vw, 132px)/0.95 Bahnschrift, "Agency FB", Impact, "Arial Narrow", sans-serif; font-stretch: condensed; letter-spacing: 0.06em; color: #eafcff;
+  transform: skewX(-8deg); text-shadow: -4px 0 rgba(255, 46, 136, 0.8), 4px 0 rgba(95, 227, 255, 0.8), 0 0 28px rgba(95, 227, 255, 0.7), 0 0 80px rgba(255, 46, 136, 0.45); }
+#wait .w-logo b::before, #wait .w-logo b::after { content: attr(data-t); position: absolute; inset: 0; text-shadow: none; opacity: 0; animation: w-tear 3.2s steps(1) infinite; }
+#wait .w-logo b::before { color: var(--w-h); clip-path: inset(20% 0 55% 0); }
+#wait .w-logo b::after { color: var(--w-c); clip-path: inset(60% 0 12% 0); animation-delay: -1.3s; }
+#wait .w-logo i { font-style: normal; font-size: clamp(14px, 1.6vw, 22px); letter-spacing: 0.9em; margin: 10px 0 0 0.9em; color: var(--w-h); text-shadow: 0 0 12px var(--w-h); }
+#wait .w-sub { font-size: 12px; color: rgba(234, 252, 255, 0.75); } #wait .w-sub span { color: var(--w-c); }
+#wait .w-load { width: min(560px, 80vw); margin-top: 34px; transition: opacity 0.3s; }
+#wait .w-status { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 7px; font-size: 11px; color: var(--w-c); }
+#wait .w-status b { font: italic 700 22px/1 Bahnschrift, Impact, sans-serif; color: #eafcff; text-shadow: 0 0 10px var(--w-c); font-variant-numeric: tabular-nums; }
+#wait .w-step::before { content: "▶ "; animation: hud-blink 1s steps(1) infinite; }
+#wait .w-bar { position: relative; height: 6px; background: rgba(95, 227, 255, 0.1); clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); overflow: hidden; }
+#wait .w-bar i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(0); transition: transform 0.35s ease-out; background: linear-gradient(90deg, var(--w-h), var(--w-c)); box-shadow: 0 0 12px var(--w-c); }
+#wait .w-bar::after { content: ""; position: absolute; inset: 0; width: 18%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent); animation: w-scan 1.6s linear infinite; }
+#wait .w-tip { min-height: 2.8em; margin: 14px 0 0; font-size: 12px; color: rgba(234, 252, 255, 0.7); letter-spacing: 0.06em; }
+#wait .w-start { margin-top: 26px; font: inherit; color: #eafcff; background: none; border: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#wait .w-start b { font: italic 700 30px/1 Bahnschrift, Impact, sans-serif; letter-spacing: 0.3em; padding: 12px 34px; border: 1px solid var(--w-c); box-shadow: 0 0 18px rgba(95, 227, 255, 0.35), inset 0 0 18px rgba(95, 227, 255, 0.2);
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); background: rgba(95, 227, 255, 0.08); animation: w-pulse 1.4s ease-in-out infinite; }
+#wait .w-start small { font-size: 11px; color: var(--w-h); letter-spacing: 0.5em; }
+#wait.w-ready .w-load { opacity: 0.45; }
+#wait .w-foot { position: absolute; bottom: 34px; font-size: 10px; opacity: 0.4; letter-spacing: 0.3em; }
+@keyframes w-fall { to { background-position: -40px 240px, -30px 330px; } }
+@keyframes w-scan { from { transform: translateX(-100%); } to { transform: translateX(600%); } }
+@keyframes w-pulse { 50% { box-shadow: 0 0 34px rgba(95, 227, 255, 0.6), inset 0 0 24px rgba(95, 227, 255, 0.35); background: rgba(95, 227, 255, 0.16); } }
+@keyframes w-tear { 0%, 100% { opacity: 0; transform: none; } 4% { opacity: 0.85; transform: translateX(-9px); } 7% { opacity: 0.85; transform: translateX(6px); } 9% { opacity: 0; } 61% { opacity: 0.7; transform: translateX(12px); } 63% { opacity: 0; } }
+
+/* ==== Pause menu ==== */
+#pause { position: fixed; inset: 0; z-index: 4; display: flex; align-items: stretch; pointer-events: none; color: #eafcff;
+  font: 13px/1.4 ui-monospace, "Cascadia Mono", Consolas, "BIZ UDGothic", "Yu Gothic", Meiryo, monospace; letter-spacing: 0.08em;
+  background: linear-gradient(90deg, rgba(3, 6, 12, 0.92) 0, rgba(3, 6, 12, 0.78) 30%, rgba(3, 6, 12, 0.35) 62%, rgba(3, 6, 12, 0.2)),
+    repeating-linear-gradient(0deg, rgba(95, 227, 255, 0.035) 0 1px, transparent 1px 3px); }
+#pause:not([hidden]) { animation: p-in 0.25s ease-out; }
+#pause > * { pointer-events: auto; }
+#pause .p-side { width: min(420px, 36vw); padding: 7vh 0 5vh 5vw; display: flex; flex-direction: column; gap: 4vh; }
+#pause .p-logo b { display: block; font: italic 700 46px/1 Bahnschrift, Impact, sans-serif; font-stretch: condensed; letter-spacing: 0.05em; transform: skewX(-8deg); transform-origin: left;
+  text-shadow: -2px 0 rgba(255, 46, 136, 0.8), 2px 0 rgba(95, 227, 255, 0.8), 0 0 20px rgba(95, 227, 255, 0.5); }
+#pause .p-logo i { font-style: normal; font-size: 11px; color: #ff2e88; letter-spacing: 0.4em; }
+#pause nav { display: flex; flex-direction: column; gap: 6px; }
+#pause nav button { position: relative; font: italic 700 26px/1 Bahnschrift, Impact, sans-serif; letter-spacing: 0.14em; color: rgba(234, 252, 255, 0.8); text-align: left; padding: 11px 18px 11px 22px;
+  background: transparent; border: 0; cursor: pointer; transition: transform 0.12s, color 0.12s, background 0.12s; clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); }
+#pause nav button span { display: inline-block; width: 4.2em; font: 12px ui-monospace, Consolas, "Yu Gothic", monospace; letter-spacing: 0.2em; color: #5fe3ff; opacity: 0.75; vertical-align: middle; }
+#pause nav button::before { content: ""; position: absolute; left: 0; top: 18%; bottom: 18%; width: 3px; background: #5fe3ff; box-shadow: 0 0 10px #5fe3ff; transform: scaleY(0); transition: transform 0.12s; }
+#pause nav button:hover, #pause nav button:focus-visible { outline: none; color: #fff; transform: translateX(10px); background: linear-gradient(90deg, rgba(95, 227, 255, 0.22), rgba(95, 227, 255, 0.02)); }
+#pause nav button:hover::before, #pause nav button:focus-visible::before, #pause nav button.p-on::before { transform: scaleY(1); }
+#pause nav button.p-on { color: #fff; }
+#pause nav .p-main { color: #fff; font-size: 32px; }
+#pause nav .p-main::after { content: ""; position: absolute; right: 30px; top: 50%; width: 9px; height: 9px; margin-top: -5px; border: solid #ff2e88; border-width: 2px 2px 0 0; transform: rotate(45deg); opacity: 0; transition: opacity 0.12s, right 0.12s; }
+#pause nav .p-main:hover::after { opacity: 1; right: 22px; }
+#pause .p-hint { margin-top: auto; font-size: 10px; opacity: 0.45; letter-spacing: 0.25em; }
+#pause .p-page { align-self: center; width: min(620px, 46vw); max-height: 82vh; overflow-y: auto; margin-left: 4vw; padding: 26px 30px; scrollbar-width: thin;
+  background: linear-gradient(135deg, rgba(8, 16, 28, 0.88), rgba(4, 8, 16, 0.8)); border: 1px solid rgba(95, 227, 255, 0.3);
+  clip-path: polygon(0 0, calc(100% - 24px) 0, 100% 24px, 100% 100%, 24px 100%, 0 calc(100% - 24px)); box-shadow: inset 0 0 40px rgba(95, 227, 255, 0.06); }
+#pause .p-page h2 { margin: 0 0 16px; font: italic 700 28px/1 Bahnschrift, Impact, sans-serif; letter-spacing: 0.16em; color: #fff; border-bottom: 1px solid rgba(95, 227, 255, 0.25); padding-bottom: 10px; }
+#pause .p-page h2 span { font: 12px ui-monospace, Consolas, "Yu Gothic", monospace; letter-spacing: 0.3em; color: #ff2e88; margin-right: 12px; vertical-align: middle; }
+#pause .k-rows { display: flex; flex-direction: column; gap: 2px; }
+#pause .k-row { display: grid; grid-template-columns: 210px 1fr; align-items: center; gap: 14px; padding: 6px 4px; border-bottom: 1px solid rgba(95, 227, 255, 0.07); font-size: 12px; color: rgba(234, 252, 255, 0.85); }
+#pause .k-keys { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+#pause kbd { min-width: 28px; padding: 4px 7px; text-align: center; font: 700 11px/1 ui-monospace, Consolas, monospace; color: #eafcff; background: rgba(95, 227, 255, 0.1); border: 1px solid rgba(95, 227, 255, 0.45); border-bottom-width: 3px; border-radius: 4px; }
+#pause kbd.k-wide { min-width: 52px; }
+#pause .k-row.dev { opacity: 0.55; }
+#pause .p-slider { display: grid; grid-template-columns: 210px 1fr; align-items: center; gap: 14px; margin-top: 18px; font-size: 12px; color: #5fe3ff; text-align: right; }
+#pause .p-slider input { accent-color: #5fe3ff; }
+#pause #credits ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; font-size: 12px; color: rgba(234, 252, 255, 0.8); }
+#pause #credits li { padding-left: 14px; position: relative; } #pause #credits li::before { content: ""; position: absolute; left: 0; top: 0.55em; width: 5px; height: 5px; background: #ff2e88; transform: rotate(45deg); }
+#pause #credits a { color: #5fe3ff; }
+/* Settings over the menu: it takes the page's place. */
+body:has(#settings:not([hidden])) #pause .p-page { display: none; }
+@keyframes p-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* ==== Settings and the error panel, in the same style ==== */
+#settings, #sorry { background: linear-gradient(135deg, rgba(8, 16, 28, 0.94), rgba(4, 8, 16, 0.9)); border: 1px solid rgba(95, 227, 255, 0.3); border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px)); font-family: ui-monospace, "Cascadia Mono", Consolas, "Yu Gothic", monospace; letter-spacing: 0.03em; }
+#settings { right: auto; left: calc(min(420px, 36vw) + 4vw); top: 9vh; width: min(460px, 42vw); max-height: 82vh; padding: 20px 22px; }
+#settings > b { font: italic 700 28px/1 Bahnschrift, Impact, sans-serif; letter-spacing: 0.16em; color: #fff; border-bottom: 1px solid rgba(95, 227, 255, 0.25); padding-bottom: 10px; margin-bottom: 6px; }
+#settings details { border-radius: 0; }
+#sorry > b { font: italic 700 26px/1.1 Bahnschrift, Impact, sans-serif; letter-spacing: 0.08em; color: #ff2e88; }
+/* In the zone (S and up): the letter beats. */
+#hud .s-meter.s-zone .s-rank { animation: s-beat 0.55s ease-in-out infinite; }
+@keyframes s-beat { 50% { transform: scale(1.06); } }
+body:has(#pause:not([hidden])) #stats, body:has(#wait:not([hidden])) #stats { display: none; }

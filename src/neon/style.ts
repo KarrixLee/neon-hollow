@@ -2,14 +2,24 @@
 // it drains when the blade is idle and drops hard when the player is hit. Drawn in the HUD on the right, under the threat
 // count: a big slanted letter that slams in with a colour split as it climbs and tears away as it falls, its name, a bar
 // for the way to the next rank, and the hits of the combo. sword.ts calls styled() as its hits land, and asks rank() for
-// how long a hit should hold the world (the higher the rank, the heavier). Its styles are the #hud .s-* block of neon.css.
-import { HURT } from "./fx.ts";
+// how long a hit should hold the world (the higher the rank, the heavier). The other spells count too, for less: up close
+// is where style is earned. From S up the player is in the zone: the picture's edges close in and pale (WARP.focus, which
+// the picture already works out, so it costs nothing), and walking and jumping are stronger (ZONE, read by game.ts).
+// Its styles are the #hud .s-* block of neon.css.
+import { HURT, SPELL, TARGETS, type Target } from "./fx.ts";
 import type { System } from "./game.ts";
+import { WARP } from "../picture.ts";
 
-/** Tuning (F2, "Spirit Blade: style rank"). Points: 100 to a rank, 7 ranks. */
+/** Tuning (F2, "Spirit Blade: style rank"). */
 export const STYLE = {
   /** Points for a cut that lands, the third cut of the combo, a wave (times its power), a cut of the world burst, and a kill. */
   cut: 30, finisher: 50, wave: 55, burst: 32, kill: 60,
+  /** Points for a hit of another spell (times 0.5 + its power): from afar, style comes slower. */
+  spell: 14,
+  /** Points where each rank begins, D to SSS: each needs more than the last. */
+  at: [0, 80, 180, 300, 450, 620, 820], top: 1000,
+  /** In the zone (S and up): walking, running and jumping are this much stronger at S, SS and SSS; and the edges close in this much. */
+  zoneMove: [1.12, 1.22, 1.32], zoneFocus: [0.45, 0.6, 0.75],
   /** A hit of another kind than the last two is worth this much more. */
   variety: 1.3,
   /** Seconds after the last hit before the meter drains; then points a second, plus this much more for each rank. */
@@ -32,23 +42,33 @@ const RANKS = [
   { id: "SS", jp: "狂", name: "SURGE", color: "#ff2e68" },
   { id: "SSS", jp: "神", name: "SINGULARITY", color: "#ffd84a" },
 ];
-const TOP = RANKS.length * 100 - 1;
+/** The zone, eased in and out: how much stronger moving is (1 not at all), how much higher a jump goes, and how deep in it the player is (0 to 1). */
+export const ZONE = { move: 1, jump: 1, depth: 0 };
 
-let points = 0, since = 99, hits = 0, last: string[] = [], hurtAmount = 0, hurtAge = 0, fresh = 0;
+let points = 0, since = 99, hits = 0, last: string[] = [], hurtAmount = 0, hurtAge = 0, fresh = 0, lastAt = 0;
+/** Hits of the other spells: each target's struck is wrapped once (as hud.ts does), and counts when the blade is not in hand (the blade counts its own). */
+const wrapped = new WeakSet<Target>();
+function watch() {
+  for (const t of TARGETS) {
+    if (wrapped.has(t)) continue; wrapped.add(t); const struck = t.struck;
+    t.struck = function (power, at, from, how) { const was = t.alive; struck.call(t, power, at, from, how); if (SPELL.current !== 3 && was) styled(`spell${SPELL.current}`, Math.min(1, Math.max(0, power)), !t.alive); };
+  }
+}
 
 /** A hit of the blade landed: `kind` cut, finisher, wave, burst; `power` 0 to 1 (a wave's); `killed` if it felled what it hit. */
-export function styled(kind: "cut" | "finisher" | "wave" | "burst", power = 1, killed = false) {
-  const r = Math.floor(points / 100);
-  let gain = kind === "cut" ? STYLE.cut : kind === "finisher" ? STYLE.finisher : kind === "wave" ? STYLE.wave * (0.5 + 0.5 * power) : STYLE.burst;
+export function styled(kind: "cut" | "finisher" | "wave" | "burst" | `spell${number}`, power = 1, killed = false) {
+  const r = Math.max(0, rank()), now = performance.now();
+  let gain = kind === "cut" ? STYLE.cut : kind === "finisher" ? STYLE.finisher : kind === "wave" ? STYLE.wave * (0.5 + 0.5 * power) : kind === "burst" ? STYLE.burst : STYLE.spell * (0.5 + power);
   if (!last.includes(kind)) gain *= STYLE.variety;
-  if (killed) gain += STYLE.kill;
-  gain *= 1 - 0.07 * r; // the top is harder to reach
-  points = Math.min(TOP, points + gain); since = 0; hits++; fresh++;
+  /* Many hits of one cast at once (cards, a blast) count as less than as many casts. */ if (kind.startsWith("spell") && kind === last[last.length - 1] && now - lastAt < 120) gain *= 0.5;
+  if (killed) gain += kind.startsWith("spell") ? STYLE.kill * 0.6 : STYLE.kill;
+  gain *= 1 - 0.04 * r; // the top is harder to reach
+  points = Math.min(STYLE.top, points + gain); since = 0; hits++; fresh++; lastAt = now;
   last.push(kind); if (last.length > 2) last.shift();
 }
 
 /** The rank now, 0 (D) to 6 (SSS), or -1 when there is none; and how much heavier a hit is for it (1 to STYLE.heavier). */
-export function rank() { return points > 0 ? Math.floor(points / 100) : -1; }
+export function rank() { if (points <= 0) return -1; let r = 0; while (r + 1 < STYLE.at.length && points >= STYLE.at[r + 1]) r++; return r; }
 export function weight() { const r = rank(); return r < 0 ? 1 : 1 + (STYLE.heavier - 1) * r / (RANKS.length - 1); }
 
 export function style(): System {
@@ -98,6 +118,11 @@ export function style(): System {
     clear() { points = 0; since = 99; hits = 0; fresh = 0; last = []; },
     update(dt, game) {
       if (!root && !build()) return;
+      watch();
+      // The zone: from S up, eased in fast and out slowly.
+      { const r = rank(), z = r - 4, want = z >= 0 ? 1 : 0, k = 1 - Math.exp(-dt * (want ? 6 : 2)); ZONE.depth += (want - ZONE.depth) * k;
+        const move = z >= 0 ? STYLE.zoneMove[z] : 1, focus = z >= 0 ? STYLE.zoneFocus[z] : 0; ZONE.move += (move - ZONE.move) * k; ZONE.jump = 1 + (ZONE.move - 1) * 0.8;
+        WARP.focus.value = focus * ZONE.depth; root!.classList.toggle("s-zone", ZONE.depth > 0.5); }
       if (game.paused) return;
 
       // A hit on the player costs style, and ends the count.
@@ -117,8 +142,8 @@ export function style(): System {
       if (r >= 0 && r !== shown) { show(r, shown); shown = r; }
       if (r < 0) shown = -1;
 
-      const f = r < 0 ? 0 : Math.round(points % 100);
-      if (f !== fill) { fill = f; bar.style.transform = `scaleX(${(r === RANKS.length - 1 ? 1 : f / 100).toFixed(2)})`; }
+      const lo = STYLE.at[Math.max(0, r)], hi = STYLE.at[r + 1] ?? STYLE.top, f = r < 0 ? 0 : Math.round(100 * Math.min(1, (points - lo) / (hi - lo)));
+      if (f !== fill) { fill = f; bar.style.transform = `scaleX(${(f / 100).toFixed(2)})`; }
       if (hits !== counted) {
         counted = hits; count.textContent = String(hits); label.textContent = hits === 1 ? "HIT" : "HITS";
         root!.classList.toggle("s-counting", hits > 1);

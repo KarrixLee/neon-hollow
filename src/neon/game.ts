@@ -14,7 +14,7 @@ import { lightning } from "./lightning.ts";
 import { ghosts } from "./ghosts.ts";
 import { rainSpear } from "./rainspear.ts";
 import { hud } from "./hud.ts";
-import { style } from "./style.ts";
+import { ZONE, style } from "./style.ts";
 import { sakuraCards } from "./cards.ts";
 import { sword } from "./sword.ts";
 import { brutes } from "./brutes.ts";
@@ -24,6 +24,8 @@ import { tune } from "./tune.ts";
 import { stepLoop } from "./studio.ts";
 import { rest, wake } from "./sleep.ts";
 import { CAPTURE, startCapture, stopCapture } from "./capture.ts";
+import { DEV } from "./dev.ts";
+import { loading, menu as menuPages, title } from "./menu.ts";
 
 /** Something of the game that runs every frame: spells, ghosts, effects. */
 export type System = { update(dt: number, game: Game): void; /** Drops all that passes (effects, idles, holds): F2's "Clear effects". Enemies and the player stay. */ clear?(): void; /** Runs on real time, not the world's, which a hit or a slow spell slows: the hands, the HUD. */ live?: boolean };
@@ -36,7 +38,7 @@ const deviceMemory = (navigator as any).deviceMemory ?? 4;
 /** ThreeRT's own window (tools/neon-native.ts): no browser. */
 const native = !!(globalThis as any).ThreeRT;
 /** ?studio: a plain backdrop, no city streamed, the F2 panel open and no enemies, for tuning the hands without a wait. */
-const studio = new URLSearchParams(location.search).has("studio");
+const studio = DEV && new URLSearchParams(location.search).has("studio");
 STUDIO.on = studio;
 /** The city's own settings for a browser (src/main.ts), with the arena's night and rain and no traffic. */
 const options = {
@@ -52,8 +54,11 @@ const options = {
   hybrid: { renderScale: innerWidth * innerHeight * devicePixelRatio ** 2 / 4 > 1600 * 900 * 1.02 ? 1 / 3 : innerWidth * devicePixelRatio > 1400 ? 0.5 : 0.5833, upscaler: "auto" },
 };
 
-const note = $("#wait span");
-const town = await Town.load({ ...options, studio }, what => { if (note) note.textContent = `Loading ${what}`; });
+/* The loading bar: the town's steps, then the city streaming in round the player (in the frame loop, till it is there). */
+const STEPS: Record<string, [number, string]> = { renderer: [0.1, "STARTING THE RENDERER"], materials: [0.2, "LOADING MATERIALS"], city: [0.32, "LOADING SHIBUYA"], people: [0.4, "LOADING"] };
+loading(0.06, "STARTING THE RENDERER");
+const town = await Town.load({ ...options, studio }, what => { const [k, label] = STEPS[what] ?? [0.3, "LOADING"]; loading(k, label); });
+loading(0.42, "STREAMING THE CITY"); menuPages();
 const { camera, net, city } = town, canvas = town.renderer.domElement, looks = tune(town);
 /* The hands come a moment after the city; till then there are none. */ hands(town.scene).then(s => systems.unshift(s), e => console.warn("no hands:", e));
 /* Lightning Arc, the first spell. */ lightning(town).then(s => systems.push(s), e => console.warn("no lightning:", e));
@@ -130,7 +135,7 @@ function shoved(dt: number) {
 let feet = 0, aloft = 0;
 /** Walks: along the ground, round what stands in the way, over kerbs; and never out of the arena. */
 function walk(dt: number, x: number, z: number, run: boolean, jump: boolean) {
-  const v = (run ? 6.5 : 3.2) * (1 - Math.min(0.75, 0.6 * slow + 0.55 * curse.slow)), k = 1 - Math.exp(-dt * 10), stands = at.y < floor(at.x, at.z) + 1.67;
+  const v = (run ? 6.5 : 3.2) * ZONE.move * (1 - Math.min(0.75, 0.6 * slow + 0.55 * curse.slow)), k = 1 - Math.exp(-dt * 10), stands = at.y < floor(at.x, at.z) + 1.67;
   const fly = dashing(dt, x, z, stands);
   if (!fly) { vel.x += (x * v - vel.x) * k; vel.z += (z * v - vel.z) * k; at.x += vel.x * dt; at.z += vel.z * dt; walls.push(at); }
   shoved(dt);
@@ -138,7 +143,7 @@ function walk(dt: number, x: number, z: number, run: boolean, jump: boolean) {
   /* Heavy bodies stand: the player is put back out of them, and loses the speed that went into them. */ for (const s of SOLIDS) { if (!s.on) continue; const ox = at.x - s.at.x, oz = at.z - s.at.z, l = Math.hypot(ox, oz); if (l >= s.radius) continue; const nx = l > 1e-3 ? ox / l : Math.cos(heading + Math.PI), nz = l > 1e-3 ? oz / l : Math.sin(heading + Math.PI); at.x = s.at.x + nx * s.radius; at.z = s.at.z + nz * s.radius; const into = vel.x * nx + vel.z * nz; if (into < 0) { vel.x -= into * nx; vel.z -= into * nz; } const kin = KNOCK.x * nx + KNOCK.z * nz; if (kin < 0) { KNOCK.x -= kin * nx; KNOCK.z -= kin * nz; } walls.push(at); }
   const dx = at.x - ARENA.centre.x, dz = at.z - ARENA.centre.z, d = Math.hypot(dx, dz);
   if (d > ARENA.radius) { const back = (d - ARENA.radius) / d; at.x -= dx * back; at.z -= dz * back; }
-  /* 1.4 m up (was 0.9), with the same quick fall. */ if (jump && stands) vel.y = 5.2; vel.y = fly && !stands ? 0 : vel.y - 9.8 * dt; at.y += vel.y * dt;
+  /* 1.4 m up (was 0.9), with the same quick fall. */ if (jump && stands) vel.y = 5.2 * ZONE.jump; vel.y = fly && !stands ? 0 : vel.y - 9.8 * dt; at.y += vel.y * dt;
   const y = floor(at.x, at.z) + 1.64; if (at.y < y) { at.y += (y - at.y) * (1 - Math.exp(-dt * 14)); if (y - at.y > 0.3) at.y = y - 0.3; vel.y = Math.max(0, vel.y); }
   const speed = Math.hypot(vel.x, vel.z), before = step; step += speed * dt * 1.9; /* No head bob: the camera stays level while walking. */
   /* The feet are heard off the walk's step counter, as often as the hands' stride goes (GAIT): not in the air, nor in a dash. */
@@ -213,9 +218,9 @@ canvas.addEventListener("click", () => { if (game.paused && ready) void play(); 
 if (studio) canvas.addEventListener("mousedown", e => { if (e.button === 0 && !document.pointerLockElement) (globalThis as any).NEON_HOLD?.(true); });
 /* Natively F11 takes the whole screen and gives it back (a browser does so by itself). */
 if (native) addEventListener("keydown", e => { if (e.code === "F11" && !e.repeat) void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(err => console.warn(err)); });
-addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat && !game.paused) INSPECT.want = true; if (e.code === "Space") e.preventDefault(); if (e.code === "F2") { e.preventDefault(); looks.toggle(); if (!game.paused) { pause(true); void document.exitPointerLock?.(); } return; } if (game.paused) return; down.add(e.code); if (e.code === "KeyQ" && !e.repeat) dash.wanted = true; if (e.code === "KeyH") $("#stats")?.toggleAttribute("hidden"); });
+addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat && !game.paused) INSPECT.want = true; if (e.code === "Space") e.preventDefault(); if (e.code === "F2" && DEV) { e.preventDefault(); looks.toggle(); if (!game.paused) { pause(true); void document.exitPointerLock?.(); } return; } if (game.paused) return; down.add(e.code); if (e.code === "KeyQ" && !e.repeat) dash.wanted = true; if (e.code === "KeyH") $("#stats")?.toggleAttribute("hidden"); });
 addEventListener("keyup", e => down.delete(e.code));
-/* Filming: F9 starts and stops a take (capture.ts). */ addEventListener("keydown", e => { if (e.code !== "F9" || e.repeat) return; e.preventDefault(); if (CAPTURE.on) stopCapture(); else void startCapture(canvas); });
+/* Filming: F9 starts and stops a take (capture.ts). */ addEventListener("keydown", e => { if (e.code !== "F9" || e.repeat || !DEV) return; e.preventDefault(); if (CAPTURE.on) stopCapture(); else void startCapture(canvas); });
 addEventListener("pointermove", e => { if (document.pointerLockElement !== canvas) return; const k = 0.0021 * Number(slider?.value ?? sensitivity) * (CAPTURE.on ? CAPTURE.look : 1); heading += e.movementX * k; tilt = Math.max(-1.45, Math.min(1.45, tilt - e.movementY * k)); });
 addEventListener("resize", () => town.resize());
 let startPressed = false;
@@ -235,7 +240,7 @@ function clearAll() {
   /* The last frames are not blended into the next. */ town.picture.reset();
 }
 
-let ready = false, f = 0, last = performance.now(), since = last, meant = NaN, sum = 0, count = 0;
+let streamPeak = 1, ready = false, f = 0, last = performance.now(), since = last, meant = NaN, sum = 0, count = 0;
 const opened = performance.now(), stats = $("#stats");
 const setup = settings({ quality: (share, d) => { town.quality = { share, pixels: options.pixels * (DETAIL[d]?.[1] ?? 1) }; }, fov: f => { camera.fov = f; camera.updateProjectionMatrix(); }, look: looks.look, apply: looks.apply, stats });
 $("#open-settings")?.addEventListener("click", () => setup.toggle());
@@ -258,8 +263,9 @@ town.renderer.setAnimationLoop((time: number) => {
   const fov = camera.fov, punch = DASH.fov * rush() - 6 * curse.slow /* slowed, the view narrows */ + (FX.recoil.age < 0.6 ? (2 + 6 * FX.recoil.power) * (1 - Math.exp(-FX.recoil.age * 60)) * Math.exp(-FX.recoil.age * 10) : 0) + (FX.punch.age < 0.4 ? FX.punch.fov * (1 - Math.exp(-FX.punch.age * 80)) * Math.exp(-FX.punch.age * 13) * 1.4 : 0); FX.punch.age += live; if (Math.abs(punch) > 0.01) { camera.fov = fov + punch; camera.updateProjectionMatrix(); }
   for (const f of FX.frame) f(); if (ready) rest(town.scene);
   town.frame(dt, ready ? 2.5 : 30); if (Math.abs(punch) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  if (!ready) { const st = city.stats, left = st.waiting + st.close * 4 + (town.there ? 0 : 1); streamPeak = Math.max(streamPeak, left, 1); loading(0.42 + 0.56 * (1 - left / streamPeak), st.close ? "STREAMING THE CITY" : "COMPILING SHADERS"); }
   if (!ready && f > 8 && (studio || town.there || now - opened > 90000)) {
-    ready = true; town.complete(); $("#wait")?.setAttribute("hidden", ""); if (studio) { pause(false); $("#pause")?.setAttribute("hidden", ""); } else pause(true); console.log(`ready after ${((now - opened) / 1000).toFixed(1)} s`);
+    ready = true; town.complete(); if (studio) { $("#wait")?.setAttribute("hidden", ""); pause(false); $("#pause")?.setAttribute("hidden", ""); } else { pause(true); title(() => void play()); } console.log(`ready after ${((now - opened) / 1000).toFixed(1)} s`);
     void (town.renderer.backend as any).device?.queue?.onSubmittedWorkDone?.();
   }
   // A burst of effects is not the scene: the detail is not changed for it (a change of detail costs the city a stall the first time).
