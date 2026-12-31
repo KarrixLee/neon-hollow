@@ -221,7 +221,7 @@ if (native) addEventListener("keydown", e => { if (e.code === "F11" && !e.repeat
 addEventListener("keydown", e => { if (e.code === "KeyF" && !e.repeat && !game.paused) INSPECT.want = true; if (e.code === "Space") e.preventDefault(); if (e.code === "F2" && DEV) { e.preventDefault(); looks.toggle(); if (!game.paused) { pause(true); void document.exitPointerLock?.(); } return; } if (game.paused) return; down.add(e.code); if (e.code === "KeyQ" && !e.repeat) dash.wanted = true; if (e.code === "KeyH") $("#stats")?.toggleAttribute("hidden"); });
 addEventListener("keyup", e => down.delete(e.code));
 /* Filming: F9 starts and stops a take (capture.ts). */ addEventListener("keydown", e => { if (e.code !== "F9" || e.repeat || !DEV) return; e.preventDefault(); if (CAPTURE.on) stopCapture(); else void startCapture(canvas); });
-addEventListener("pointermove", e => { if (document.pointerLockElement !== canvas) return; const k = 0.0021 * Number(slider?.value ?? sensitivity) * (CAPTURE.on ? CAPTURE.look : 1); heading += e.movementX * k; tilt = Math.max(-1.45, Math.min(1.45, tilt - e.movementY * k)); });
+addEventListener("pointermove", e => { if (document.pointerLockElement !== canvas) return; const k = 0.0021 * Number(slider?.value ?? sensitivity) * (CAPTURE.on ? CAPTURE.look : 1) * /* zoomed in (aiming the bow), the look slows with it */ Math.min(1, camera.fov / SETTINGS.fov); heading += e.movementX * k; tilt = Math.max(-1.45, Math.min(1.45, tilt - e.movementY * k)); });
 addEventListener("resize", () => town.resize());
 let startPressed = false;
 

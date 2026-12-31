@@ -15,6 +15,9 @@ export const BOW = {
   form: 0.2, quick: 0.22, tapDraw: 0.38, stay: 0.28, dissolve: 0.42,
   length: 0.45, thickness: 1, brace: 0.12, bend: 0.8, turn: 28, lean: 0, rest: 0.048,
   arrow: 0.44, arrowThick: 0.55, tremble: 1,
+  /** Aiming down the drawn bow: how far the view closes in (degrees) by the full draw (slow at first, most of it near the end), the last
+   *  tightening when the draw is full (degrees), and how hard the view kicks back out as the arrow goes (times the other spells'). */
+  zoom: 11, zoomFull: 3, zoomKick: 2.2, /** How much the picture bends as the bow is drawn (1: a little). */ distort: 1,
   twang: 1, twangTime: 0.15, snap: 0.05, kick: 0.035, /** The jolt of a quick shot (degrees, shake), just a little; and of a fully charged release. */ /** The shot pushes the archer back (m): a quick shot, and a full charge. */ pushBack: 0.25, pushBackFull: 1.4, recoil: 1.2, shake: 0.12, recoilFull: 4, shakeFull: 0.45, /** The flat quick shot kicks this much harder than the others. */ flatKick: 1.6, drips: 1,
   /** Carried while the spell is in hand: the bow's lean (degrees, top to the right) and how fast it comes up to aim and goes down again (s). */ /** The left hand pushes the bow out, away from the eye, as the string is drawn (m at the full): just a little. */ push: 0.025, /** Upright shots: both hands moved right and up (m), for a quick shot and for a charged one (the flat shot has its own poses). */ quickShift: 0.22, quickLift: -0.05, chargeShift: 0.22, chargeLift: -0.055, carryCant: 34, /** Running, it is carried flat across (degrees, top to the left). */ runCant: 90, raise: 0.12, lower: 0.35,
   /** Every third shot is loosed with the bow laid flat: how far it turns (degrees; minus is clockwise, top to the right), how much closer the hands come (share of their distance), and how fast it turns (s). */ flatRoll: -80, flatNear: 0.8, flatTurn: 0.1,

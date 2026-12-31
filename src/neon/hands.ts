@@ -1,6 +1,7 @@
 // The player's hands: real hand shapes (the WebXR generic hand, MIT © 2019 Amazon, in web/neon/hands) drawn as light.
 // Four looks (V switches them), an idle that breathes, sway behind the mouse, and a cast (left click, or the right trigger).
 // The WebXR hand's skeleton is flat; `rig` makes chains of it, so that a finger bends as one: every pose is set from code.
+import { aimSound } from "./sound.ts";
 import * as THREE from "three/webgpu";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { abs, dot, float, floor, fract, hash as hash0, mix, normalView, normalize, positionLocal, positionView, positionWorld, pow, select, sin, smoothstep, step, time, uniform, vec3 } from "three/tsl";
@@ -467,7 +468,7 @@ export async function hands(scene: THREE.Scene): Promise<System> {
       orb.getWorldPosition(FX.palm); R.tips.forEach((b, i) => b.getWorldPosition(FX.tips[i]));
       L.tips.forEach((b, i) => b.getWorldPosition(CARD_LEFT.tips[i])); CARD_LEFT.seen = true;
       // The view closes in a little as it gathers, and kicks back out as it lets go.
-      { const cam = g.camera as THREE.PerspectiveCamera; fov0 ??= cam.fov; const want = fov0 - 3 * ch + 2.2 * pulse; if (Math.abs(cam.fov - want) > 1e-3) { cam.fov = want; cam.updateProjectionMatrix(); } WARP.focus.value = ch; } const seen = FX.palm.clone().project(g.camera), ring = !dealt && !thrown && as !== 3 && cs >= 0 && cs < 0.55 ? (1 - cs / 0.55) ** 2 : 0;
+      { const cam = g.camera as THREE.PerspectiveCamera; fov0 ??= cam.fov; const want = spear ? fov0 - BOW.zoom * ch ** 1.6 - (charge >= 1 ? BOW.zoomFull * (1 + 0.08 * Math.sin(t * 5)) : 0) + 2.2 * BOW.zoomKick * pulse : fov0 - 3 * ch + 2.2 * pulse; if (Math.abs(cam.fov - want) > 1e-3) { cam.fov = want; cam.updateProjectionMatrix(); } WARP.focus.value = ch; const aim = spear ? ch ** 1.6 : 0; WARP.aim.value = aim * BOW.distort * (charge >= 1 ? 1.15 + 0.1 * Math.sin(t * 5) : 1); aimSound(aim); } const seen = FX.palm.clone().project(g.camera), ring = !dealt && !thrown && as !== 3 && cs >= 0 && cs < 0.55 ? (1 - cs / 0.55) ** 2 : 0;
       (WARP.at.value as THREE.Vector2).set((seen.x + 1) / 2, WARP_UP ? (seen.y + 1) / 2 : (1 - seen.y) / 2); WARP.haze.value = ch * 0.15 + pulse * 0.7 + ring * 0.35; WARP.suck.value = (blade ? 0 : ch) * grab.pull * (charge >= 1 ? 1 + 0.15 * Math.sin(t * 31.4) : 1); WARP.suckSize.value = grab.pullSize; { const cam = g.camera as THREE.PerspectiveCamera, deep = Math.max(0.05, -orb.position.z); WARP.ballR.value = orb.visible ? 0.011 * orb.scale.x / (deep * 2 * Math.tan(cam.fov * DEG / 2)) : 0; }; WARP.ring.value = ring; WARP.radius.value = Math.max(0, cs) * 1.5; WARP.split.value = ch * 0.55 + pulse * 0.6 + ring * 0.4;
     },
   };

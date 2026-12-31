@@ -91,8 +91,15 @@ function voice(c: AudioContext, name: string, b: AudioBuffer, to: AudioNode, gai
 /** How slow motion sounds: recordings drop this share of their speed (and pitch) at the slowest, and the effects are muffled down to this (Hz). */
 export const SLOW_SOUND = { pitch: 0.45, muffle: 900 };
 /** The world is `k` slow (0 not, 1 all but stopped; game.ts, each frame): what sounds now and what starts slows and deepens with it, and the effects are muffled. The music keeps time. */
-export function slowMotion(k: number) {
-  k = Math.max(0, Math.min(1, k)); if (Math.abs(k - slowNow) < 0.02 && !(k === 0 && slowNow > 0)) return; slowNow = k;
+export function slowMotion(k: number) { slowWant = Math.max(0, Math.min(1, k)); slowed(); }
+/** How aiming the drawn bow sounds: the share of slow motion's slowing and muffling it reaches at the full draw. The music keeps time. */
+export const AIM_SOUND = { depth: 0.5 };
+/** The bow is drawn `k` (0 to 1; hands.ts, each frame): the effects slow and deepen a little with the draw, as in slow motion. */
+export function aimSound(k: number) { aimWant = Math.max(0, Math.min(1, k)) * AIM_SOUND.depth; slowed(); }
+let slowWant = 0, aimWant = 0;
+/** Slow motion and the aim, whichever slows more. */
+function slowed() {
+  const k = Math.max(slowWant, aimWant); if (Math.abs(k - slowNow) < 0.02 && !(k === 0 && slowNow > 0)) return; slowNow = k;
   const c = ctx; if (!c || !slowMuffle) return; const t = c.currentTime;
   muffle(t);
   for (const v of voices) v.src.playbackRate.setTargetAtTime(v.rate * (1 - SLOW_SOUND.pitch * k), t, 0.04);
