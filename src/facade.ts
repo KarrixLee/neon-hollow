@@ -15,11 +15,11 @@ export const stuff = (codes: N): N => int(part(codes.w.add(0.5), 16, 16));
 
 /** What the shader of glass wants to know of a pane. */
 export type Pane = { /** Metres from its middle, and over its sill. */ at: N; seed: N; habit: N; common: N; single: N; /** Which glass. */ make: N; /** 0 or 1 if it is known whether the lamps behind it are on, else less than 0. */ lit: N; warmth: N };
-export type Bare = { codes: N; hash: (p: N) => N; nw: N; Tw: N; view: N; tint: N; slow: N; night: N; lamps: N; toSun: N; base: N; rough: N; metal: N; ao: N; glow: N; normal: N; id: N; pane: Pane; /** The ground's height. */ ground: N; far: N; /** What it looks like where a window is too small to look into, and how much of that there is here. */ mean: Mean };
+export type Bare = { codes: N; hash: (p: N) => N; nw: N; Tw: N; view: N; tint: N; /** The tint as the building has it, one to a triangle and in whole steps: what its numbers are drawn from. */ mark?: N; slow: N; night: N; lamps: N; toSun: N; base: N; rough: N; metal: N; ao: N; glow: N; normal: N; id: N; pane: Pane; /** The ground's height. */ ground: N; far: N; /** What it looks like where a window is too small to look into, and how much of that there is here. */ mean: Mean };
 export type Mean = { base: N; rough: N; metal: N; ao: N; glow: N; much: N };
 
 /** Before the panes are drawn; `mean` is mixed in after. */
-export function facade({ codes, hash, nw, Tw, view, tint, slow, night, lamps, toSun, base, rough, metal, ao, glow, normal, id, pane, ground, far, mean }: Bare): void {
+export function facade({ codes, hash, nw, Tw, view, tint, mark, slow, night, lamps, toSun, base, rough, metal, ao, glow, normal, id, pane, ground, far, mean }: Bare): void {
   const c: N = codes.add(0.5).floor().toVar(), W0: N = part(c.x, 16, 4096).mul(BAY[1]).add(BAY[0]), alongZ: N = part(c.x, 1, 2).greaterThan(0.5), windows: N = part(c.x, 2, 4).toVar(), shop: N = part(c.x, 8, 2).greaterThan(0.5);
   const H: N = part(c.y, 16, 4096).mul(STOREY[1]).add(STOREY[0]).toVar(), order: N = part(c.y, 1, 4).toVar(), balcony: N = part(c.y, 8, 2).greaterThan(0.5), use: N = part(c.y, 4, 2).mul(4).add(part(c.w, 16384, 4)).toVar(), first: N = part(c.z, 256, 256).add(part(c.w, 1, 16).mul(256)).mul(FIRST[1]).add(FIRST[0]).toVar(), storeys: N = part(c.w, 256, 64).toVar(), phase: N = part(c.z, 1, 256).div(256);
   const is = (k: number): N => abs(use.sub(k)).lessThan(0.5), house: N = is(0), flats: N = is(1), office: N = is(2), hotel: N = is(3), zakkyo: N = is(4), hall: N = is(5), curtain: N = is(6);
@@ -33,7 +33,7 @@ export function facade({ codes, hash, nw, Tw, view, tint, slow, night, lamps, to
   /** Metres to a pixel, along and up. */
   const fx: N = abs(dFdx(along)).add(abs(dFdy(along))).div(t).max(1e-4).toVar(), fy: N = abs(dFdx(positionWorld.y)).add(abs(dFdy(positionWorld.y))).max(1e-4).toVar(), px: N = max(fx, fy).toVar();
   /** Which building. */
-  const seed: N = fract(dot(tint, vec3(17.31, 31.7, 57.9)).add(first.mul(3.17)).add(storeys.mul(0.137))).toVar(), one = (a: N, b: N, k: number): N => hash(vec3(a.mod(251), b.add(seed.mul(61)), k)), own = (k: number): N => fract(seed.mul(k)).toVar();
+  const seed: N = fract(dot(mark ?? tint, vec3(17.31, 31.7, 57.9)).add(first.mul(3.17)).add(storeys.mul(0.137))).toVar(), one = (a: N, b: N, k: number): N => hash(vec3(a.mod(251), b.add(seed.mul(61)), k)), own = (k: number): N => fract(seed.mul(k)).toVar();
   const r1 = own(7.13), r2 = own(13.7), r3 = own(29.3), r4 = own(41.9);
   // ---- where the openings are
   /** Homes have the way to their doors on one side of the house, and balconies on the other. */
