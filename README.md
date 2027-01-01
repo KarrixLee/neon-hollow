@@ -1,4 +1,4 @@
-# Neon Hollow
+# Neon Hollow - Exorcism
 
 **A first-person spell fight at the Shibuya Scramble Crossing, at night, in pouring rain. It runs in your browser.**
 
@@ -65,7 +65,7 @@ The city is built from Tokyo survey data, down to the kerbs and signs. The game 
 You need [Node 24](https://nodejs.org) or newer, Git and [Rust](https://rustup.rs). On Windows you also need the [MSVC Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++". A GPU with WebGPU support is needed.
 
 ```sh
-git clone https://github.com/KarrixLee/neon-hollow && cd neon-hollow
+git clone https://github.com/KarrixLee/neon-hollow-exorcism && cd neon-hollow-exorcism
 npm run setup                                                      # engine, packages, models and fonts
 npm run data                                                       # Shibuya survey data
 KEEP=-2,5,1,8 npm run bake -- shibuya arena --city=city-arena      # the arena
