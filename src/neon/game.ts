@@ -29,7 +29,8 @@ import { rest, wake } from "./sleep.ts";
 import { AFTER_FRAME, CAPTURE, startCapture, stopCapture, still } from "./capture.ts";
 import { DRONE, director, directorFree, droneFrame, droneKey, droneLook, toggleDirector, cctvPicture } from "./drone.ts";
 import { DEV } from "./dev.ts";
-import { loading, menu as menuPages, title } from "./menu.ts";
+import { downloading, loading, menu as menuPages, title } from "./menu.ts";
+import { fetched } from "../packed.ts";
 
 /** Something of the game that runs every frame: spells, ghosts, effects. */
 export type System = { update(dt: number, game: Game): void; /** Drops all that passes (effects, idles, holds): F2's "Clear effects". Enemies and the player stay. */ clear?(): void; /** Runs on real time, not the world's, which a hit or a slow spell slows: the hands, the HUD. */ live?: boolean };
@@ -61,6 +62,7 @@ const options = {
 /* The loading bar: the town's steps, then the city streaming in round the player (in the frame loop, till it is there). */
 const STEPS: Record<string, [number, string]> = { renderer: [0.1, "STARTING THE RENDERER"], materials: [0.2, "LOADING MATERIALS"], city: [0.32, "LOADING SHIBUYA"], people: [0.4, "LOADING"] };
 loading(0.06, "STARTING THE RENDERER");
+downloading(() => fetched.bytes);
 const town = await Town.load({ ...options, studio }, what => { const [k, label] = STEPS[what] ?? [0.3, "LOADING"]; loading(k, label); });
 loading(0.42, "STREAMING THE CITY"); menuPages();
 const { camera, net, city } = town, canvas = town.renderer.domElement, looks = tune(town);

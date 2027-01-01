@@ -287,6 +287,12 @@ body.clean #hud, body.clean #cross { display: none !important; }
 #wait .w-bar { position: relative; height: 6px; background: rgba(95, 227, 255, 0.1); clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); overflow: hidden; }
 #wait .w-bar i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(0); transition: transform 0.35s ease-out; background: linear-gradient(90deg, var(--w-h), var(--w-c)); box-shadow: 0 0 12px var(--w-c); }
 #wait .w-bar::after { content: ""; position: absolute; inset: 0; width: 18%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent); animation: w-scan 1.6s linear infinite; }
+#wait .w-sub-load { margin-top: 8px; }
+#wait .w-sub-bar { height: 3px; overflow: hidden; background: rgba(95, 227, 255, 0.14); }
+#wait .w-sub-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--w-c), var(--w-h)); box-shadow: 0 0 8px var(--w-h); transform-origin: left; transform: scaleX(0); transition: transform 0.25s linear; }
+#wait .w-sub-load.w-idle .w-sub-bar i { width: 30%; transform: none !important; animation: w-seek 1.2s ease-in-out infinite; }
+@keyframes w-seek { from { margin-left: -30%; } to { margin-left: 100%; } }
+#wait .w-net { min-height: 1.4em; margin: 6px 0 0; font-size: 11px; color: rgba(234, 252, 255, 0.6); letter-spacing: 0.1em; text-align: right; font-variant-numeric: tabular-nums; }
 #wait .w-tip { min-height: 2.8em; margin: 14px 0 0; font-size: 12px; color: rgba(234, 252, 255, 0.7); letter-spacing: 0.06em; }
 #wait .w-start { margin-top: 26px; font: inherit; color: #eafcff; background: none; border: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 #wait .w-start b { font: italic 700 30px/1 Bahnschrift, Impact, sans-serif; letter-spacing: 0.3em; padding: 12px 34px; border: 1px solid var(--w-c); box-shadow: 0 0 18px rgba(95, 227, 255, 0.35), inset 0 0 18px rgba(95, 227, 255, 0.2);
