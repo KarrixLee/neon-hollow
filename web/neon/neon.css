@@ -278,6 +278,7 @@ body.clean #hud, body.clean #cross { display: none !important; }
 #wait .w-logo b::before, #wait .w-logo b::after { content: attr(data-t); position: absolute; inset: 0; text-shadow: none; opacity: 0; animation: w-tear 3.2s steps(1) infinite; }
 #wait .w-logo b::before { color: var(--w-h); clip-path: inset(20% 0 55% 0); }
 #wait .w-logo b::after { color: var(--w-c); clip-path: inset(60% 0 12% 0); animation-delay: -1.3s; }
+#wait .w-logo em { font: italic 700 clamp(20px, 3vw, 44px)/1 Bahnschrift, "Agency FB", Impact, "Arial Narrow", sans-serif; letter-spacing: 0.7em; margin: 8px 0 0 0.7em; color: var(--w-c); text-shadow: 0 0 14px var(--w-c); }
 #wait .w-logo i { font-style: normal; font-size: clamp(14px, 1.6vw, 22px); letter-spacing: 0.9em; margin: 10px 0 0 0.9em; color: var(--w-h); text-shadow: 0 0 12px var(--w-h); }
 #wait .w-sub { font-size: 12px; color: rgba(234, 252, 255, 0.75); } #wait .w-sub span { color: var(--w-c); }
 #wait .w-load { width: min(560px, 80vw); margin-top: 34px; transition: opacity 0.3s; }
